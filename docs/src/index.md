@@ -112,10 +112,8 @@ Obliqua/
 │   ├── 📄 solid1d_mush_relax.jl
 │   ├── 📄 solid1d_mush.jl
 │   ├── 📄 solid1d_relax.jl
-│   ├── 📄 solid1d.jl
-│   └── 📄 SphericalHarmonics.jl
+│   └── 📄 solid1d.jl
 ├── 📂 examples/
-│   ├── 📂 PoroviscoelasticTides/
 │   ├── 📝 Project.toml
 │   └── 📄 visualize_output.ipynb
 ├── 📂 docs/
@@ -185,7 +183,6 @@ The source code for Obliqua is organized into several modules, each responsible 
 - `solid1d_mush.jl`: 1D solid porovisco-elastic model using shooting method.
 - `solid1d_relax.jl`: 1D solid visco-elastic model using relaxation based solver.
 - `solid1d.jl`: 1D solid visco-elastic model using shooting method.
-- `SphericalHarmonics.jl`: Spherical harmonics functions.
 
 All source code is written in the Julia programming language and is availible on GitHub. 
 
