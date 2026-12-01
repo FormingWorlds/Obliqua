@@ -112,14 +112,13 @@ version = "1.0"                 # Version of this configuration file
             core        = "liquid"  # Core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
             core_props  = "core"    # Core properties to use for CMB boundary condition, options: "core", "mantle"
             inertial_terms = true   # Include inertial terms in the solid tidal response equations
-            bulk_l      = 1e9       # Liquid bulk modulus [Pa]
             dbulk_power = 0.5       # Drained bulk modulus powerlaw scaling exponent
             dbulk_phi_crit = 0.7715 # Melt fraction above which the drained bulk modulus is zero (Biot coefficient 1)
             porosity_thresh = 3e-2  # Percolation threshold, at which there is a first‐order transition from fully connected to fully isolated pore space [dimensionless]
 
         [orbit.obliqua.fluid]
-            sigma_R     = 2e-4     # Rayleigh drag coefficient at interface [dimensionless]
-            sigma_R_inf = 1e-4     # Rayleigh drag coefficient in pure fluid [dimensionless]
+            sigma_R     = 2e-4     # Rayleigh drag coefficient at interface [s^-1]
+            sigma_R_inf = 1e-4     # Rayleigh drag coefficient in pure fluid [s^-1]
             sigma_R_prf = "dynamic_interp" # Rayleigh drag profile ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R         = 1e5       # Rayleigh drag scale height [m]
             efficiency  = 1e-2      # Rayleigh drag efficiency at core interface [dimensionless]

@@ -154,7 +154,7 @@ end
     end
 
     @testset "energy balance through run_solid1d_mush_relax" begin
-        # Porous surface layer: Darcy dissipation sits in boundary layers (delta ~ 10 km) at the top and bottom of a
+        # Porous surface layer: Darcy dissipation sits in boundary layers (delta ~ 6 km) at the top and bottom of a
         # 1000 km layer. The returned layer heating must close the Love-number budget.
         H, P, kT = pc_driver(porous=3)
         @test imag(kT) < 0

@@ -369,7 +369,6 @@ module Obliqua
         dr_max       = cfg["orbit"]["obliqua"]["solid"]["dr_max"]
         core         = cfg["orbit"]["obliqua"]["solid"]["core"]
         inertial_terms = cfg["orbit"]["obliqua"]["solid"]["inertial_terms"]
-        bulk_l       = cfg["orbit"]["obliqua"]["solid"]["bulk_l"]
         porosity_thresh = cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"]
 
         module_fluid = cfg["orbit"]["obliqua"]["module_fluid"]
@@ -408,6 +407,10 @@ module Obliqua
         module_fluid = nothing_if_none(module_fluid)
         module_mushy = nothing_if_none(module_mushy)
 
+        # solvers that treat the mush as a solid and a melt phase; only these read the drained, melt and undrained bulk
+        # moduli, the porosity and the permeability
+        two_phase = module_solid in ("solid1d-mush", "solid1d-mush-relax") || module_fluid == "fluid1d_relax"
+
         # convert interior profiles to prec                 
         ρ = convert(Vector{prec}, rho)
         r = convert(Vector{prec}, radius)
@@ -420,10 +423,14 @@ module Obliqua
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
 
-        # Check that the bulk_liq profile is usable; if not, use the configured bulk_l in every layer
-        if length(κl_prf) != length(ρ) || !all(x -> isfinite(x) && x > 0, κl_prf)
-            @warn "bulk_liq profile unusable (length $(length(κl_prf)) for $(length(ρ)) layers, or a non-positive entry); using the configured bulk_l = $bulk_l Pa in every layer"
-            κl_prf = fill(prec(bulk_l), length(ρ))
+        # The two-phase solvers need a positive melt bulk modulus in every layer; the other solvers do not read it, so a
+        # one-phase rheology may pass zeros
+        if length(κl_prf) != length(ρ)
+            throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
+        end
+        if two_phase && !all(x -> isfinite(x) && x > 0, κl_prf)
+            throw(ArgumentError("bulk_liq must be positive and finite in every layer for the two-phase solvers " *
+                                "(solid1d-mush, solid1d-mush-relax, fluid1d_relax)"))
         end
         if length(ζ) != length(ρ)
             throw(ArgumentError("bulk_visc has length $(length(ζ)) for $(length(ρ)) layers"))
@@ -580,7 +587,7 @@ module Obliqua
 
         # get frequency dependent complex bulk modulus per mode; the viscous part of the bulk moduli is the
         # bulk viscosity profile ζ (bulk_visc)
-        if module_solid === "solid1d-mush" || module_solid === "solid1d-mush-relax" || module_fluid == "fluid1d_relax"
+        if two_phase
             # two-phase moduli: elastic grain bulk modulus, (visco)elastic drained frame, Biot coefficient
             κc = complex_modulus(σ_range, κ, ζ; material="elastic", α=alpha)
             κdc = complex_modulus(σ_range, κd, ζ; material=material_κ, α=alpha)
@@ -599,6 +606,10 @@ module Obliqua
         # and integrated on a fine angular grid.
         if smooth_moduli
             μc, κc = smooth_complex_modulus!(μc, κc, r, η)
+            # the Biot coefficient follows the smoothed grain bulk modulus
+            if two_phase
+                α = precc(1.0) .- (κdc ./ κc)
+            end
         end
 
         μ_core = zeros(precc, N_σ)
@@ -683,18 +694,18 @@ module Obliqua
                 # specify forcing frequency
                 σ = σ_range[iss]
 
-                # if forcing frequency is zero, switch any solid1d variant to equil-relax model
-                if abs(σ) < 1e-18 && occursin("solid1d", module_solid)
-                    module_solid = "solid1d-equil-relax"
-                end
+                # solid model of this frequency: at zero forcing frequency any solid1d variant becomes the equil-relax model;
+                # a local, so the switch does not carry over to later frequencies or segments
+                ms = (abs(σ) < 1e-18 && module_solid !== nothing && occursin("solid1d", module_solid)) ?
+                     "solid1d-equil-relax" : module_solid
 
                 # if segment is solid
                 if seg == "solid"
                     # don't model solid tides
-                    if module_solid===nothing
+                    if ms===nothing
                         knms_T[iss, iseg], knms_L[iss, iseg] = 0., 0.
                     # 0D interior but no heating profile in segment 
-                    elseif module_solid=="solid0d"
+                    elseif ms=="solid0d"
                         knms_T[iss, iseg], knms_L[iss, iseg] = run_solid0d( 
                             μc_seg[:, iss],
                             r_seg,
@@ -702,7 +713,7 @@ module Obliqua
                             n=n_i
                         )
                     # elseif 1D interior and heating profile from strain tensor
-                    elseif module_solid=="solid1d"
+                    elseif ms=="solid1d"
                         prf_total[iss, i_start:i_end], 
                         knms_T[iss, iseg], knms_L[iss, iseg] = run_solid1d( 
                             σ, ρ_seg,
@@ -716,7 +727,7 @@ module Obliqua
                             optimize_scales=optimize_scales
                         )
                     # elseif 1D interior and heating profile from strain tensor
-                    elseif module_solid=="solid1d-relax"
+                    elseif ms=="solid1d-relax"
                         prf_total[iss, i_start:i_end], 
                         map_total_μ[iss, :, :, i_start:i_end], 
                         map_total_κ[iss, :, :, i_start:i_end], 
@@ -732,7 +743,7 @@ module Obliqua
                             optimize_scales=optimize_scales, patch=patch
                         )
                     # elseif 1D interior with mush interface and heating profile from strain tensor
-                    elseif module_solid=="solid1d-mush"
+                    elseif ms=="solid1d-mush"
                         prf_total[iss, i_start:i_end], 
                         knms_T[iss, iseg], knms_L[iss, iseg] = run_solid1d_mush( 
                             σ, ρ_seg, r_seg,
@@ -743,12 +754,12 @@ module Obliqua
                             μ_core[iss], κ_core[iss];
                             ncalc=ncalc, n=n_i, m=m_i, core=core, 
                             inertial_terms=inertial_terms,
-                            visc_l=visc_l, bulk_l=bulk_l, 
+                            visc_l=visc_l,
                             bulk_liq=κl_prf[i_start:i_end],
                             porosity_thresh=porosity_thresh, 
                             optimize_scales=optimize_scales
                         )
-                    elseif module_solid=="solid1d-mush-relax"
+                    elseif ms=="solid1d-mush-relax"
                         prf_total[iss, i_start:i_end], 
                         map_total_μ[iss, :, :, i_start:i_end], 
                         map_total_κ[iss, :, :, i_start:i_end], 
@@ -763,13 +774,13 @@ module Obliqua
                             dr_min=dr_min, dr_max=dr_max, 
                             n=n_i, m=m_i, core=core, 
                             inertial_terms=inertial_terms, 
-                            visc_l=visc_l, bulk_l=bulk_l,
+                            visc_l=visc_l,
                             bulk_liq=κl_prf[i_start:i_end],
                             porosity_thresh=porosity_thresh, 
                             optimize_scales=optimize_scales, patch=patch
                         )
                     # elseif 1D interior and heating profile from strain tensor
-                    elseif module_solid=="solid1d-equil-relax"
+                    elseif ms=="solid1d-equil-relax"
                         knms_T[iss, iseg], knms_L[iss, iseg] = run_solid1d_equil_relax( 
                             σ, ρ_seg, r_seg, g_seg,
                             η_seg, μc_seg[:, iss], 
@@ -780,11 +791,8 @@ module Obliqua
                             n=n_i, m=m_i, core=core, 
                             optimize_scales=optimize_scales, patch=patch
                         )
-
-                        # reset solid module to original value for next frequency/segment
-                        module_solid = cfg["orbit"]["obliqua"]["module_solid"]
                     else
-                        throw("No compatible solid tides module: $module_solid.")
+                        throw("No compatible solid tides module: $ms.")
                     end
 
                 # if segment is fluid
@@ -837,7 +845,7 @@ module Obliqua
                     # the largest viscosity), and classifies the layers itself (visc_fluid)
                     elseif module_fluid=="fluid1d_relax"
                         if length(segments) != 1
-                            throw("module_fluid = fluid1d_relax solves the whole column: set visc_lus and visc_sus above the largest viscosity so that get_layers returns one fluid segment (got $(segments)).")
+                            throw(ArgumentError("module_fluid = fluid1d_relax solves the whole column: set visc_lus and visc_sus above the largest viscosity so that get_layers returns one fluid segment (got $(segments))."))
                         end
 
                         # zero-frequency mode: the equilibrium (fully relaxed) tide of the whole interior, no heating
@@ -2851,7 +2859,8 @@ module Obliqua
         # one recursion, Love number at R, heating with the strain recovery chosen by the energy closure
         sol = fluid1d_relax.solve_column(cs; n=n)
         k = ComplexF64(sol.k)
-        sol.sol.finite || @warn "fluid1d_relax: non-finite solution at ω = $omega rad/s (core $(cs.core))"
+        # a non-finite solution would pass the checks below and reach the Love numbers and the heating: stop instead
+        sol.sol.finite || error("fluid1d_relax: non-finite solution at ω = $omega rad/s (core $(cs.core))")
 
         # acceptance checks of the solution: passivity and the energy theorem
         sol.passive || @warn "fluid1d_relax: -sign(omega) Im k = $(-sign(omega) * imag(k)) < 0 at ω = $omega rad/s (not passive)"

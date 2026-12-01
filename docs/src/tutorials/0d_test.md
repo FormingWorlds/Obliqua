@@ -106,7 +106,6 @@ version = "1.0"
             core        = "liquid"
             core_props  = "core"
             inertial_terms = true
-            bulk_l      = 1e9
             dbulk_power = 0.5
             porosity_thresh = 3e-2
 

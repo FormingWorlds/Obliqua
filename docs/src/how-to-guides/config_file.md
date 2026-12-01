@@ -90,7 +90,7 @@ Controls the tidal response model.
 | `alpha` | float | Andrade power-law exponent. |
 | `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, or `"solid1d-equil-relax"`). |
 | `module_mushy` | str | Mushy layer model (`"none"` or `"interp"`). |
-| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, or `"fluid1d"`). |
+| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, or `"fluid1d_relax"`). |
 
 ```@raw html
 </div>
@@ -116,7 +116,6 @@ Controls the tidal response model.
 | `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for CMB boundary condition (`"core"`, `"mantle"`). |
 | `inertial_terms` | bool | Boolean flag to include inertial terms in the motion matrix. |
-| `bulk_l` | float | Liquid bulk modulus [Pa]. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
 | `porosity_thresh` | float | Threshold below which no mush is formed. |
 

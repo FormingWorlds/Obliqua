@@ -72,7 +72,6 @@ version = "1.0"
             core        = "liquid"  # Set the core solution vector to be liquid
             core_props  = "core"    # Use core properties specified below for the core solution vector
             inertial_terms = true   # Include inertial terms in the tidal calculation
-            bulk_l      = 1e9
             dbulk_power = 0.5
             porosity_thresh = 3e-2
 

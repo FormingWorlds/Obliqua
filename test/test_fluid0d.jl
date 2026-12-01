@@ -103,9 +103,6 @@ using Obliqua.fluid0d
         M = 4/3 * π * (rc^3 * ρc + (R^3 - rc^3) * ρm)
         ρ_bar = enclosed_mean_rho(M, R)
         @test ρ_bar ≈ M / (4/3 * π * R^3)
-        # Consistent with surface gravity: rho_bar = 3 g / (4 pi G R)
-        G = 6.6743e-11
-        @test ρ_bar ≈ 3 * (G * M / R^2) / (4 * π * G * R)
         # Discriminating: the fluid/enclosed ratio (~0.71) differs from the
         # fluid/core ratio (~0.26) by far more than rounding
         @test isapprox(ρm / ρ_bar, 0.708; atol=0.005)
@@ -139,7 +136,7 @@ end
     @test kT ≈ kT_ref rtol=1e-12
     @test kL ≈ kL_ref rtol=1e-12
 
-    # Legacy fallback (g from the ocean shells only) is ~0.4 m/s^2 here, ~25x too
+    # Legacy fallback (g from the ocean shells only) is ~0.22 m/s^2 here, ~48x too
     # small; it must stay available but give a clearly different response.
     g_shell = G_si * sum(4/3 * π * (Float64.(r[2:end]).^3 .- Float64.(r[1:end-1]).^3) .* 3000.0) / R^2
     @test g_shell < g_top / 10

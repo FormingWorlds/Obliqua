@@ -7,9 +7,9 @@ main iteration, Obliqua checks if all required configuration parameters
 are specified. Subsequently, it loads the configuration into the
 variables used by the code. Some configuration parameters may be set to
 "none", the function `nothing_if_none` converts these strings to nothing
-type elements in Julia. The interior arrays are then converted to
-Bigfloat, this helps stabilize the solver and allows it to cover even
-large discontinuities.
+type elements in Julia. The interior arrays are then converted to the
+working precision `prec` (`Float64`; `constants.jl` can switch it to a
+higher precision for difficult discontinuities).
 
 ### Segments
 
@@ -85,8 +85,8 @@ $\mathrm{Im}[k_n]$ peaks at a frequency in the tail (a resonance), the
 heating left out can exceed $\varepsilon$ of the total. A smaller
 `hansen_tail_tol` widens $K$.
 
-For testing convenience Obliqua includes two modes: "full" and
-"adaptive". In principle, one should use "full" to test the tidal
+For testing convenience Obliqua includes three modes: "full",
+"adaptive" and "legacy" (LovePy-compatible). In principle, one should use "full" to test the tidal
 calculation over a large range of forcing frequencies, and use
 "adaptive" when using Obliqua with a PROTEUS-like framework. The former
 will determine the planet response to all relevant forcing frequencies

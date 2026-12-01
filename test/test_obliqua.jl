@@ -8,9 +8,11 @@ using Obliqua.constants
 using Obliqua.solid1d_relax
 using Obliqua.solid1d_relax.common
 
-# Profile slots of run_tides that these tests leave to Obliqua's defaults: a zero bulk viscosity (visc / phi), a zero
-# melt bulk modulus profile (the configured bulk_l in every layer) and a zero undrained modulus (Gassmann).
+# Profile slots of run_tides that these tests leave to Obliqua's defaults: a zero bulk viscosity (visc / phi) and a zero
+# undrained modulus (Gassmann). The melt bulk modulus is zero for the one-phase solvers, which do not read it, and 1 GPa
+# in every layer for the two-phase solvers, which need it positive.
 nul(x) = zeros(length(x))
+liq(x) = fill(1e9, length(x))
 
 
 @testset "Obliqua Tidal Simulation Tests" begin
@@ -392,7 +394,7 @@ nul(x) = zeros(length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
 
@@ -421,7 +423,7 @@ nul(x) = zeros(length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
 
@@ -463,7 +465,7 @@ nul(x) = zeros(length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
 
@@ -492,7 +494,7 @@ nul(x) = zeros(length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
 
@@ -735,7 +737,7 @@ nul(x) = zeros(length(x))
                         _, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
                             rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            nul(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                            liq(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
                         )
 
                         # Load netCDF data for current model
@@ -769,24 +771,9 @@ nul(x) = zeros(length(x))
                             @test length(imag_k2) == length(imag_k2_ref)
                             @test all(isapprox.(imag_k2, imag_k2_ref; rtol=analytic_rtol))
 
-                            # k_load (k_tidal was already checked above via LNk/imag_k2,
-                            # for module_fluid="none" LNk *is* the raw k_T alone, but
-                            # k_load itself was previously computed and plotted here
-                            # without ever being asserted on -- this was the actual gap
-                            # behind the Im(k2)>0 passivity violations found while
-                            # investigating solid1d-relax's load-Love-number handling.
-                            # Passivity (dissipation has the sign consistent with a
-                            # passive body) must hold regardless of model/discretisation
-                            # error, independent of how closely a given model tracks the
-                            # solid0d homogeneous-sphere reference. Note the SIGN
-                            # CONVENTION IS OPPOSITE to the tidal Love number's: the
-                            # existing plotting code in this same test already encodes
-                            # this (it negates -Re(k_load) but not Im(k_load), the
-                            # mirror image of the tidal panels, which negate -Im(k_tidal)
-                            # but not Re(k_tidal)) -- confirmed empirically too: solid0d's
-                            # own closed-form reference (k_load_ref, the analytically
-                            # exact case) satisfies sign(sigma)*Im(k_load) >= 0
-                            # unanimously, not <= 0.
+                            # The load Love number follows the solid0d reference, and a passive body has
+                            # sign(sigma) * Im(k_load) >= 0, the opposite sign convention to the tidal Love number
+                            # (the closed-form solid0d reference satisfies it too).
                             @test all(isapprox.(real.(k_load), real.(k_load_ref); rtol=analytic_rtol))
                             @test all(sign.(sigma) .* imag.(k_load) .>= 0)
                         end
@@ -946,7 +933,7 @@ nul(x) = zeros(length(x))
                         power_prf, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
                             rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            nul(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                            liq(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
                         )
 
                         # Cache heating data for current model
