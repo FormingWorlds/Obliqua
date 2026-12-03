@@ -1,7 +1,7 @@
 
 ### Reference (3)
 
-# Solid-Phase - fluid1d_relax
+# Whole column - fluid1d_relax
 
 `fluid1d_relax` (`module_fluid = "fluid1d_relax"`) solves the whole interior as one non-rotating, radially resolved column. Solid, mush and fluid layers, in any order, are passed through a single Henyey relaxation from the core-mantle boundary (CMB) to the surface, so tilt, loading and self-attraction of a fluid layer follow from the column solution rather than from separate terms. Without rotation the spherical-harmonic degrees decouple: only the forcing degree $n$ is solved, and the Love number is read at the surface,
 
@@ -26,7 +26,7 @@ Rayleigh drag acts on the horizontal motion only. In the tangential momentum row
 
 $$\rho\,\omega^2 \;\rightarrow\; \rho\,\omega\,(\omega - i\sigma_R).$$
 
-By default (`profile = "nodes"`) the interior layer values are interpolated between the layer centres to every node of the solver grid, so the material and the fluid interface vary continuously. With `profile = "layers"` the values are constant per input layer, or per sub-layer with `n_sub > 1`.
+The material is constant per input layer, or per sub-layer with `n_sub > 1`, so every porosity change in a mush is a step at a layer face. Interpolating the layer values to every solver node instead would blend the moduli across the mush/melt face, which makes $\operatorname{Im} k$ depend on the input layer spacing.
 
 In a mush the porous state is the melt flux $W = \phi R$, the volume flux of melt relative to the matrix ($R$ the relative melt displacement). The fluid-content equation conserves it, so $W$ and the pore pressure $P$ are continuous wherever the pores connect, and a change of porosity needs no interface condition (with $R$ as state, every porosity change would need the condition $\phi^- R^- = \phi^+ R^+$).
 
@@ -82,6 +82,21 @@ and in the fluid the strain is taken from the displacements, since $y_4/\mu_f$ i
 * resolution of the poroelastic boundary layers in the mush cells.
 
 The heating profile is volume-averaged from the solver cells back onto the input layers, which conserves the integrated heating. The column model needs no load Love number, so it returns $k_L = 0$.
+
+---
+
+### Validation
+
+The column model is checked against analytic limits in `test/test_fluid1d_relax.jl`:
+
+| Case | Reference | Agreement |
+|---|---|---|
+| homogeneous viscoelastic sphere | exact core solution $\pmb I_C(R)$ | $3\times10^{-8}$ at $\Delta r = 1$ km, second order in $\Delta r$ |
+| incompressible static sphere | Love's $k_2 = \tfrac32 / (1 + 19\mu / 2\rho g R)$ | $10^{-5}$ |
+| fluid layer on a liquid core | static (equipotential) fluid $k_2$ | $2\times10^{-5}$ |
+| layered stacks of the paper appendix | interface conditions, energy theorem, passivity | residuals at round-off, closure within $10^{-2}$ |
+
+Splitting the input layers into identical halves leaves $k_n$ unchanged to round-off, since the material is constant per input layer.
 
 ---
 

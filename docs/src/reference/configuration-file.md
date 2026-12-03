@@ -67,7 +67,6 @@ Controls the tidal response model.
 | `optimize_scales` | bool | Optimize non-dimensionalization scales for the relaxation method, for numerical stability at low forcing frequencies. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
 | `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n, rescaling heating to match via `enforce_ec`. |
-| `smooth_moduli` | bool | Optional, default `false`. Blend the complex moduli log-linearly across every > 3-decade outward viscosity drop. |
 
 #### Rheology and Viscosity
 
@@ -200,8 +199,10 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
 | `visc_fluid` | float | Optional, default `1e8`. `fluid1d_relax`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
-| `profile` | str | Optional, default `"nodes"`. `fluid1d_relax`: `"nodes"` interpolates the interior layer values (linearly between the layer centres) to every node of the solver grid, so the material, the porosity and the fluid interface vary continuously; `"layers"` keeps the values constant per interior layer, or per sub-layer with `n_sub`, so every porosity change inside a mush is a step. |
-| `n_sub` | int | Optional, default `1`. `fluid1d_relax` with `profile = "layers"`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. Not used with `profile = "nodes"`. (Note: `dr_min` and `dr_max` set the solver grid.) |
+| `n_sub` | int | Optional, default `1`. `fluid1d_relax`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. (Note: `dr_min` and `dr_max` set the solver grid.) |
+| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d_relax`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
+| `slip` | str | Optional, default `"freeslip"`. `fluid1d_relax`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
+| `pores` | str | Optional, default `"open"`. `fluid1d_relax`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
 
 ```@raw html
 </div>
@@ -269,3 +270,9 @@ See [Liquid-Phase](@ref) for the underlying model.
 ```@raw html
 </div>
 ```
+
+---
+
+### References
+
+* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
