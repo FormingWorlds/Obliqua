@@ -1,60 +1,6 @@
-# Non-rotating, radially resolved column model of solid, mush and fluid layers (module_fluid = "fluid1d_relax").
-#
-# Specification: the paper appendix "Motion matrices and Core solution vector" and "Numerical Strategies"
-# (ObliquaOcean docs/appendix_methods.tex). Equation labels in the comments below are the LaTeX labels of that
-# appendix, e.g. (eq:A_drag), (eq:interface_LG), (tab:interface_conditions).
-#
-# One Henyey (Kobayashi 2007) recursion per forcing frequency runs from the core-mantle boundary (CMB) to the free
-# surface through every layer of the interior: solid (6 states), mush (8 states) and fluid (6 states), in any order.
-# Tilt, loading and self-attraction of a fluid layer are therefore not separate terms; they follow from solving the
-# whole column at once. Without spin the spherical-harmonic degrees decouple, so only the forcing degree n is solved,
-# and the Love number k is read at the surface R directly (no combination of segments).
-#
-# Layer physics (paper configuration):
-#   solid  : Obliqua's 6x6 viscoelastic motion matrix (eq:motion_matrix6) with the complex moduli of the layer.
-#   mush   : Obliqua's 8x8 poro-viscoelastic matrix (eq:motion_matrix8), Hay et al. 2019/2025.
-#   fluid  : the 6x6 matrix with the layer's own complex shear modulus (for a melt, mu_c ~ i w eta), the undrained
-#            (Gassmann) bulk modulus of its frame, grain and melt moduli (kappa_l for phi = 1), no porosity, and an
-#            absolute Rayleigh drag sigma_R on the horizontal motion only (eq:A_drag): rho w^2 -> rho w (w - i sigma_R)
-#            in the tangential momentum row. The fluid layers are the surface-connected layers selected by
-#            fluid_criterion (fluid_measure): below a viscosity cutoff, or where the drained frame modulus is zero
-#            (skeleton failure). With the skeleton criterion the drag also acts on the solid and mush layers below,
-#            down to where the loss modulus stops exceeding the storage modulus at the forcing frequency.
-#
-# Interfaces (sec:general_interface): every face is a list of linear conditions L y- = G y+ on the face values
-# y- = C_n y_n and y+ = -D_{n+1} y_{n+1} (eq:face_values, eq:interface_LG), which turns the cell equation into
-# (L C_n) y_n + (G D_{n+1}) y_{n+1} = 0 (eq:interface_cell). Paper subset (tab:interface_conditions):
-#   free slip at every solid/mush <-> fluid face and at a liquid core (Y = 0 on the side(s) that carry shear, V free),
-#   closed pores at solid <-> mush (W = 0 on the porous side, P free),
-#   open pores at mush <-> fluid (U_f = U_s + W, P + X_f = 0, with the melt flux W = phi R),
-#   melt flux W = phi R continuous where the porosity changes between two mush cells (everything else continuous).
-# Core: the CMB rows are the left null space of Obliqua's core solutions I_C (core_rows); a liquid core's I_C carries
-# the tangential slip as its own column (free slip). A liquid core is solved as "inertial-liquid", with the static
-# "liquid" core where the inertial solution is not finite (|omega| below about 1e-11 rad/s).
-#
-# Grid (sec "Surface solve and grid", docs/obliqua_grid_order.md): nodes at the cell centres of Obliqua's exponential
-# grid; the CMB rows act on the face extrapolation y(r_C) = (I - h_1 A_1) y_1 and the surface rows on
-# y(R) = (I + h_N A_N) y_N (eq:lower_bound, eq:upper_bound); gravity is evaluated at the nodes from the enclosed
-# mass; k and h are read at R. With these choices k converges at second order in dr.
-#
-# Heating of the same solution (common.get_heating_profile_nodal): shear, Biot bulk and Darcy, with the
-# displacement-based strain in the fluid (y4/mu_f is ill conditioned for mu_f -> 0), and drag 1/2 rho sigma_R w^2 |u_h|^2.
-# The energy theorem (2n+1) R w / (8 pi G) (-Im k) = integral of the dissipation is the acceptance check.
-#
-# State vectors and slots. Physical ("standard") order, as everywhere in Obliqua:
-#   y = (y1, ..., y8) = (U, V, sigma_rr, sigma_rtheta, Phi, Psi, P, W)
-#   U, V   radial and tangential displacement [m]
-#   X = y3 = sigma_rr, Y = y4 = sigma_rtheta [Pa]
-#   Phi = y5 potential perturbation, Psi = y6 its gradient term (Obliqua's sign convention, k = y5(R) - 1)
-#   P = y7 pore pressure [Pa], W = y8 radial melt flux relative to the matrix, W = phi R with R the relative melt
-#   displacement [m] (common.get_A): continuous wherever the pores connect, so a porosity change is no face
-# The solver works in the "slot" order of the appendix (eq:y_order), U V Phi P | X Y Psi W, so that the upper half
-# (slots 1-4) holds the quantities bounded from below and the lower half (slots 5-8) the tractions:
-#   storage slot   1  2  3    4  5  6  7    8
-#   component      U  V  Phi  P  X  Y  Psi  W
-# A solid or fluid node carries only the six slots [1, 2, 3, 5, 6, 7]; a mush node all eight. The permutation is
-# passed to Obliqua's get_A as Y (Y[k] = slot of standard component k): Y6 = [1, 2, 4, 5, 3, 6] for the 6-state
-# order (U, V, Phi, X, Y, Psi) and Y8 = [1, 2, 5, 6, 3, 7, 4, 8] for the 8-state order.
+# Non-rotating, radially resolved column model of solid, mush and fluid layers (module_fluid = "fluid1d_relax"): one
+# Henyey relaxation from the CMB to the surface per forcing frequency. Equation labels in the comments refer to the
+# paper appendix; see docs/src/reference/solid/fluid1d_relax.md for the layer classes, slots and interfaces.
 
 module fluid1d_relax
 
@@ -102,8 +48,8 @@ module fluid1d_relax
     shear modulus, take the undrained (Gassmann) modulus of their frame, grain and melt moduli as their only bulk modulus
     (the mush limit without Darcy flow; the melt modulus for phi = 1), no porosity, and the drag sigma_R. Porosity below
     `porosity_thresh` is set to zero (as in the mush solver), so a node with phi < porosity_thresh is solid. With `κu`
-    (the undrained modulus of the interior rheology, per layer) that modulus replaces the Gassmann modulus built here
-    wherever it is positive; the interior computes it with the melt volume fraction.
+    (the undrained modulus of the interior rheology, per layer) that modulus replaces the Gassmann modulus of the fluid
+    nodes wherever it is positive; the interior computes it with the melt volume fraction.
 
     # Arguments (per input layer unless noted; r has N_l + 1 boundaries)
     - `ω`                    : Forcing frequency [rad s^-1], nonzero; the moduli are those at ω (conjugate for ω < 0).
@@ -128,16 +74,14 @@ module fluid1d_relax
                                frequency. Layers with η >~ 1e10 Pa s as fluid break the energy closure of the heating.
     - `fluid_criterion=:viscosity`: `:viscosity` (η < visc_fluid) or `:skeleton` (drained frame modulus zero)
     - `κu=nothing`           : Undrained bulk modulus per input layer [Pa] (entries <= 0: Gassmann of the node here).
-    - `profile=:nodes`       : `:nodes` interpolates the layer values between the layer centres to every node
-                               (`interpolate_layers`), so the material varies from node to node without steps. `:layers`
-                               keeps the values constant per input layer, or per sub-layer with `n_sub` (`refine_layers`);
-                               every porosity change is then a step with its own pressure-diffusion layer.
-    - `n_sub=1`              : Interpolated sub-layers per input layer for `profile = :layers` (not used with `:nodes`).
+    - `n_sub=1`              : Interpolated sub-layers per input layer (`refine_layers`). The material is constant per
+                               (sub-)layer, so every porosity change is a step with its own pressure-diffusion layer.
 
     A node below the porosity threshold is solved as non-porous with the undrained (Gassmann) bulk modulus of its
     melt-bearing frame, K_u = K_d + alpha^2 / S (common.gassmann), as both its grain and drained modulus. A poorly
     connected mush with little melt is undrained at tidal frequencies, so the bulk stiffness is continuous where a
-    node crosses the threshold; without melt K_u = K_s.
+    node crosses the threshold; without melt K_u = K_s. K_u is built from the complex frame moduli, so it keeps the
+    bulk loss; `κu` is real and is not used there.
     """
     function column_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::AbstractVector, μc::AbstractVector,
                          κc::AbstractVector, κdc::AbstractVector, αB::AbstractVector, κl::AbstractVector, ηl::Real,
@@ -146,7 +90,7 @@ module fluid1d_relax
                          core::String = "liquid", inertial_terms::Bool = true,
                          porosity_thresh::Real = 0.0, slip::Symbol = :freeslip, pores::Symbol = :open,
                          visc_fluid::Real = 1e8, n_sub::Integer = 1, κu = nothing,
-                         fluid_criterion::Symbol = :viscosity, profile::Symbol = :nodes)
+                         fluid_criterion::Symbol = :viscosity)
         fn = "column_spec"
         Nl = length(ρ)
         check_arg(ω != 0, "$fn: ω must be nonzero (a zero-frequency mode is the equilibrium tide)")
@@ -155,29 +99,22 @@ module fluid1d_relax
         check_option(fn, "fluid_criterion", fluid_criterion, (:viscosity, :skeleton))
         check_option(fn, "slip", slip, (:freeslip, :noslip))
         check_option(fn, "pores", pores, (:open, :closed))
-        check_option(fn, "profile", profile, (:nodes, :layers))
         check_arg(length(r) == Nl + 1, "$fn: r needs length(ρ) + 1 boundaries")
         check_arg(dr_max > dr_min > 0, "$fn: need dr_max > dr_min > 0, got $dr_min, $dr_max")   # ln(dr_max/dr_min) > 0
         check_arg(n_sub >= 1, "$fn: n_sub = $n_sub must be >= 1")
         check_arg(κu === nothing || length(κu) == Nl, "$fn: κu needs one entry per layer")
-        profile === :nodes && n_sub > 1 &&
-            @warn "$fn: n_sub = $n_sub is not used with profile = :nodes (material interpolated at every node)" maxlog = 1
 
         # solver grid (cell faces) and nodes at the cell centres; lay: input layer of each node
         r_grid = solver_grid(Float64(r[1]), Float64(r[end]), Int(dr_min), Int(dr_max))
         r_c = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
         lay = [clamp(searchsortedfirst(r, x) - 1, 1, Nl) for x in r_c]
 
-        # material at the nodes: interpolated to every node, or constant per (sub-)layer
-        if profile === :nodes
-            m = interpolate_layers(r_grid, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu = κu)
-        else
-            src = n_sub > 1 ? refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu = κu) :
-                              (r = r, ρ = ρ, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k, κu = κu)
-            j = [clamp(searchsortedfirst(src.r, x) - 1, 1, length(src.ρ)) for x in r_c]   # (sub-)layer of each node
-            m = (ρ = src.ρ[j], η = src.η[j], μc = src.μc[j], κc = src.κc[j], κdc = src.κdc[j], κl = src.κl[j],
-                 ϕ = src.ϕ[j], k = src.k[j], κu = src.κu === nothing ? nothing : src.κu[j])
-        end
+        # material at the nodes: constant per (sub-)layer
+        src = n_sub > 1 ? refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu = κu) :
+                          (r = r, ρ = ρ, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k, κu = κu)
+        j = [clamp(searchsortedfirst(src.r, x) - 1, 1, length(src.ρ)) for x in r_c]   # (sub-)layer of each node
+        m = (ρ = src.ρ[j], η = src.η[j], μc = src.μc[j], κc = src.κc[j], κdc = src.κdc[j], κl = src.κl[j],
+             ϕ = src.ϕ[j], k = src.k[j], κu = src.κu === nothing ? nothing : src.κu[j])
         ρn = Vector{prec}(m.ρ); ηn = Vector{prec}(m.η); μn = Vector{precc}(m.μc); κln = Vector{prec}(m.κl)
         κs = Vector{precc}(m.κc); κd = Vector{precc}(m.κdc); ϕn = Vector{prec}(m.ϕ); kn = Vector{prec}(m.k)
         α = 1 .- κd ./ κs
@@ -188,14 +125,16 @@ module fluid1d_relax
                                          κdc = κd, κc = κs, ϕ = ϕn))
         dragged = fluid_criterion === :skeleton ? fluid .| fluid_mask(fluid_measure(ηn, μn; criterion = :loss)) : fluid
         check_arg(!any(fluid .& iszero.(μn)), "$fn: a fluid layer has a zero shear modulus (give the melt μ and η)")
+        # the fluid heating takes displacement differences between nodes, so one fluid node cannot resolve it
+        check_arg(count(fluid) != 1, "$fn: the fluid layer has a single solver node; lower dr_min to resolve it")
 
         # undrained modulus of node i: the interior's where given, else Gassmann with ϕ as porosity
         undrained(i) = (m.κu !== nothing && m.κu[i] > 0) ? precc(m.κu[i]) : gassmann(κd[i], κs[i], κln[i], ϕn[i])
-        # below the porosity threshold (as in run_solid1d_mush_relax): non-porous, the undrained modulus as the only
-        # bulk modulus (K_u = K_s without melt), alpha = 0
+        # below the porosity threshold: non-porous, the complex Gassmann modulus as the only bulk modulus 
+        # (K_u = K_s without melt), alpha = 0
         nopore = ϕn .< porosity_thresh
         for i in findall(nopore)
-            κs[i] = κd[i] = undrained(i); α[i] = 0
+            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
         end
         ϕn[nopore] .= 0
         # fluid nodes: the undrained modulus (kappa_l at phi = 1) as grain and drained modulus, no porosity
@@ -214,7 +153,7 @@ module fluid1d_relax
                 α = α, ηl = fill(prec(ηl), length(r_c)), ϕ = ϕn, k = kn, ρl = ρn .* ϕn, scales = [r[end], M_tot, G],
                 M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core), κ_core = ComplexF64(κ_core),
                 core = core, inertial_terms = inertial_terms, fluid = fluid, σR = σR, types = types, lay = lay,
-                slip = slip, pores = pores, profile = profile)
+                slip = slip, pores = pores)
     end
 
 
@@ -402,9 +341,6 @@ module fluid1d_relax
         ρₗs = cs.ρl ./ ρ0; Kls = cs.κl ./ μ0; Kds = cs.κd ./ μ0; ηₗs = cs.ηl ./ (μ0 / ω0); ks = cs.k ./ R0^2
         σd = cs.σR ./ ω0
         kw = (G0 = G0, inertial_terms = cs.inertial_terms)
-        # layered profile (porosity steps at the input layer faces) or nodal profile (material varies at every node);
-        # a column built without column_spec has no such field and counts as layered
-        stepped = get(cs, :profile, :layers) === :layers
 
         # motion matrix of node i in its own slot order (6x6 for solid/fluid, 8x8 for mush)
         function Anode(i)
@@ -421,11 +357,10 @@ module fluid1d_relax
         sl = [node_slots(ti) for ti in t]
         # degrees of freedom of each node (6 or 8)
         M = length.(sl)                                  # state size of each node (6 or 8)
-        # a cell is an interface cell where the material type changes. A porosity change inside a mush is an ordinary
-        # cell (W is continuous), but in a layered profile its half-steps still meet at the layer face (atface)
+        # a cell is an interface cell where the material type changes
         porojump(i) = t[i] === :mush && t[i+1] === :mush && cs.ϕ[i] != cs.ϕ[i+1]
         isface(i) = t[i] !== t[i+1]
-        atface(i) = isface(i) || (stepped && porojump(i))
+        atface(i) = isface(i) || porojump(i)
 
         # ---- cell equations C_n y_n + D_{n+1} y_{n+1} = 0, split into upper (u) and lower (l) halves. 
         # Block row n of the Henyey system holds the lower half of cell n-1 and the upper half of cell n.
@@ -544,8 +479,7 @@ module fluid1d_relax
 
     Strain recovery (`common.strain_parts`): fluid nodes always use the displacement-based strain (y4 / mu_f is ill
     conditioned for a fluid); solid and mush nodes use the same (solid = :displacement) or the stress-based node strain
-    (solid = :stress). `jump` (default: every change of node type and, in a layered profile, every porosity step
-    inside a mush) marks the faces across which no displacement difference is taken.
+    (solid = :stress). `jump` marks the faces across which no displacement difference is taken.
     """
     function column_heating(cs, y, n::Int, ω::Real; solid::Symbol = :displacement, jump = nothing)
         disp, porous, jmp = heating_masks(cs, solid, jump)
@@ -571,14 +505,12 @@ module fluid1d_relax
     end
 
     # strain recovery of the column: displacement-based nodes, porous (8-state) nodes, and the faces across which no
-    # displacement difference is taken (default: every change of node type and, in a layered profile, every porosity
-    # step inside a mush; in a nodal profile the porosity changes at every node and varies smoothly)
+    # displacement difference is taken
     function heating_masks(cs, solid::Symbol, jump)
         check_option("column_heating", "solid", solid, (:displacement, :stress))
         Nc = length(cs.r_c)
-        stepped = get(cs, :profile, :layers) === :layers
         jmp = jump === nothing ? [cs.types[j] !== cs.types[j+1] ||
-                                  (stepped && cs.types[j] === :mush && cs.ϕ[j] != cs.ϕ[j+1]) for j in 1:Nc-1] : jump
+                                  (cs.types[j] === :mush && cs.ϕ[j] != cs.ϕ[j+1]) for j in 1:Nc-1] : jump
         return cs.fluid .| (solid == :displacement), cs.types .=== :mush, jmp
     end
 

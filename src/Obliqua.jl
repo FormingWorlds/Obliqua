@@ -328,7 +328,6 @@ module Obliqua
         optimize_scales = cfg["orbit"]["obliqua"]["optimize_scales"]
         solid_shell  = cfg["orbit"]["obliqua"]["solid_shell"]
         cap_LN       = get(cfg["orbit"]["obliqua"], "cap_LN", false)
-        smooth_moduli = get(cfg["orbit"]["obliqua"], "smooth_moduli", false)
 
         min_frac     = cfg["orbit"]["obliqua"]["min_frac"]
 
@@ -382,8 +381,7 @@ module Obliqua
         # sigma_R_inf, sigma_R_prf, H_R and efficiency are fluid1d options only.
         fluid_cfg    = cfg["orbit"]["obliqua"]["fluid"]
         visc_fluid   = Float64(get(fluid_cfg, "visc_fluid", 1e8))   # viscosity below which surface layers are fluid [Pa s]
-        n_sub        = Int(get(fluid_cfg, "n_sub", 1))              # sub-layers per input layer (profile = "layers")
-        col_profile  = Symbol(get(fluid_cfg, "profile", "nodes"))   # nodes (material interpolated at every node) or layers
+        n_sub        = Int(get(fluid_cfg, "n_sub", 1))              # sub-layers per input layer
         fluid_criterion = Symbol(get(fluid_cfg, "fluid_criterion", "viscosity"))  # viscosity or skeleton
         fluid_slip   = Symbol(get(fluid_cfg, "slip", "freeslip"))   # freeslip or noslip at solid/mush <-> fluid faces
         fluid_pores  = Symbol(get(fluid_cfg, "pores", "open"))      # open or closed pores at mush <-> fluid faces
@@ -400,7 +398,6 @@ module Obliqua
         optimize_scales = true_if_true(optimize_scales)
         solid_shell = true_if_true(solid_shell)
         cap_LN     = true_if_true(cap_LN)
-        smooth_moduli = true_if_true(smooth_moduli)
 
         # convert "none" to nothing
         module_solid = nothing_if_none(module_solid)
@@ -411,9 +408,9 @@ module Obliqua
         # moduli, the porosity and the permeability
         two_phase = module_solid in ("solid1d-mush", "solid1d-mush-relax") || module_fluid == "fluid1d_relax"
 
-        # convert interior profiles to prec                 
+        # convert interior profiles to prec
         ρ = convert(Vector{prec}, rho)
-        r = convert(Vector{prec}, radius)
+        r = copy(convert(Vector{prec}, radius))     # copy: r[1] is offset below
         η = convert(Vector{prec}, visc)
         μ = convert(Vector{precc},shear)
         κ = convert(Vector{precc},bulk)
@@ -435,14 +432,12 @@ module Obliqua
         if length(ζ) != length(ρ)
             throw(ArgumentError("bulk_visc has length $(length(ζ)) for $(length(ρ)) layers"))
         end
-        # undrained bulk modulus [Pa] per layer from the interior rheology; entries <= 0: fluid1d_relax's own Gassmann law
-        κu_prf = convert(Vector{prec}, bulk_und)
+        # undrained bulk modulus [Pa] per layer from the interior rheology, non-finite entries become 0
+        κu_prf = prec[isfinite(x) ? x : 0 for x in bulk_und]
         if length(κu_prf) != length(ρ)
             throw(ArgumentError("bulk_und has length $(length(κu_prf)) for $(length(ρ)) layers"))
         end
-        κu_prf[.!isfinite.(κu_prf)] .= 0
-        # layers without a usable bulk viscosity (e.g. PROTEUS without an elastic rheology profile passes zeros)
-        # keep the former law eta / phi
+        # layers without a usable bulk viscosity keep the former law eta / phi
         no_ζ = .!(isfinite.(ζ) .& (ζ .> 0))
         if any(no_ζ)
             @warn "bulk_visc not positive in $(count(no_ζ)) of $(length(ζ)) layers; using visc / phi there" maxlog=1
@@ -599,17 +594,6 @@ module Obliqua
             κdc = complex_modulus(σ_range, κd, ζ; material="elastic", α=alpha)
 
             α = fill!(similar(κc, precc), 1)
-        end
-
-        # optional log-linear blending of the complex moduli across sharp viscosity drops (off by default; see
-        # smooth_complex_modulus!). Nolonger needed for energy consistency once the heating profile is volume-averaged
-        # and integrated on a fine angular grid.
-        if smooth_moduli
-            μc, κc = smooth_complex_modulus!(μc, κc, r, η)
-            # the Biot coefficient follows the smoothed grain bulk modulus
-            if two_phase
-                α = precc(1.0) .- (κdc ./ κc)
-            end
         end
 
         μ_core = zeros(precc, N_σ)
@@ -877,8 +861,7 @@ module Obliqua
                                 porosity_thresh=Float64(porosity_thresh),
                                 sigma_R=Float64(sigma_R),
                                 visc_fluid=visc_fluid, n_sub=n_sub,
-                                fluid_criterion=fluid_criterion, slip=fluid_slip, pores=fluid_pores,
-                                profile=col_profile
+                                fluid_criterion=fluid_criterion, slip=fluid_slip, pores=fluid_pores
                             )
                         end
                     else
@@ -1005,22 +988,14 @@ module Obliqua
                     factor = 1 + (imag(knms_L_seg * knms_total[i])) / (imag(knms_T[i, iseg]) + imag(knms_total[i]) + 1e-40) # add small number to avoid divide by zero
 
                     if factor < 0. || factor > 1.1
-                        # The load Love number of this segment is numerically
-                        # unstable near singular surface systems, which drives
-                        # the factor out of range. Replace it, at this frequency
-                        # only, by the incompressible homogeneous sphere limit
-                        # knms_L = -2/3*(n-1)*knms_T and recompute the factor
-                        # from it. The recomputed factor is used unclamped, and
-                        # the same knms_L enters the Love number combination
-                        # below, so heating profile and Im(k2) stay consistent.
-                        # Clamping the factor instead can zero the heating
-                        # profile of the loaded and overlying segments while
-                        # Im(k2) remains finite.
+                        # unstable load Love number (near-singular surface system): use the incompressible
+                        # homogeneous-sphere limit knms_L = -2/3 (n-1) knms_T at this frequency, for both the factor
+                        # and the Love number combination below, so the heating and Im(k2) stay consistent
                         n_i = nmk[i][1]
                         knms_L_seg = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
                         factor_raw = factor
                         factor = 1 + (imag(knms_L_seg * knms_total[i])) / (imag(knms_T[i, iseg]) + imag(knms_total[i]) + 1e-40)
-                        @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor."
+                        @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor." maxlog=10
                     end
 
                     # rescale heating profile with the load distribution factor
@@ -1036,15 +1011,12 @@ module Obliqua
                     # update the total Lovenumber
                     knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_seg) * knms_total[i]
 
-                    # Passivity backstop: for any passive, causal, dissipative
-                    # viscoelastic response (Andrade/Maxwell moduli are passive
-                    # by construction), dissipation -sign(sigma)*Im(k2) must be
-                    # >= 0: a body cannot absorb net energy from the tide.
+                    # passivity backstop: -sign(σ) Im(k2) >= 0 for passive moduli, else the homogeneous-sphere knms_L
                     if sign(σ_range[i]) * imag(knms_total_candidate) > 0
                         n_i = nmk[i][1]
                         knms_L_approx = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
                         knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_approx) * knms_total[i]
-                        @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only."
+                        @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only." maxlog=10
                     end
 
                     knms_total[i] = knms_total_candidate
@@ -1057,16 +1029,10 @@ module Obliqua
             end
         end
 
-        # Final passivity backstop, in case any other combination pathway
-        # (e.g. a chain of multiple load segments) still leaves a violation
-        # after the local, algebraic per-segment fix above -- expected to
-        # rarely if ever fire in practice, kept as defensive insurance only.
-        # A hard clamp (rather than the local algebraic estimate above) is
-        # acceptable as a true last resort, since reaching this point means
-        # the per-segment fix was somehow insufficient.
+        # last-resort passivity clamp, should the per-segment fix above still leave a violation
         for i in 1:N_σ
             if sign(σ_range[i]) * imag(knms_total[i]) > 0
-                @warn "Passivity violated at frequency index $i after all segment combinations (Im(k2)=$(imag(knms_total[i])), sigma=$(σ_range[i])). Clamping to zero."
+                @warn "Passivity violated at frequency index $i after all segment combinations (Im(k2)=$(imag(knms_total[i])), sigma=$(σ_range[i])). Clamping to zero." maxlog=10
                 knms_total[i] = precc(real(knms_total[i]), 0.0)
             end
         end
@@ -1657,79 +1623,6 @@ module Obliqua
         return max.(Ef, 0.0)
     end
 
-
-    """
-        smooth_complex_modulus!(μc, κc, r, η)
-
-    Return the smoothed complex shear modulus μ̃(σ) and complex bulk modulus κ̃(σ).
-
-    Applied only when `orbit.obliqua.smooth_moduli = true` (default false). It replaces the complex moduli across every
-    > 3-decade outward viscosity drop by a log-linear blend over a window of cells. 
-
-    # Arguments
-    - `μc::Matrix{precc}`               : Complex shear modulus profile at all forcing frequencies.
-    - `κc::Matrix{precc}`               : Complex bulk modulus profile at all forcing frequencies.
-    - `r::Array{prec,1}`                : Radial positions of layers, from core to surface.
-    - `η_profile::Array{prec,1}`        : Viscosity profile of the planet.
-    
-    # Returns
-    - `μc::Matrix{precc}`               : Smoothed complex shear modulus profile at all forcing frequencies.
-    - `κc::Matrix{precc}`               : Smoothed complex bulk modulus profile at all forcing frequencies.  
-    """
-    function smooth_complex_modulus!(μc::Matrix{precc}, κc::Matrix{precc}, r::Array{prec,1}, η::Array{prec,1})
-        # assumes r is a 1D Vector of cell centers or boundaries corresponding to the layers.
-
-        @info "Smoothing complex modulus profiles to avoid sharp jumps in viscosity..."
-
-        # compute the log-viscosity gradient between adjacent layers
-        log_η = log10.(η)
-        dlog_η = diff(log_η)
-
-        # identify where the properties jump too aggressively (> 3 orders of magnitude)
-        jump_indices = findall(.-dlog_η .> 3.0)
-
-        if isempty(jump_indices)
-            @info "No problematic layers found. No smoothing applied."
-            return μc, κc 
-        end
-
-        # define how many layers outside the jump to include in the smoothing blend
-        pad = 2 
-        
-        # find the total index bounds of the problematic region
-        idx_start = max(1, minimum(jump_indices) - pad)
-        idx_end   = min(length(η), maximum(jump_indices) + 1 + pad)
-
-        # ensure we have a valid window to blend between
-        if idx_start >= idx_end
-            @info "Smoothing window is invalid. No smoothing applied."
-            return μc, κc
-        end
-
-        # extract bounding vectors across all frequencies
-        μ_low, μ_high = μc[idx_start, :], μc[idx_end, :]
-        κ_low, κ_high = κc[idx_start, :], κc[idx_end, :]
-
-        @info "Smoothing between indices $idx_start and $idx_end (r = $(round(r[idx_start], digits=2)) to $(round(r[idx_end], digits=2)) m)"
-
-        # pre-calculate natural logs element-by-element
-        log_μ_low  = log.(μ_low)
-        log_μ_high = log.(μ_high)
-        log_κ_low  = log.(κ_low)
-        log_κ_high = log.(κ_high)
-
-        # create a smooth log-linear interpolation across all columns
-        for i in idx_start:idx_end
-            dr = (r[i] - r[idx_start]) / (r[idx_end] - r[idx_start])  # normalized weight (0.0 to 1.0)
-            
-            # linearly blend in log-space, then exponentiate back
-            μc[i, :] .= exp.((1.0 - dr) .* log_μ_low .+ dr .* log_μ_high)
-            κc[i, :] .= exp.((1.0 - dr) .* log_κ_low .+ dr .* log_κ_high)
-        end
-
-        return μc, κc
-    end
-    
 
     """
         enforce_energy_conservation!(prf_slice, knms_T_slice, ω, R, dv_slice, nmk, map_μ_slice, map_κ_slice, map_l_slice, map_f_slice, map_d_slice)
@@ -2457,7 +2350,7 @@ module Obliqua
     - `omega::Float64`                  : Forcing frequency.
     - `rho::Array{prec,1}`              : Density profile of the planet.
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
-    - `ρ_ratio::prec`                   : Density contrast between current (fluid) and lower (non-fluid) layer.
+    - `ρ_ratio::prec`                   : Mean density of the fluid layer over the mean density enclosed by its outer radius (1 for a homogeneous body).
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
@@ -2513,7 +2406,7 @@ module Obliqua
     - `rho::Vector{prec}`               : Density profile
     - `radius::Vector{prec}`            : Radial grid (core → surface)
     - `visc::Vector{prec}`              : Viscosity profile
-    - `ρ_ratio::prec`                   : Density ratio of lower layer
+    - `ρ_ratio::prec`                   : Mean density of the fluid layer over the mean density enclosed by its outer radius (1 for a homogeneous body).
     - `P_b::Vector{<:AbstractMatrix{Float64}}`: Heating at lower interface
     - `R::prec`                         : Planet radius
 
@@ -2755,7 +2648,7 @@ module Obliqua
 
 
     """
-        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, bulk_und, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, profile=:nodes, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
+        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, bulk_und, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
 
     Use the 1D column model (`fluid1d_relax.jl`) to calculate kn Lovenumbers and the heating profile of the whole interior:
     one Henyey recursion from the CMB to the surface through solid, mush and fluid layers, the tidal Love number read at
@@ -2779,8 +2672,8 @@ module Obliqua
     - `phi::Array{prec,1}`              : Porosity profile of the planet.
     - `perm::Array{prec,1}`             : Permeability profile of the planet [m^2].
     - `bulk_liq::Array{prec,1}`         : Melt bulk modulus profile of the planet [Pa].
-    - `bulk_und::Array{prec,1}`         : Undrained bulk modulus profile [Pa] for the layers solved without melt variables;
-                                          where it is not positive, the Gassmann modulus of `bulkd`, `bulk`, `bulk_liq`, `phi`.
+    - `bulk_und::Array{prec,1}`         : Undrained bulk modulus profile [Pa] of the fluid layers; where it is not
+                                          positive, the Gassmann modulus of `bulkd`, `bulk`, `bulk_liq`, `phi`.
     - `R::prec`                         : Planet radius [m].
     - `m_core::prec`                    : Core mass [kg].
     - `ρ_core::prec`                    : Core density [kg m^-3].
@@ -2798,8 +2691,7 @@ module Obliqua
     - `porosity_thresh::Float64=1e-5`   : Porosity below which a layer is non-porous.
     - `sigma_R::Float64=1e-4`           : Rayleigh drag rate in the fluid layers [s^-1].
     - `visc_fluid::Float64=1e8`         : Viscosity below which the layers connected to the surface are fluid [Pa s].
-    - `n_sub::Int=1`                    : Sub-layers per input layer with profile = :layers (`common.refine_layers`).
-    - `profile::Symbol=:nodes`          : `:nodes` (material interpolated at every node) or `:layers` (`column_spec`).
+    - `n_sub::Int=1`                    : Sub-layers per input layer (`common.refine_layers`).
     - `fluid_criterion::Symbol=:viscosity` : `:viscosity` or `:skeleton`.
     - `slip::Symbol=:freeslip`          : `:freeslip` or `:noslip` at solid/mush <-> fluid faces.
     - `pores::Symbol=:open`             : `:open` or `:closed` pores at mush <-> fluid faces.
@@ -2841,7 +2733,7 @@ module Obliqua
                                porosity_thresh::Float64=1e-5,
                                sigma_R::Float64=1e-4,
                                visc_fluid::Float64=1e8,
-                               n_sub::Int=1, profile::Symbol=:nodes,
+                               n_sub::Int=1,
                                fluid_criterion::Symbol=:viscosity,
                                slip::Symbol=:freeslip,
                                pores::Symbol=:open,
@@ -2854,7 +2746,7 @@ module Obliqua
                                        inertial_terms=inertial_terms, porosity_thresh=porosity_thresh,
                                        slip=slip, pores=pores, visc_fluid=visc_fluid,
                                        n_sub=n_sub, κu=bulk_und,
-                                       fluid_criterion=fluid_criterion, profile=profile)
+                                       fluid_criterion=fluid_criterion)
 
         # one recursion, Love number at R, heating with the strain recovery chosen by the energy closure
         sol = fluid1d_relax.solve_column(cs; n=n)
@@ -2863,9 +2755,9 @@ module Obliqua
         sol.sol.finite || error("fluid1d_relax: non-finite solution at ω = $omega rad/s (core $(cs.core))")
 
         # acceptance checks of the solution: passivity and the energy theorem
-        sol.passive || @warn "fluid1d_relax: -sign(omega) Im k = $(-sign(omega) * imag(k)) < 0 at ω = $omega rad/s (not passive)"
+        sol.passive || @warn "fluid1d_relax: -sign(omega) Im k = $(-sign(omega) * imag(k)) < 0 at ω = $omega rad/s (not passive)" maxlog=10
         if !(abs(sol.closure - 1) <= closure_tol)
-            @warn "fluid1d_relax: energy closure $(sol.closure) at ω = $omega rad/s (heating / tidal work, expected 1)"
+            @warn "fluid1d_relax: energy closure $(sol.closure) at ω = $omega rad/s (heating / tidal work, expected 1)" maxlog=10
         end
         # poroelastic boundary layers thinner than the cells are not resolved (energy closure drifts with dr)
         bl = fluid1d_relax.boundary_layer_resolution(cs)

@@ -124,11 +124,20 @@ function do_profiling(cfg_path, report_dir)
     
     omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
         load.load_interior_mush_full(json_path, false)
+    # profiles of the current run_tides signature, as in the run_tides tests
+    perm = Obliqua.interior.get_permeability(phi, cfg)
+    perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
+    bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
+    N = length(rho)
+    args = (omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
+            fill(1e9, N), zeros(N), phi, perm, cfg)
 
     @info "Executing warm-up run to isolate JIT compilation overhead..."
     try
-        Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, cfg)
-    catch; end
+        Obliqua.run_tides(args...)
+    catch e
+        @warn "Warm-up run failed" exception = e
+    end
 
     @info "Starting Profile Capture..."
     Profile.clear()
@@ -136,9 +145,7 @@ function do_profiling(cfg_path, report_dir)
     
     Profile.Allocs.@profile sample_rate=0.01 begin
         Profile.@profile begin
-            power_prf, power_blk, σ_range, imag_k2 = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, cfg
-            )
+            power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(args...)
         end
     end
 

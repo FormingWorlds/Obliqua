@@ -262,11 +262,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -291,11 +286,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -329,11 +319,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -358,11 +343,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -397,11 +377,6 @@ liq(x) = fill(1e9, length(x))
                 liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -426,11 +401,6 @@ liq(x) = fill(1e9, length(x))
                 liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -468,11 +438,6 @@ liq(x) = fill(1e9, length(x))
                 liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -497,11 +462,6 @@ liq(x) = fill(1e9, length(x))
                 liq(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -538,10 +498,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_blk)
-            println(imag_k2)
-
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
         end
@@ -566,11 +522,6 @@ liq(x) = fill(1e9, length(x))
                 nul(rho), nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
-
-            println(power_prf)
-            println(power_blk)
-            println(imag_k2)
-
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
             @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol))
@@ -605,11 +556,6 @@ liq(x) = fill(1e9, length(x))
             nul(rho), nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
-
-        println(power_prf)
-        println(power_blk)
-        println(imag_k2)
-
         @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
         @test isapprox(power_blk, power_blk_expt; rtol=rtol)
         @test all(isapprox.(imag_k2, imag_k2_expt; rtol=rtol, atol=atol))

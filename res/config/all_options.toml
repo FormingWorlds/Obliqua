@@ -42,7 +42,6 @@ version = "1.0"                 # Version of this configuration file
         optimize_scales = false # Optimize non-dimensionalization scales for the relaxation method. This can improve convergence and stability, especially for low forcing frequencies (< 1e-7 Hz). However, do not use with Bigfloat precision.
         solid_shell = true      # Insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers. Only use with solid1d_relax or solid1d_mush_relax.
         cap_LN      = false     # Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n (3/(2(n-1)); for n=2, Re<=4.5, Im<=3.0). Heating is rescaled to match via enforce_ec.
-        smooth_moduli = false   # Log-linear blending of complex moduli across >3-decade viscosity drops (legacy; not needed for energy consistency).
 
         min_frac    = 0.02      # Minimal segment radius fraction before smoothing [dimensionless]
         visc_l      = 1e2       # Pure liquid viscosity [Pa s]
@@ -123,8 +122,10 @@ version = "1.0"                 # Version of this configuration file
             H_R         = 1e5       # Rayleigh drag scale height [m]
             efficiency  = 1e-2      # Rayleigh drag efficiency at core interface [dimensionless]
             visc_fluid  = 1e8       # fluid1d_relax: layers connected to the surface below this viscosity are fluid [Pa s]
-            profile     = "nodes"   # fluid1d_relax: "nodes" (material interpolated at every node) or "layers"
-            n_sub       = 1         # fluid1d_relax with profile = "layers": interpolated sub-layers per interior layer
+            n_sub       = 1         # fluid1d_relax: interpolated sub-layers per interior layer
+            fluid_criterion = "viscosity" # fluid1d_relax: fluid below visc_fluid, or "skeleton" (failed frame)
+            slip        = "freeslip" # fluid1d_relax: tangential condition at solid/mush-fluid faces
+            pores       = "open"    # fluid1d_relax: pore condition at mush-fluid faces
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

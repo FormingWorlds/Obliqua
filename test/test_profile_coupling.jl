@@ -18,8 +18,7 @@ using Obliqua.constants
 #          P_love = -(2n+1) R omega / (8 pi G) Im(k2)
 #      equals the returned layer heating integrated over the layer volumes.
 #   5. get_layers: a liquid layer at the surface always stays a fluid segment; the other merge rules are unchanged.
-#   6. smooth_complex_modulus! (optional, off by default): contract of the blend when it is enabled.
-#   7. biot_bulk_dissipation: volumetric (compaction) dissipation consistent with the constitutive law the two-phase solver
+#   6. biot_bulk_dissipation: volumetric (compaction) dissipation consistent with the constitutive law the two-phase solver
 #      integrates (Hay et al. 2025, Eqs. 29c, 33, 34b, 35b): (omega/2) Im(K_d) |tr(eps) + p/K_s|^2. The cross term is absent
 #      from their Eq. 39b, which is exact only for incompressible grains (K_s -> infinity).
 
@@ -233,23 +232,5 @@ end
         η = fill(solid, N); η[end-2:end] .= liquid                          # thick magma ocean -> fluid segment
         @test layers(η)[5] == ["solid", "fluid"]
         @test layers(η)[4] == [(1, N - 3), (N - 2, N)]
-    end
-
-    @testset "smooth_complex_modulus! contract (optional blend)" begin
-        r = collect(range(3.0e6, 6.0e6; length=9))                          # 8 layers, boundaries
-        μ = reshape(ComplexF64[6e10, 6e10, 6e10, 6e10, 6e10, 1e3 + 1e3im, 10 + 0.1im, 10 + 0.1im], 8, 1)
-        κ = reshape(fill(ComplexF64(1e11), 8), 8, 1)
-        η_smooth = fill(1e20, 8)                                            # no >3-decade drop: untouched
-        μ1, κ1 = Obliqua.smooth_complex_modulus!(copy(μ), copy(κ), r, η_smooth)
-        @test μ1 == μ
-        η_jump = Float64[1e20, 1e20, 1e20, 1e20, 1e20, 1e12, 1e2, 1e2]      # drops of 8 and 10 decades
-        μ2, _ = Obliqua.smooth_complex_modulus!(copy(μ), copy(κ), r, η_jump)
-        # window = [first jump - 2, last jump + 3] clipped = layers 3..8; its end points keep their own moduli
-        @test μ2[3, 1] ≈ μ[3, 1] rtol=1e-12
-        @test μ2[8, 1] ≈ μ[8, 1] rtol=1e-12
-        @test μ2[1:2, 1] == μ[1:2, 1]
-        # interior points are a log-linear blend: |mu| decreases monotonically through the window
-        @test all(diff(abs.(μ2[3:8, 1])) .< 0)
-        @test μ2[6, 1] != μ[6, 1]
     end
 end

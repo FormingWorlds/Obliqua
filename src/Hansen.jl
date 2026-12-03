@@ -1,8 +1,6 @@
-# Hansen coefficients X_s^{n,m}(e) of the tidal forcing on an eccentric orbit, by FFT over the mean anomaly.
-#
-# Kepler's equation is solved with a bracketed Newton iteration (converges for every e < 1), the FFT length follows
-# from the eccentricity and is checked by the spectral energy left in the upper half of the band (aliasing), and the
-# forcing modes are selected by the share of the spectral weight they hold, so no table of mode ranges is needed.
+# Hansen coefficients X_s^{n,m}(e) of the tidal forcing on an eccentric orbit, by FFT over the mean anomaly
+# (bracketed Newton for Kepler's equation, FFT length checked for aliasing). The forcing modes are selected by the
+# share of the spectral weight they hold; see docs/src/reference/forcing-frequency.md.
 
 module Hansen
 

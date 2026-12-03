@@ -299,8 +299,9 @@ cplx1(v) = complex(v[1], v[2])
         @test b3.n_under == count(x -> !isnan(x) && x < 2, b3.ratio)
     end
 
-    @testset "nodal profile" begin
-        # column_spec: profile = :nodes evaluates the interpolated material at every node of the solver grid
+    @testset "layered profile" begin
+        # column_spec keeps the material constant per input layer: splitting layers into identical halves leaves the
+        # column unchanged, so Im k does not depend on the input layer spacing
         ω = 1e-4
         r = Float64[3000e3, 4000e3, 5000e3, 6000e3]
         ρ = Float64[4000, 3500, 3000]; η = Float64[1e18, 1e16, 1e16]
@@ -311,35 +312,30 @@ cplx1(v) = complex(v[1], v[2])
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
         kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, visc_fluid = 1e5)
         spec(; o...) = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw..., o...)
-        # default: nodal profile; reference: layered profile
-        cl = spec(profile = :layers); cn = spec()
-        @test cn.profile === :nodes && cl.profile === :layers
-        @test all(==(:mush), cn.types) && all(==(:mush), cl.types)
-        @test cn.r_grid ≈ cl.r_grid rtol = 1e-14
-        @test cn.r_grid ≈ F1R.solver_grid(r[1], r[end], 1000, 3000) rtol = 1e-14
+        cl = spec()
+        @test all(==(:mush), cl.types)
+        @test cl.r_grid ≈ F1R.solver_grid(r[1], r[end], 1000, 3000) rtol = 1e-14
         rc = 0.5 .* (r[1:end-1] .+ r[2:end])
-        # porosity linear in radius between the layer centres 4500 and 5500 km: 0.1 -> 0.3
-        q = findall(x -> rc[2] < x < rc[3], cn.r_c)
-        @test maximum(abs.(cn.ϕ[q] .- (0.1 .+ 0.2 .* (cn.r_c[q] .- rc[2]) ./ (rc[3] - rc[2])))) < 1e-12
-        @test length(unique(cn.ϕ[q])) == length(q)                 # no steps: every node its own value
-        @test length(unique(cl.ϕ[q])) == 2                          # layered: the two layer values
-        rn = F1R.solve_column(cn); rl = F1R.solve_column(cl)
-        @test rn.passive && rl.passive
-        @test isempty(rn.sol.faces) && isempty(rl.sol.faces)        # porosity steps are ordinary cells in W
-        @test 0 < abs(rn.k - rl.k) < 0.2 * abs(rl.k)
-        # layered profile: equal to the R state with a face condition at each porosity step (rounding: 1e-14 in k)
+        q = findall(x -> rc[2] < x < rc[3], cl.r_c)
+        @test length(unique(cl.ϕ[q])) == 2                          # the two layer values, a step at 5000 km
+        rl = F1R.solve_column(cl)
+        @test rl.passive
+        @test isempty(rl.sol.faces)                                  # porosity steps are ordinary cells in W
+        # equal to the R state with a face condition at each porosity step (rounding: 1e-14 in k)
         @test isapprox(rl.k, 5.591839720420941e-01 - 9.406836725708570e-04im; rtol = 1e-10)
         @test isapprox(rl.heating.P_total, 1.682276851919199e9; rtol = 1e-9)
-        # nodal profile: the energy closure converges at second order (1.6e-6 at 1000/3000 m, 1.9e-7 at 300/1000 m)
-        rf = F1R.solve_column(spec(dr_min = 300, dr_max = 1000))
-        @test abs(rn.closure - 1) < 1e-5
-        @test abs(rf.closure - 1) < abs(rn.closure - 1) / 5
-        # n_sub refines only a layered profile: with nodes it is ignored (with a warning, logged once per session)
-        cn2 = spec(n_sub = 2)
-        @test cn2.ϕ == cn.ϕ && cn2.r_grid == cn.r_grid
-        @test length(unique(spec(profile = :layers, n_sub = 2).ϕ)) == 6         # two porosity levels per layer
-        # argument checks
-        @test_throws ArgumentError spec(profile = :cells)
+        # the same column given as six half-layers: the nodes see the same material, so k agrees to rounding
+        r2 = sort(vcat(r, rc)); dup(v) = repeat(v; inner = 2)
+        c2 = F1R.column_spec(ω, r2, dup(ρ), dup(η), dup(μc), dup(κc), dup(κdc), dup(αB), dup(κl), 1.0, dup(ϕ), dup(k),
+                             core...; kw...)
+        @test c2.ϕ == cl.ϕ && c2.μ == cl.μ
+        r2s = F1R.solve_column(c2)
+        @test isapprox(r2s.k, rl.k; rtol = 1e-12)
+        @test abs(r2s.k - rl.k) < 1e-9 * abs(imag(rl.k))           # well below the 1e-3 level of Im k
+        # n_sub interpolates sub-layers between the layer centres: two porosity levels per layer
+        @test length(unique(spec(n_sub = 2).ϕ)) == 6
+        # the removed profile keyword is rejected
+        @test_throws MethodError spec(profile = :nodes)
     end
 
     @testset "non-porous node: heating uses the bulk modulus of its motion matrix" begin
@@ -398,7 +394,7 @@ cplx1(v) = complex(v[1], v[2])
         # on the solver cells: the melt layer is fluid, drag only in fluid cells, Darcy only in mush cells (on the
         # input layers a solver cell that straddles a layer boundary is shared by cell_average)
         cs = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; σ_R = 1e-4, dr_min = 1000,
-                             dr_max = 3000, porosity_thresh = 1e-5, profile = :layers)
+                             dr_max = 3000, porosity_thresh = 1e-5)
         @test layer_fluid(cs) == [false, false, true]
         hc = F1R.solve_column(cs).heating
         @test all(hc.drag[cs.types .!== :fluid] .== 0) && all(hc.drag[cs.types .=== :fluid] .> 0)
@@ -471,7 +467,7 @@ cplx1(v) = complex(v[1], v[2])
         κl = fill(1e9, 3)
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
         # layered profile: the mask is a property of the input layers
-        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, profile = :layers)
+        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5)
         spec(; o...) = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw..., o...)
         cs_on = spec()
         cs_off = spec(visc_fluid = 1e6)                      # eta = 1e7 above the cutoff: the mush stays a mush
@@ -558,7 +554,7 @@ cplx1(v) = complex(v[1], v[2])
         κl = fill(5e10, 5); k = Float64[0.0, 1e-8, 1e-7, 1e-6, 0.0]
         αB = 1.0 .- κdc ./ κc
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
-        kw = (σ_R = 1e-2, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, profile = :layers)
+        kw = (σ_R = 1e-2, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5)
         cs = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw..., fluid_criterion = :skeleton)
         # fluid nodes: the failed frame (layers 4, 5); mush nodes with drag: omega tau_M < 1 (layer 3, 1e8 Pa s);
         # layer 2 (1e16 Pa s, omega tau_M = 20) is mush without drag
@@ -629,7 +625,7 @@ cplx1(v) = complex(v[1], v[2])
         # column_spec with sub-layers: the Love number of a smooth column barely changes, the solution is passive
         # and closes, and the fluid nodes follow the sub-layer mask
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
-        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, visc_fluid = ηf, profile = :layers)
+        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, visc_fluid = ηf)
         αB = 1.0 .- κdc ./ κc
         cs1 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw...)
         cs4 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw..., n_sub = 4)
@@ -654,7 +650,7 @@ cplx1(v) = complex(v[1], v[2])
         κc = ComplexF64[2e11, 2e11, 3e11]; αB = zeros(ComplexF64, 3)
         κl = Float64[8e10, 8e10, 8e10]; k = zeros(3)
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
-        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, profile = :layers)
+        kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000)
         # a melt layer (empty frame, porosity 0.9) gets the Reuss average of melt and grain, a pure melt (porosity 1)
         # the melt modulus; neither is the grain modulus. Shear is the layer's own modulus, porosity and alpha vanish
         κdu = ComplexF64[2e11, 2e11, 0]
@@ -669,15 +665,15 @@ cplx1(v) = complex(v[1], v[2])
         @test c1.κs[q] ≈ κl[3] rtol = 1e-12
         res_u = F1R.solve_column(cu)
         @test res_u.passive && abs(res_u.closure - 1) < 1e-2
-        # the interior's undrained modulus replaces the Gassmann modulus built here, in fluid and non-porous layers,
-        # and also in the sub-layers; a non-positive entry falls back to Gassmann
+        # the interior's undrained modulus replaces the Gassmann modulus built here in the fluid layers, also in the
+        # sub-layers; a non-positive entry falls back to Gassmann. Non-porous layers keep the (complex) Gassmann modulus
         κu = [1.7e11, 0.0, 6.0e10]
         cv = F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw..., κu = κu,
                              porosity_thresh = 1e-5)
         @test cv.κs[q] == 6.0e10 && cv.κd[q] == 6.0e10 && cv.ϕ[q] == 0
         @test abs(cv.κs[q] - cu.κs[q]) > 0.1 * abs(cu.κs[q])      # not the Gassmann value of cu
         s1 = findfirst(==(1), cv.lay)
-        @test cv.κs[s1] == 1.7e11                                  # non-porous layer: the interior's value
+        @test cv.κs[s1] == κc[1]                                    # non-porous, no melt: K_u = K_s, not κu = 1.7e11
         s2 = findfirst(==(2), cv.lay)
         @test cv.κs[s2] == cu.κs[findfirst(==(2), cu.lay)]          # zero entry: own Gassmann (= K_s, no melt)
         cv4 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw..., κu = κu, n_sub = 4)
@@ -686,6 +682,26 @@ cplx1(v) = complex(v[1], v[2])
         @test res_v.passive && abs(res_v.closure - 1) < 1e-2
         @test_throws ArgumentError F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw...,
                                                    κu = κu[1:2])
+        # below the porosity threshold the node keeps the bulk loss of its viscoelastic frame, even with a real κu
+        κdv = ComplexF64[2e11, 5e10 + 2e10im, 0]               # lossy drained frame in layer 2 (Im K_d > 0)
+        ϕv = [0.0, 0.029, 1.0]
+        κlv = [8e10, 1e10, 8e10]                                # melt modulus of a silicate melt in layer 2
+        cb = F1R.column_spec(ω, r, ρ, η, μc, κc, κdv, 1.0 .- κdv ./ κc, κlv, 1.0, ϕv, [0.0, 1e-8, 0.0], core...; kw...,
+                             κu = [0.0, 1.5e11, 0.0], porosity_thresh = 0.03)
+        L2 = cb.lay .== 2; q2 = findfirst(L2)
+        Kg = CMN1.gassmann(κdv[2], κc[2], κlv[2], 0.029)
+        @test cb.types[q2] === :solid && cb.ϕ[q2] == 0 && cb.α[q2] == 0
+        @test cb.κs[q2] == Kg && cb.κd[q2] == Kg                   # the complex Gassmann modulus, not κu
+        @test imag(Kg) > 1e-2 * real(Kg)                            # 2.6 % loss part, not rounding (real κu: zero)
+        hb = F1R.solve_column(cb)
+        dv = 4π / 3 .* diff(cb.r_grid .^ 3)
+        Pb2, Ps2 = sum(hb.heating.bulk[L2] .* dv[L2]), sum(hb.heating.shear[L2] .* dv[L2])
+        @test hb.passive && abs(hb.closure - 1) < 1e-3
+        @test Pb2 > 1e3 * Ps2                                       # bulk loss dominates layer 2 (1.9e9 vs 1e5)
+        # a fluid layer resolved by a single solver node is rejected (its heating needs node differences)
+        r1n = Float64[3000e3, 5999.2e3, 6000e3]               # 0.8 km melt: one 1 km surface cell
+        @test_throws ArgumentError F1R.column_spec(ω, r1n, ρ[[1, 3]], η[[1, 3]], μc[[1, 3]], κc[[1, 3]], κdu[[1, 3]],
+                                                   αB[[1, 3]], κl[[1, 3]], 1.0, [0.0, 1.0], [0.0, 0.0], core...; kw...)
         # a fluid layer needs a shear modulus: zero would make its motion matrix singular
         μ0 = copy(μc); μ0[3] = 0
         @test_throws ArgumentError F1R.column_spec(ω, r, ρ, η, μ0, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 1.0], k, core...; kw...)
@@ -775,16 +791,57 @@ cplx1(v) = complex(v[1], v[2])
         prf_raw, blk_raw, _, _, _ = run_col()
         @test abs(sum(prf_raw .* rho .* dv) / blk_raw - 1) < 2e-2
         cfg["orbit"]["obliqua"]["enforce_ec"] = true
-        power_prf, power_blk, nmk, σ_range, LNk = run_col()
+        # the caller's arrays are not changed: a NaN undrained modulus stays NaN, the radius keeps its CMB value
+        und_nan = fill(NaN, length(rho)); r_in = copy(radius)
+        power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
+                                                                   visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
+                                                                   fill(bulk_l, length(rho)), und_nan, phi, perm, cfg)
+        @test all(isnan, und_nan) && radius == r_in
         @test all(isfinite, LNk)
         @test any(σ_range .< 0) && any(σ_range .> 0)
         # strictly dissipative at every non-zero forcing frequency of either sign (a mode clamped by the final
         # passivity backstop would have Im k = 0 exactly and fail here)
         @test all(sign.(σ_range[.!iszero.(σ_range)]) .* imag.(LNk[.!iszero.(σ_range)]) .< 0)
         @test all(imag.(LNk[iszero.(σ_range)]) .== 0)                         # real k at zero frequency
-        @test power_blk > 0
-        @test all(power_prf .>= 0)
-        # profile and Love-number heating agree (enforce_ec): mass-specific profile x layer mass = total
-        @test isapprox(sum(power_prf .* rho .* dv), power_blk; rtol = 1e-8)
+        # pinned whole-column Love numbers (layered profile, 100/1000 m grid): the equilibrium tide and the (2, 2, 1)
+        # mode; rtol 1e-8 leaves room for BLAS rounding only
+        @test nmk[1] == (2, 0, 0) && nmk[6] == (2, 2, 1)
+        @test isapprox(LNk[1], 0.9022678249072711; rtol = 1e-8)
+        @test isapprox(LNk[6], 0.8956677791638366 - 0.0007159764435866821im; rtol = 1e-8)
+        @test isapprox(power_blk, 2.1156003900313362e8; rtol = 1e-8)
+        # Im k is 0.08 % of |k|, so pin it on its own (the tidal heating scales with it)
+        @test isapprox(imag(LNk[6]), -0.0007159764435866821; rtol = 1e-6)
+        # a non-finite column solution stops the run (finite inputs never reach it: LAPACK refuses Inf/NaN first)
+        @test_throws ErrorException Obliqua.check_finite((sol = (finite = false,),), 1e-5, "liquid")
+        @test Obliqua.check_finite((sol = (finite = true,),), 1e-5, "liquid")
+    end
+
+    @testset "run_tides: zero-frequency switch stays local" begin
+        # solid - fluid - solid column with the segment models: the zero-frequency mode switches solid1d-relax to the
+        # equilibrium model for that mode only. Formerly the switch survived the fluid segment and changed the first
+        # m = 2 mode of the upper solid segment (k by 1e-6 relative), so the m = 2 modes depended on the m = 0 modes.
+        interior_json_path = joinpath(RES_DIR, "interior_data", "runtests_mantle.json")
+        cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
+        cfg["orbit"]["obliqua"]["spectrum"] = "adaptive"
+        cfg["orbit"]["obliqua"]["s_min"] = "none"
+        cfg["orbit"]["obliqua"]["s_max"] = "none"
+        cfg["orbit"]["obliqua"]["module_mushy"] = "none"
+        cfg["orbit"]["obliqua"]["material_k"] = "andrade"
+        cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-relax"
+        cfg["orbit"]["obliqua"]["module_fluid"] = "fluid0d"
+        omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
+            load.load_interior_mush_full(interior_json_path, false)
+        perm = Obliqua.interior.get_permeability(phi, cfg)
+        perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
+        bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
+        N = length(rho)
+        v2 = copy(visc); v2[end-9:end] .= 1e20; v2[div(N, 2):div(N, 2)+10] .= 1e3   # melt band under a solid lid
+        run_m(m) = (cfg["orbit"]["obliqua"]["m"] = m;
+                    Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, v2, v2 ./ (phi .+ 1e-15), shear,
+                                      bulk, bulkd, fill(1e9, N), zeros(N), phi, perm, cfg))
+        a = run_m([2]); b = run_m([2, 0])
+        @test b[3][1:6] == a[3] && b[3][7] == (2, 0, 0)          # the m = 2 modes come first, then sigma = 0
+        @test b[5][1:6] == a[5]                                  # identical, not only close
+        @test b[5][7] isa ComplexF64 && imag(b[5][7]) == 0       # the equilibrium mode itself: real k
     end
 end
