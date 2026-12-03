@@ -31,9 +31,8 @@ using Obliqua.fluid0d
         k2_T_expected = -ξ_n * σ_n^2 / (omega * σ_T - (1 - ξ_n) * σ_n^2)
 
         @test k2_T ≈ k2_T_expected
-        # without self-attraction the restoring term is the full sigma_n^2
-        k2_T_noSA, _ = compute_fluid_lovenumbers(omega, R, H_magma, g, ρ_ratio, n, σ_R; self_attraction=false)
-        @test k2_T_noSA ≈ -ξ_n * σ_n^2 / (omega * σ_T - σ_n^2)
+        # the form without self-attraction (full sigma_n^2 as restoring term) is excluded
+        @test abs(k2_T - (-ξ_n * σ_n^2 / (omega * σ_T - σ_n^2))) > 1e-3 * abs(k2_T)
         
         # 3. Verify currently hardcoded Load Love number
         @test k2_L == 0.0
@@ -45,9 +44,7 @@ using Obliqua.fluid0d
         # homogeneous body (rho_ratio = 1): static k2 is the fluid Love number 3/2, not xi_2 = 0.6
         k_hom, _ = compute_fluid_lovenumbers(ω_static, R, H, g, 1.0, n, σ_R)
         @test real(k_hom) ≈ 1.5 rtol=1e-6
-        k_hom_noSA, _ = compute_fluid_lovenumbers(ω_static, R, H, g, 1.0, n, σ_R; self_attraction=false)
-        @test real(k_hom_noSA) ≈ 0.6 rtol=1e-6
-        @test abs(real(k_hom) - real(k_hom_noSA)) > 0.5
+        @test abs(real(k_hom) - 0.6) > 0.5                     # xi_2, the static limit without self-attraction
         # degree 3: 3 / (2 (n - 1)) = 0.75
         k3, _ = compute_fluid_lovenumbers(ω_static, R, H, g, 1.0, 3, σ_R)
         @test real(k3) ≈ 0.75 rtol=1e-6
@@ -64,7 +61,8 @@ using Obliqua.fluid0d
         @test all(imag.(ks) .< 0)
         # xi >= 1 (rho_ratio >= 5/3 for n = 2) has no restoring force
         @test_throws DomainError compute_fluid_lovenumbers(1e-5, R, H, g, 5 / 3, n, σ_R)
-        @test compute_fluid_lovenumbers(1e-5, R, H, g, 5 / 3, n, σ_R; self_attraction=false)[1] isa ComplexF64
+        @test_throws DomainError compute_fluid_lovenumbers(1e-5, R, H, g, 2.0, n, σ_R)
+        @test isfinite(compute_fluid_lovenumbers(1e-5, R, H, g, 1.6, n, σ_R)[1])   # just below xi = 1
     end
 
     @testset "mean_rho (Volume-Weighted Density)" begin
