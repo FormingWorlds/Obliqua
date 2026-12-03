@@ -2648,6 +2648,17 @@ module Obliqua
 
 
     """
+        check_finite(sol, omega, core) -> true
+
+    Stop on a non-finite column solution `sol` (from `fluid1d_relax.solve_column`), which would otherwise pass the
+    passivity and closure checks and reach the Love numbers and the heating.
+    """
+    function check_finite(sol, omega::Real, core)
+        sol.sol.finite || error("fluid1d_relax: non-finite solution at ω = $omega rad/s (core $core)")
+        return true
+    end
+
+    """
         run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, bulk_und, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
 
     Use the 1D column model (`fluid1d_relax.jl`) to calculate kn Lovenumbers and the heating profile of the whole interior:
@@ -2751,8 +2762,7 @@ module Obliqua
         # one recursion, Love number at R, heating with the strain recovery chosen by the energy closure
         sol = fluid1d_relax.solve_column(cs; n=n)
         k = ComplexF64(sol.k)
-        # a non-finite solution would pass the checks below and reach the Love numbers and the heating: stop instead
-        sol.sol.finite || error("fluid1d_relax: non-finite solution at ω = $omega rad/s (core $(cs.core))")
+        check_finite(sol, omega, cs.core)
 
         # acceptance checks of the solution: passivity and the energy theorem
         sol.passive || @warn "fluid1d_relax: -sign(omega) Im k = $(-sign(omega) * imag(k)) < 0 at ω = $omega rad/s (not passive)" maxlog=10
