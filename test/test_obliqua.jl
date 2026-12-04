@@ -103,7 +103,7 @@ liq(x) = fill(1e9, length(x))
 
         power_prf, power_blk, nmk, sigma_range, LNk = Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-            nul(rho), nul(rho), phi, perm, cfg
+            nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
 
@@ -143,7 +143,7 @@ liq(x) = fill(1e9, length(x))
 
         @test_throws String Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-            nul(rho), nul(rho), phi, perm, cfg
+            nul(rho), phi, perm, cfg
         )
 
         # Restore spectrum for subsequent testsets.
@@ -177,7 +177,7 @@ liq(x) = fill(1e9, length(x))
 
         _, power_blk, _, _, LNk = Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-            nul(rho), nul(rho), phi, perm, cfg
+            nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
 
@@ -217,7 +217,7 @@ liq(x) = fill(1e9, length(x))
 
         _, power_blk, _, _, LNk = Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-            nul(rho), nul(rho), phi, perm, cfg
+            nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
 
@@ -259,7 +259,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -283,7 +283,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -316,7 +316,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -340,7 +340,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -374,7 +374,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), nul(rho), phi, perm, cfg
+                liq(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -398,7 +398,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), nul(rho), phi, perm, cfg
+                liq(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -435,7 +435,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), nul(rho), phi, perm, cfg
+                liq(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -459,7 +459,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), nul(rho), phi, perm, cfg
+                liq(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -495,7 +495,7 @@ liq(x) = fill(1e9, length(x))
 
             _, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
@@ -519,7 +519,7 @@ liq(x) = fill(1e9, length(x))
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
                 omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                nul(rho), nul(rho), phi, perm, cfg
+                nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -553,7 +553,7 @@ liq(x) = fill(1e9, length(x))
 
         power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-            nul(rho), nul(rho), phi, perm, cfg
+            nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
         @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
@@ -628,7 +628,7 @@ liq(x) = fill(1e9, length(x))
                 _, power_blk_ref, _, sigma, LNk_ref = Obliqua.run_tides(
                     omega, axial, ecc, sma, S_mass,
                     rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                    nul(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                    nul(rho_homo), phi_homo, perm_homo, cfg
                 )
 
                 # Load reference data from NetCDF (extracting both Tidal & Load Love numbers)
@@ -683,7 +683,7 @@ liq(x) = fill(1e9, length(x))
                         _, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
                             rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            liq(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                            liq(rho_homo), phi_homo, perm_homo, cfg
                         )
 
                         # Load netCDF data for current model
@@ -824,7 +824,7 @@ liq(x) = fill(1e9, length(x))
                 power_prf_ref, power_blk_ref, _, sigma, LNk_ref = Obliqua.run_tides(
                     omega, axial, ecc, sma, S_mass,
                     rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                    nul(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                    nul(rho_homo), phi_homo, perm_homo, cfg
                 )
 
                 # Cache heating data for reference model
@@ -879,7 +879,7 @@ liq(x) = fill(1e9, length(x))
                         power_prf, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
                             rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            liq(rho_homo), nul(rho_homo), phi_homo, perm_homo, cfg
+                            liq(rho_homo), phi_homo, perm_homo, cfg
                         )
 
                         # Cache heating data for current model

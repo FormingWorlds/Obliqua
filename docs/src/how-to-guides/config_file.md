@@ -90,7 +90,7 @@ Controls the tidal response model.
 | `alpha` | float | Andrade power-law exponent. |
 | `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, or `"solid1d-equil-relax"`). |
 | `module_mushy` | str | Mushy layer model (`"none"` or `"interp"`). |
-| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, or `"fluid1d_relax"`). |
+| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, or `"fluid1d-relax"`). |
 
 ```@raw html
 </div>

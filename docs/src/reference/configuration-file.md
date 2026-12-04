@@ -149,7 +149,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 * **`"none"`**: No fluid-phase tidal model.
 * **`"fluid0d"`**: Bulk fluid approximation. The fluid region is treated as a single effective layer with averaged mechanical properties; fast, but cannot resolve radial structure.
 * **`"fluid1d"`**: Same as `fluid0d`, but allows a user-specified radial heating distribution (see `[orbit.obliqua.fluid].sigma_R_prf`).
-* **`"fluid1d_relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface.
+* **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface.
 
 ---
 
@@ -198,11 +198,11 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"` (default). See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
-| `visc_fluid` | float | Optional, default `1e8`. `fluid1d_relax`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
-| `n_sub` | int | Optional, default `1`. `fluid1d_relax`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. (Note: `dr_min` and `dr_max` set the solver grid.) |
-| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d_relax`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
-| `slip` | str | Optional, default `"freeslip"`. `fluid1d_relax`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
-| `pores` | str | Optional, default `"open"`. `fluid1d_relax`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
+| `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
+| `n_sub` | int | Optional, default `1`. `fluid1d-relax`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. (Note: `dr_min` and `dr_max` set the solver grid.) |
+| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
+| `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
+| `pores` | str | Optional, default `"open"`. `fluid1d-relax`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
 
 ```@raw html
 </div>

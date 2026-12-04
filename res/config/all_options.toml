@@ -99,7 +99,7 @@ version = "1.0"                 # Version of this configuration file
         #                     effective layer with averaged mechanical properties. Fast but cannot
         #                     resolve radial structure in deformation or dissipation.
         # - "fluid1d"       : Same as fluid0d but allows for user specified heating distribution.
-        # - "fluid1d_relax" : Radially resolved column through every layer (solid, mush, fluid) in one
+        # - "fluid1d-relax" : Radially resolved column through every layer (solid, mush, fluid) in one
         #                     relaxation recursion; needs visc_lus and visc_sus above the largest viscosity
         #                     (one fluid segment), module_solid and module_mushy are then unused.
         module_fluid = "fluid1d"
@@ -121,11 +121,11 @@ version = "1.0"                 # Version of this configuration file
             sigma_R_prf = "dynamic_interp" # Rayleigh drag profile ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R         = 1e5       # Rayleigh drag scale height [m]
             efficiency  = 1e-2      # Rayleigh drag efficiency at core interface [dimensionless]
-            visc_fluid  = 1e8       # fluid1d_relax: layers connected to the surface below this viscosity are fluid [Pa s]
-            n_sub       = 1         # fluid1d_relax: interpolated sub-layers per interior layer
-            fluid_criterion = "viscosity" # fluid1d_relax: fluid below visc_fluid, or "skeleton" (failed frame)
-            slip        = "freeslip" # fluid1d_relax: tangential condition at solid/mush-fluid faces
-            pores       = "open"    # fluid1d_relax: pore condition at mush-fluid faces
+            visc_fluid  = 1e8       # fluid1d-relax: layers connected to the surface below this viscosity are fluid [Pa s]
+            n_sub       = 1         # fluid1d-relax: interpolated sub-layers per interior layer
+            fluid_criterion = "viscosity" # fluid1d-relax: fluid below visc_fluid, or "skeleton" (failed frame)
+            slip        = "freeslip" # fluid1d-relax: tangential condition at solid/mush-fluid faces
+            pores       = "open"    # fluid1d-relax: pore condition at mush-fluid faces
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

@@ -226,31 +226,30 @@ module common
 
 
     """
-        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu=nothing) -> NamedTuple
+        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Split every input layer into `n_sub` equal radial sub-layers and interpolate the layer values linearly in radius
     between the layer centres (flat beyond the first and last centre). The fluid class (`fluid_measure`) is evaluated
     on the sub-layers, so an interface moves with the layer values instead of jumping by a whole layer when one layer
     changes class.
 
-    Interpolation: density and porosity linearly; viscosity, melt and undrained bulk moduli and permeability in log (linearly where
+    Interpolation: density and porosity linearly; viscosity, melt bulk modulus and permeability in log (linearly where
     an end value is zero); the real and imaginary parts of the complex moduli separately, in log of the magnitude where
     both end values share a sign and linearly otherwise, so passive moduli stay passive and moduli at -ω stay the
     conjugates of those at ω. The Biot coefficient is recomputed from the interpolated moduli by the caller.
 
     # Returns
-    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, κu, parent) on the sub-layers (`κu` nothing when not given); `parent` is
-    the input layer of each.
+    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, parent) on the sub-layers; `parent` is the input layer of each.
     """
     function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
                            μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                           ϕ::AbstractVector, k::AbstractVector; κu = nothing)
+                           ϕ::AbstractVector, k::AbstractVector)
         check_arg(n_sub >= 1, "refine_layers: n_sub = $n_sub must be >= 1")
 
         # sub-layer boundaries: every input layer split into n_sub equal parts
         Nl = length(ρ)
         rs = vcat([collect(range(r[i], r[i+1]; length = n_sub + 1))[1:end-1] for i in 1:Nl]..., [r[end]])
-        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu = κu)
+        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k)
     end
 
     """
@@ -269,7 +268,7 @@ module common
     end
 
     """
-        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; κu=nothing) -> NamedTuple
+        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Values of the input layers (boundaries `r`) on new layers with boundaries `rs` (same span), evaluated at the centres
     of the new layers with the interpolation of `refine_layers`. With `rs` the cell faces of the solver grid every
@@ -278,7 +277,7 @@ module common
     """
     function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
                                 μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                                ϕ::AbstractVector, k::AbstractVector; κu = nothing)
+                                ϕ::AbstractVector, k::AbstractVector)
         Nl = length(ρ)
         rc0 = 0.5 .* (r[1:end-1] .+ r[2:end])
         rcs = 0.5 .* (rs[1:end-1] .+ rs[2:end])
@@ -310,7 +309,7 @@ module common
         lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
                   for s in eachindex(rcs)]
         return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = lin(ϕ),
-                k = lgv(k), κu = κu === nothing ? nothing : lgv(κu), parent = parent)
+                k = lgv(k), parent = parent)
     end
 
 

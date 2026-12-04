@@ -130,7 +130,7 @@ function do_profiling(cfg_path, report_dir)
     bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
     N = length(rho)
     args = (omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-            fill(1e9, N), zeros(N), phi, perm, cfg)
+            fill(1e9, N), phi, perm, cfg)
 
     @info "Executing warm-up run to isolate JIT compilation overhead..."
     try

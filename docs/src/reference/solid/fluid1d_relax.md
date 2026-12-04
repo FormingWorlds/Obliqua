@@ -1,9 +1,9 @@
 
 ### Reference (3)
 
-# Whole column - fluid1d_relax
+# Whole column - fluid1d-relax
 
-`fluid1d_relax` (`module_fluid = "fluid1d_relax"`) solves the whole interior as one non-rotating, radially resolved column. Solid, mush and fluid layers, in any order, are passed through a single Henyey relaxation from the core-mantle boundary (CMB) to the surface, so tilt, loading and self-attraction of a fluid layer follow from the column solution rather than from separate terms. Without rotation the spherical-harmonic degrees decouple: only the forcing degree $n$ is solved, and the Love number is read at the surface,
+`fluid1d-relax` (`module_fluid = "fluid1d-relax"`) solves the whole interior as one non-rotating, radially resolved column. Solid, mush and fluid layers, in any order, are passed through a single Henyey relaxation from the core-mantle boundary (CMB) to the surface, so tilt, loading and self-attraction of a fluid layer follow from the column solution rather than from separate terms. Without rotation the spherical-harmonic degrees decouple: only the forcing degree $n$ is solved, and the Love number is read at the surface,
 
 $$k_n = y_5(R) - 1 .$$
 

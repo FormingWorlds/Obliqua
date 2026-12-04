@@ -16,7 +16,7 @@ special case where there is a subsurface fluid-like magma ocean, we may
 include a correction (see Farhat 2025) due to a lithosphere. However, if
 the subsurface magma ocean occurs deep in the mantle, it may be better
 modeled using the solid formalism. More appropriate would be to use of
-the "solid1d_mush" models as it accounts also for pore pressure in
+the "solid1d-mush" models as it accounts also for pore pressure in
 partial melts. I have not yet encountered a case with a fluid-like deep
 subsurface magma ocean. Despite this, it should be noted that in this
 extreme scenario the model will likely not be able to properly represent

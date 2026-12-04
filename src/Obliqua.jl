@@ -213,7 +213,7 @@ module Obliqua
 
 
     """
-        run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, bulk_und, phi, perm, cfg)
+        run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg)
 
     Compute the tidal heating profile of a planetary interior considering solid and fluid layers.
 
@@ -232,8 +232,7 @@ module Obliqua
     - `shear::Array{prec,1}`        : Shear modulus profile [Pa].
     - `bulk::Array{prec,1}`         : Grain (solid) bulk modulus profile [Pa].
     - `bulkd::Array{prec,1}`        : Drained bulk modulus profile [Pa].
-    - `bulk_liq::Array{prec,1}`     : Melt bulk modulus profile [Pa], used in the two-phase (mush) solvers and in fluid1d_relax.
-    - `bulk_und::Array{prec,1}`     : Undrained (Gassmann) bulk modulus profile [Pa].
+    - `bulk_liq::Array{prec,1}`     : Melt bulk modulus profile [Pa], used in the two-phase (mush) solvers and in fluid1d-relax.
     - `phi::Array{prec,1}`          : Porosity (melt fraction) profile [-].
     - `perm::Array{prec,1}`         : Permeability profile [m^2].
     - `cfg::Dict`                   : Configuration parameters from dictionary.
@@ -259,7 +258,6 @@ module Obliqua
                         bulk::Array{prec,1},
                         bulkd::Array{prec,1},
                         bulk_liq::Array{prec,1},
-                        bulk_und::Array{prec,1},
                         phi::Array{prec,1},
                         perm::Array{prec,1},
                         cfg::Dict
@@ -406,7 +404,7 @@ module Obliqua
 
         # solvers that treat the mush as a solid and a melt phase; only these read the drained, melt and undrained bulk
         # moduli, the porosity and the permeability
-        two_phase = module_solid in ("solid1d-mush", "solid1d-mush-relax") || module_fluid == "fluid1d_relax"
+        two_phase = module_solid in ("solid1d-mush", "solid1d-mush-relax") || module_fluid == "fluid1d-relax"
 
         # convert interior profiles to prec
         ρ = convert(Vector{prec}, rho)
@@ -427,15 +425,10 @@ module Obliqua
         end
         if two_phase && !all(x -> isfinite(x) && x > 0, κl_prf)
             throw(ArgumentError("bulk_liq must be positive and finite in every layer for the two-phase solvers " *
-                                "(solid1d-mush, solid1d-mush-relax, fluid1d_relax)"))
+                                "(solid1d-mush, solid1d-mush-relax, fluid1d-relax)"))
         end
         if length(ζ) != length(ρ)
             throw(ArgumentError("bulk_visc has length $(length(ζ)) for $(length(ρ)) layers"))
-        end
-        # undrained bulk modulus [Pa] per layer from the interior rheology, non-finite entries become 0
-        κu_prf = prec[isfinite(x) ? x : 0 for x in bulk_und]
-        if length(κu_prf) != length(ρ)
-            throw(ArgumentError("bulk_und has length $(length(κu_prf)) for $(length(ρ)) layers"))
         end
         # layers without a usable bulk viscosity keep the former law eta / phi
         no_ζ = .!(isfinite.(ζ) .& (ζ .> 0))
@@ -827,9 +820,9 @@ module Obliqua
                     # elseif 1D column model, core to surface, with solid, mush and fluid layers and heating profile from
                     # the strain and the drag; needs the whole interior in one fluid segment (visc_lus, visc_sus above
                     # the largest viscosity), and classifies the layers itself (visc_fluid)
-                    elseif module_fluid=="fluid1d_relax"
+                    elseif module_fluid=="fluid1d-relax"
                         if length(segments) != 1
-                            throw(ArgumentError("module_fluid = fluid1d_relax solves the whole column: set visc_lus and visc_sus above the largest viscosity so that get_layers returns one fluid segment (got $(segments))."))
+                            throw(ArgumentError("module_fluid = fluid1d-relax solves the whole column: set visc_lus and visc_sus above the largest viscosity so that get_layers returns one fluid segment (got $(segments))."))
                         end
 
                         # zero-frequency mode: the equilibrium (fully relaxed) tide of the whole interior, no heating
@@ -851,7 +844,7 @@ module Obliqua
                             knms_T[iss, iseg], knms_L[iss, iseg] = run_fluid1d_relax(
                                 σ, ρ_seg, r_seg, η_seg,
                                 μc_seg[:, iss], κc_seg[:, iss], κdc_seg[:, iss], α_seg[:, iss],
-                                ϕ_seg, K_seg, κl_prf[i_start:i_end], κu_prf[i_start:i_end], R,
+                                ϕ_seg, K_seg, κl_prf[i_start:i_end], R,
                                 m_core, ρ_core,
                                 μ_core[iss], κ_core[iss];
                                 dr_min=dr_min, dr_max=dr_max,
@@ -2659,7 +2652,7 @@ module Obliqua
     end
 
     """
-        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, bulk_und, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
+        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
 
     Use the 1D column model (`fluid1d_relax.jl`) to calculate kn Lovenumbers and the heating profile of the whole interior:
     one Henyey recursion from the CMB to the surface through solid, mush and fluid layers, the tidal Love number read at
@@ -2683,8 +2676,6 @@ module Obliqua
     - `phi::Array{prec,1}`              : Porosity profile of the planet.
     - `perm::Array{prec,1}`             : Permeability profile of the planet [m^2].
     - `bulk_liq::Array{prec,1}`         : Melt bulk modulus profile of the planet [Pa].
-    - `bulk_und::Array{prec,1}`         : Undrained bulk modulus profile [Pa] of the fluid layers; where it is not
-                                          positive, the Gassmann modulus of `bulkd`, `bulk`, `bulk_liq`, `phi`.
     - `R::prec`                         : Planet radius [m].
     - `m_core::prec`                    : Core mass [kg].
     - `ρ_core::prec`                    : Core density [kg m^-3].
@@ -2728,7 +2719,6 @@ module Obliqua
                                phi::AbstractVector,
                                perm::AbstractVector,
                                bulk_liq::AbstractVector,
-                               bulk_und::AbstractVector,
                                R::Real,
                                m_core::Real,
                                ρ_core::Real,
@@ -2756,7 +2746,7 @@ module Obliqua
                                        σ_R=sigma_R, dr_min=dr_min, dr_max=dr_max, core=core,
                                        inertial_terms=inertial_terms, porosity_thresh=porosity_thresh,
                                        slip=slip, pores=pores, visc_fluid=visc_fluid,
-                                       n_sub=n_sub, κu=bulk_und,
+                                       n_sub=n_sub,
                                        fluid_criterion=fluid_criterion)
 
         # one recursion, Love number at R, heating with the strain recovery chosen by the energy closure

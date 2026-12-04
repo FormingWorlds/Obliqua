@@ -4,7 +4,7 @@ using JSON
 using Obliqua
 using Obliqua.constants
 
-# Tests of the whole-column model (module_fluid = "fluid1d_relax", src/fluid1d_relax.jl), against
+# Tests of the whole-column model (module_fluid = "fluid1d-relax", src/fluid1d_relax.jl), against
 #   1. the interface table of the paper appendix (number and kind of conditions per face);
 #   2. analytic solutions: homogeneous viscoelastic sphere (exact I_C(R) solution, Love's incompressible static k2)
 #      with second-order convergence in dr, and a uniform fluid layer on a liquid core against the static
@@ -13,7 +13,7 @@ using Obliqua.constants
 #   4. the energy theorem (heating = tidal work) and passivity (Im k <= 0 for w > 0) on the paper stacks;
 #   5. the heating maps against the analytic angular integrals, the fluid classification (fluid_mask), the
 #      sub-layer refinement and the fluid moduli;
-#   6. run_tides with module_fluid = "fluid1d_relax", and the bulk viscosity / melt bulk modulus profiles.
+#   6. run_tides with module_fluid = "fluid1d-relax", and the bulk viscosity / melt bulk modulus profiles.
 
 const F1R = Obliqua.fluid1d_relax
 const CMN1 = Obliqua.fluid1d_relax.common
@@ -377,7 +377,7 @@ cplx1(v) = complex(v[1], v[2])
         κl = fill(1e9, 3)
         R = r[end]
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
-        args = (ρ, r, η, μc, κc, κdc, αB, ϕ, k, κl, zeros(3), R, core...)
+        args = (ρ, r, η, μc, κc, κdc, αB, ϕ, k, κl, R, core...)
         kw = (dr_min = 1000, dr_max = 3000, sigma_R = 1e-4, visc_l = 1.0, porosity_thresh = 1e-5)
         prf, Eμ, Eκ, El, Ed, kT, kL = Obliqua.run_fluid1d_relax(ω, args...; kw...)
         # heating on the input layers integrates to the tidal work (closure of the solution itself, no rescaling)
@@ -405,11 +405,11 @@ cplx1(v) = complex(v[1], v[2])
         # negative frequency with the conjugate moduli: conjugate Love number and the same heating, solved directly
         μm, κm, κdm = mods(-ω)
         @test μm ≈ conj.(μc)
-        outm = Obliqua.run_fluid1d_relax(-ω, ρ, r, η, μm, κm, κdm, 1.0 .- κdm ./ κm, ϕ, k, κl, zeros(3), R, core...; kw...)
+        outm = Obliqua.run_fluid1d_relax(-ω, ρ, r, η, μm, κm, κdm, 1.0 .- κdm ./ κm, ϕ, k, κl, R, core...; kw...)
         @test outm[6] ≈ conj(kT) rtol = 1e-9
         @test outm[1] ≈ prf rtol = 1e-7
         # zero frequency is not a column solve: run_tides sends it to the equilibrium tide
-        @test_throws ArgumentError Obliqua.run_fluid1d_relax(0.0, ρ, r, η, mods(1e-14)..., αB, ϕ, k, κl, zeros(3), R,
+        @test_throws ArgumentError Obliqua.run_fluid1d_relax(0.0, ρ, r, η, mods(1e-14)..., αB, ϕ, k, κl, R,
                                                              core...; kw...)
         # more drag, more drag heating in the fluid layer
         out2 = Obliqua.run_fluid1d_relax(ω, args...; kw..., sigma_R = 2e-4)
@@ -665,34 +665,29 @@ cplx1(v) = complex(v[1], v[2])
         @test c1.κs[q] ≈ κl[3] rtol = 1e-12
         res_u = F1R.solve_column(cu)
         @test res_u.passive && abs(res_u.closure - 1) < 1e-2
-        # the interior's undrained modulus replaces the Gassmann modulus built here in the fluid layers, also in the
-        # sub-layers; a non-positive entry falls back to Gassmann. Non-porous layers keep the (complex) Gassmann modulus
-        κu = [1.7e11, 0.0, 6.0e10]
-        cv = F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw..., κu = κu,
-                             porosity_thresh = 1e-5)
-        @test cv.κs[q] == 6.0e10 && cv.κd[q] == 6.0e10 && cv.ϕ[q] == 0
-        @test abs(cv.κs[q] - cu.κs[q]) > 0.1 * abs(cu.κs[q])      # not the Gassmann value of cu
-        s1 = findfirst(==(1), cv.lay)
-        @test cv.κs[s1] == κc[1]                                    # non-porous, no melt: K_u = K_s, not κu = 1.7e11
-        s2 = findfirst(==(2), cv.lay)
-        @test cv.κs[s2] == cu.κs[findfirst(==(2), cu.lay)]          # zero entry: own Gassmann (= K_s, no melt)
-        cv4 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw..., κu = κu, n_sub = 4)
-        @test cv4.κs[end] ≈ 6.0e10 rtol = 1e-12                     # flat beyond the last centre
-        res_v = F1R.solve_column(cv)
-        @test res_v.passive && abs(res_v.closure - 1) < 1e-2
-        @test_throws ArgumentError F1R.column_spec(ω, r, ρ, η, μc, κc, κdu, αB, κl, 1.0, [0.0, 0.0, 0.9], k, core...; kw...,
-                                                   κu = κu[1:2])
-        # below the porosity threshold the node keeps the bulk loss of its viscoelastic frame, even with a real κu
+        # a fluid node with a lossy frame keeps the bulk loss: its modulus is the complex Gassmann modulus of the frame
+        κdf = ComplexF64[2e11, 2e11, 5e10 + 2e10im]
+        cf = F1R.column_spec(ω, r, ρ, η, μc, κc, κdf, 1.0 .- κdf ./ κc, κl, 1.0, [0.0, 0.0, 0.3], k, core...; kw...)
+        Kf = CMN1.gassmann(κdf[3], κc[3], κl[3], 0.3)
+        @test cf.κs[q] == Kf && cf.κd[q] == Kf && cf.ϕ[q] == 0
+        @test imag(Kf) > 1e-2 * real(Kf)                            # a real loss part, not rounding
+        @test abs(Kf - cu.κs[q]) > 0.1 * abs(cu.κs[q])             # not the drained-free (Reuss) value of cu
+        res_f = F1R.solve_column(cf)
+        @test res_f.passive && abs(res_f.closure - 1) < 1e-2
+        # an external undrained modulus is no longer accepted
+        @test_throws MethodError F1R.column_spec(ω, r, ρ, η, μc, κc, κdf, 1.0 .- κdf ./ κc, κl, 1.0, [0.0, 0.0, 0.3], k,
+                                                 core...; kw..., κu = fill(6e10, 3))
+        # below the porosity threshold the node keeps the bulk loss of its viscoelastic frame
         κdv = ComplexF64[2e11, 5e10 + 2e10im, 0]               # lossy drained frame in layer 2 (Im K_d > 0)
         ϕv = [0.0, 0.029, 1.0]
         κlv = [8e10, 1e10, 8e10]                                # melt modulus of a silicate melt in layer 2
         cb = F1R.column_spec(ω, r, ρ, η, μc, κc, κdv, 1.0 .- κdv ./ κc, κlv, 1.0, ϕv, [0.0, 1e-8, 0.0], core...; kw...,
-                             κu = [0.0, 1.5e11, 0.0], porosity_thresh = 0.03)
+                             porosity_thresh = 0.03)
         L2 = cb.lay .== 2; q2 = findfirst(L2)
         Kg = CMN1.gassmann(κdv[2], κc[2], κlv[2], 0.029)
         @test cb.types[q2] === :solid && cb.ϕ[q2] == 0 && cb.α[q2] == 0
-        @test cb.κs[q2] == Kg && cb.κd[q2] == Kg                   # the complex Gassmann modulus, not κu
-        @test imag(Kg) > 1e-2 * real(Kg)                            # 2.6 % loss part, not rounding (real κu: zero)
+        @test cb.κs[q2] == Kg && cb.κd[q2] == Kg                   # the complex Gassmann modulus
+        @test imag(Kg) > 1e-2 * real(Kg)                            # 2.6 % loss part, not rounding
         hb = F1R.solve_column(cb)
         dv = 4π / 3 .* diff(cb.r_grid .^ 3)
         Pb2, Ps2 = sum(hb.heating.bulk[L2] .* dv[L2]), sum(hb.heating.shear[L2] .* dv[L2])
@@ -722,47 +717,41 @@ cplx1(v) = complex(v[1], v[2])
         perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
         bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
         bulk_l = 1e9  # melt bulk modulus [Pa] in every layer
-        # undrained modulus per layer: zero selects Obliqua's own Gassmann law in every layer
-        und0 = zeros(length(rho))
 
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-mush-relax"
         cfg["orbit"]["obliqua"]["module_fluid"] = "fluid0d"
         out_ref = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear,
-                                    bulk, bulkd, fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                    bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg)
 
         # the melt bulk modulus profile enters the mush solver: a softer melt changes k where a layer is porous
         # (the test interior has porous layers, so the comparison cannot pass by being skipped)
         @test any(phi .> Float64(cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"]))
         outKl = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear,
-                                  bulk, bulkd, fill(bulk_l / 10, length(rho)), und0, phi, perm, cfg)
+                                  bulk, bulkd, fill(bulk_l / 10, length(rho)), phi, perm, cfg)
         @test maximum(abs.(outKl[5] .- out_ref[5])) > 0
         # the bulk viscosity profile enters the complex bulk moduli
         outζ = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, 1e-3 .* visc ./ (phi .+ 1e-15),
-                                 shear, bulk, bulkd, fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                 shear, bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg)
         @test maximum(abs.(outζ[5] .- out_ref[5])) > 0
         # a zero bulk viscosity (PROTEUS without an elastic profile) falls back to the former law visc / phi
         out0 = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
-                                 bulkd, fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                 bulkd, fill(bulk_l, length(rho)), phi, perm, cfg)
         @test out0[5] == out_ref[5]
-        # an undrained-modulus profile of the wrong length is refused
-        @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
-                                                     visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-                                                     fill(bulk_l, length(rho)), zeros(2), phi, perm, cfg)
         # a bulk viscosity profile of the wrong length is refused
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(2), shear,
-                                                     bulk, bulkd, fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                                     bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg)
         # the two-phase solvers need a positive melt bulk modulus in every layer: zeros or a wrong length are refused
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
                                                      visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-                                                     zeros(length(rho)), und0, phi, perm, cfg)
+                                                     zeros(length(rho)), phi, perm, cfg)
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
                                                      visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-                                                     fill(bulk_l, 2), und0, phi, perm, cfg)
+                                                     fill(bulk_l, 2), phi, perm, cfg)
         # a one-phase solver does not read the two-phase profiles: zeros (a one-phase rheology) run without a warning
         # and give the same Love numbers as a positive melt modulus
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-relax"
         run_one(kl, kd) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15),
-                                            shear, bulk, kd, kl, und0, phi, perm, cfg)
+                                            shear, bulk, kd, kl, phi, perm, cfg)
         out_pos = run_one(fill(bulk_l, length(rho)), bulkd)
         out_nil = @test_logs min_level=Logging.Warn run_one(zeros(length(rho)), zeros(length(rho)))
         @test out_nil[5] == out_pos[5]
@@ -770,11 +759,11 @@ cplx1(v) = complex(v[1], v[2])
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-mush-relax"
 
         # whole-column model: one fluid segment spanning the interior, layers classified by fluid1d_relax itself
-        cfg["orbit"]["obliqua"]["module_fluid"] = "fluid1d_relax"
+        cfg["orbit"]["obliqua"]["module_fluid"] = "fluid1d-relax"
         # with the segments of test.toml's visc_lus / visc_sus it refuses to run
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
                                                      visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-                                                     fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                                     fill(bulk_l, length(rho)), phi, perm, cfg)
         cfg["orbit"]["obliqua"]["visc_lus"] = 1e30
         cfg["orbit"]["obliqua"]["visc_sus"] = 1e30
         cfg["orbit"]["obliqua"]["enforce_ec"] = false
@@ -785,18 +774,18 @@ cplx1(v) = complex(v[1], v[2])
         cfg["orbit"]["obliqua"]["solid"]["dr_min"] = 100
         cfg["orbit"]["obliqua"]["solid"]["dr_max"] = 1000
         run_col() = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear,
-                                      bulk, bulkd, fill(bulk_l, length(rho)), und0, phi, perm, cfg)
+                                      bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg)
         dv = 4π / 3 .* (radius[2:end] .^ 3 .- radius[1:end-1] .^ 3)
         # without rescaling, the heating of the solution itself closes the energy budget to the discretisation error
         prf_raw, blk_raw, _, _, _ = run_col()
         @test abs(sum(prf_raw .* rho .* dv) / blk_raw - 1) < 2e-2
         cfg["orbit"]["obliqua"]["enforce_ec"] = true
-        # the caller's arrays are not changed: a NaN undrained modulus stays NaN, the radius keeps its CMB value
-        und_nan = fill(NaN, length(rho)); r_in = copy(radius)
+        # the caller's arrays are not changed: the radius keeps its CMB value
+        r_in = copy(radius)
         power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
                                                                    visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
-                                                                   fill(bulk_l, length(rho)), und_nan, phi, perm, cfg)
-        @test all(isnan, und_nan) && radius == r_in
+                                                                   fill(bulk_l, length(rho)), phi, perm, cfg)
+        @test radius == r_in
         @test all(isfinite, LNk)
         @test any(σ_range .< 0) && any(σ_range .> 0)
         # strictly dissipative at every non-zero forcing frequency of either sign (a mode clamped by the final
@@ -838,7 +827,7 @@ cplx1(v) = complex(v[1], v[2])
         v2 = copy(visc); v2[end-9:end] .= 1e20; v2[div(N, 2):div(N, 2)+10] .= 1e3   # melt band under a solid lid
         run_m(m) = (cfg["orbit"]["obliqua"]["m"] = m;
                     Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, v2, v2 ./ (phi .+ 1e-15), shear,
-                                      bulk, bulkd, fill(1e9, N), zeros(N), phi, perm, cfg))
+                                      bulk, bulkd, fill(1e9, N), phi, perm, cfg))
         a = run_m([2]); b = run_m([2, 0])
         @test b[3][1:6] == a[3] && b[3][7] == (2, 0, 0)          # the m = 2 modes come first, then sigma = 0
         @test b[5][1:6] == a[5]                                  # identical, not only close
