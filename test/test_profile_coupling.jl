@@ -1,8 +1,10 @@
 using Test
 using LinearAlgebra
-using Random
 using Obliqua
 using Obliqua.constants
+
+# irregular but deterministic values in [0, 1): fractional parts of k a for an irrational a (Weyl sequence)
+weyl(n, a) = mod.((1:n) .* a, 1.0)
 
 # Coupling between the relaxation solver grid and the interior-model grid, and the segment rules that decide which solver
 # sees which layer.
@@ -74,12 +76,11 @@ end
 @testset "profile coupling: solver grid <-> interior layers" begin
 
     @testset "cell_average conserves the volume integral" begin
-        # Non-aligned grids, seeded random positive field: the coarse average times the coarse volumes must reproduce the
+        # Non-aligned grids, irregular positive field: the coarse average times the coarse volumes must reproduce the
         # fine volume integral to round-off (the method is exact by construction).
-        rng = MersenneTwister(42)
         r_coarse = Float64[3.0e6, 4.0e6, 4.7e6, 5.55e6, 6.0e6]
-        r_fine = collect(range(3.0e6, 6.0e6; length=301)) .+ vcat(0.0, 1e3 .* rand(rng, 299), 0.0)   # jittered interior
-        f = 1.0 .+ 9.0 .* rand(rng, 300)
+        r_fine = collect(range(3.0e6, 6.0e6; length=301)) .+ vcat(0.0, 1e3 .* weyl(299, 0.6180339887498949), 0.0)
+        f = 1.0 .+ 9.0 .* weyl(300, sqrt(2))
         avg = Obliqua.cell_average(r_fine, f, r_coarse)
         Vf = sum(f .* diff(r_fine.^3)); Vc = sum(avg .* diff(r_coarse.^3))
         @test length(avg) == 4
@@ -186,13 +187,13 @@ end
         # zeta = -phi tr eps_rel), alpha = 1 - K_d/K_s (Eq. 29c), S = phi/K_l + (alpha - phi)/K_s (Eq. 33).
         # Cycle-averaged work rate for exp(i omega t) fields: (omega/2) Im(s e* + p zeta*).
         bbd = Obliqua.solid1d_mush_relax.common.biot_bulk_dissipation
-        rng = MersenneTwister(7)
         ω, ϕ, Kl, Ks = 1e-5, 0.2, 1e9, 1.1e11
         Kd = ComplexF64(2e9, 6e8)
         α = 1 - Kd/Ks
         S = ϕ/Kl + (α - ϕ)/Ks
-        e = randn(rng, ComplexF64, 4, 5) .* 1e-8
-        p = -(1e2 .+ 1e2 .* rand(rng, 4, 5)) .* e .* 1e9      # pore pressure rises under compression (anti-phase with e)
+        # strains of irregular amplitude and phase
+        e = reshape((0.2 .+ weyl(20, sqrt(3))) .* cis.(2π .* weyl(20, 0.6180339887498949)), 4, 5) .* 1e-8
+        p = -(1e2 .+ 1e2 .* reshape(weyl(20, sqrt(5)), 4, 5)) .* e .* 1e9   # pore pressure rises under compression
         work = (ω/2) .* imag.((Kd .* e .- α .* p) .* conj.(e) .+ p .* conj.(α .* e .+ S .* p))
         D = bbd(e, p, ω, Kd, α, ϕ, Kl, Ks)
         @test D ≈ work rtol=1e-10
