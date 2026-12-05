@@ -56,8 +56,9 @@ version = "1.0"                 # Version of this configuration file
         N_sigma     = 20        # Number probe frequencies to evaluate k2 at
         p_min       = -10       # Minimum period for orbital and axial frequencies [log(kyr)] i.e. forcing occurion over minimal 1e-17 yr interval
         p_max       = 8         # Maximum period for orbital and axial frequencies [log(kyr)] i.e. forcing occurion over maximal 1e9   yr interval
-        s_min       = "none"    # Minimum tidal mode range (k is the Fourier index in mean anomaly), set <nothing> to obtain tidal mode range from eccentricity relation
-        s_max       = "none"    # Maximum tidal mode range (k is the Fourier index in mean anomaly), set <nothing> to obtain tidal mode range from eccentricity relation
+        s_min       = "none"    # Minimum tidal mode (s is the Fourier index in mean anomaly), "none" to select it from the Hansen spectrum
+        s_max       = "none"    # Maximum tidal mode (s is the Fourier index in mean anomaly), "none" to select it from the Hansen spectrum
+        hansen_tail_tol = 1e-6  # Share of the spectral weight (1 + |s|) X_s^2 left outside the selected mode range on each side
         
         material_mu = "andrade" # Material type for complex shear modulus ("andrade", "maxwell", "elastic")
         material_k  = "andrade" # Material type for complex bulk modulus ("andrade", "maxwell", "elastic")
@@ -98,6 +99,9 @@ version = "1.0"                 # Version of this configuration file
         #                     effective layer with averaged mechanical properties. Fast but cannot
         #                     resolve radial structure in deformation or dissipation.
         # - "fluid1d"       : Same as fluid0d but allows for user specified heating distribution.
+        # - "fluid1d-relax" : Radially resolved column through every layer (solid, mush, fluid) in one
+        #                     relaxation recursion; needs visc_lus and visc_sus above the largest viscosity
+        #                     (one fluid segment), module_solid and module_mushy are then unused.
         module_fluid = "fluid1d"
 
         [orbit.obliqua.solid]
@@ -107,16 +111,21 @@ version = "1.0"                 # Version of this configuration file
             core        = "liquid"  # Core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
             core_props  = "core"    # Core properties to use for CMB boundary condition, options: "core", "mantle"
             inertial_terms = true   # Include inertial terms in the solid tidal response equations
-            bulk_l      = 1e9       # Liquid bulk modulus [Pa]
             dbulk_power = 0.5       # Drained bulk modulus powerlaw scaling exponent
+            dbulk_phi_crit = 0.7715 # Melt fraction above which the drained bulk modulus is zero (Biot coefficient 1)
             porosity_thresh = 3e-2  # Percolation threshold, at which there is a first‐order transition from fully connected to fully isolated pore space [dimensionless]
 
         [orbit.obliqua.fluid]
-            sigma_R     = 2e-4     # Rayleigh drag coefficient at interface [dimensionless]
-            sigma_R_inf = 1e-4     # Rayleigh drag coefficient in pure fluid [dimensionless]
+            sigma_R     = 2e-4     # Rayleigh drag coefficient at interface [s^-1]
+            sigma_R_inf = 1e-4     # Rayleigh drag coefficient in pure fluid [s^-1]
             sigma_R_prf = "dynamic_interp" # Rayleigh drag profile ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R         = 1e5       # Rayleigh drag scale height [m]
             efficiency  = 1e-2      # Rayleigh drag efficiency at core interface [dimensionless]
+            visc_fluid  = 1e8       # fluid1d-relax: layers connected to the surface below this viscosity are fluid [Pa s]
+            n_sub       = 1         # fluid1d-relax: interpolated sub-layers per interior layer
+            fluid_criterion = "viscosity" # fluid1d-relax: fluid below visc_fluid, or "skeleton" (failed frame)
+            slip        = "freeslip" # fluid1d-relax: tangential condition at solid/mush-fluid faces
+            pores       = "open"    # fluid1d-relax: pore condition at mush-fluid faces
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

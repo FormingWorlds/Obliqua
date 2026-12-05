@@ -74,7 +74,7 @@ See [Rheology](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `min_frac` | float | Minimal segment radius fraction before smoothing [dimensionless]. |
+| `min_frac` | float | Minimal segment radius fraction before smoothing [dimensionless]. Thinner segments at the CMB or sandwiched between two segments of the same phase are merged into their neighbours; a liquid layer at the surface is never merged and always stays a fluid segment. |
 | `visc_l` | float | Pure liquid viscosity [Pa s]. |
 | `visc_lus` | float | Liquidus viscosity to use [Pa s]. |
 | `visc_s` | float | Pure solid viscosity [Pa s]. |
@@ -95,8 +95,9 @@ See [Forcing Frequency](@ref) for the underlying model.
 | `N_sigma` | int | Number of probe frequencies to evaluate k2 at (used when `spectrum = "full"`). |
 | `p_min` | float | Minimum period for orbital and axial frequencies [$\log_{10}$ kyr]. |
 | `p_max` | float | Maximum period for orbital and axial frequencies [$\log_{10}$ kyr]. |
-| `s_min` | int or `"none"` | Minimum tidal mode (Fourier index in mean anomaly). `"none"` derives it from the eccentricity relation. |
-| `s_max` | int or `"none"` | Maximum tidal mode (Fourier index in mean anomaly). `"none"` derives it from the eccentricity relation. |
+| `s_min` | int or `"none"` | Minimum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
+| `s_max` | int or `"none"` | Maximum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
+| `hansen_tail_tol` | float | Optional, default `1e-6`. Adaptive spectrum: the automatic mode range is the smallest one that leaves less than this fraction of the total weight $\sum_s (1 + \lvert s \rvert) X_s^2$ outside on each side ($X_s$ the Hansen coefficient of mode $s$). Smaller values give a wider range. Valid for any eccentricity below 1. |
 
 #### Phase specific Tidal Models
 
@@ -148,6 +149,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 * **`"none"`**: No fluid-phase tidal model.
 * **`"fluid0d"`**: Bulk fluid approximation. The fluid region is treated as a single effective layer with averaged mechanical properties; fast, but cannot resolve radial structure.
 * **`"fluid1d"`**: Same as `fluid0d`, but allows a user-specified radial heating distribution (see `[orbit.obliqua.fluid].sigma_R_prf`).
+* **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface.
 
 ---
 
@@ -169,8 +171,8 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
-| `bulk_l` | float | Liquid bulk modulus [Pa]. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
+| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
 | `porosity_thresh` | float | Percolation threshold, at which there is a first-order transition from fully connected to fully isolated pore space [dimensionless]. |
 
 ```@raw html
@@ -191,11 +193,16 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `sigma_R` | float | Rayleigh drag coefficient at the interface [dimensionless]. |
-| `sigma_R_inf` | float | Rayleigh drag coefficient in the bulk (pure) fluid [dimensionless]. |
+| `sigma_R` | float | Rayleigh drag rate at the interface [s^-1]. |
+| `sigma_R_inf` | float | Rayleigh drag rate in the bulk (pure) fluid [s^-1]. |
 | `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"` (default). See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
+| `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
+| `n_sub` | int | Optional, default `1`. `fluid1d-relax`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. (Note: `dr_min` and `dr_max` set the solver grid.) |
+| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
+| `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
+| `pores` | str | Optional, default `"open"`. `fluid1d-relax`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
 
 ```@raw html
 </div>
@@ -263,3 +270,9 @@ See [Liquid-Phase](@ref) for the underlying model.
 ```@raw html
 </div>
 ```
+
+---
+
+### References
+
+* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
