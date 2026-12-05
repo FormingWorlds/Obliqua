@@ -430,11 +430,12 @@ module Obliqua
         if length(ζ) != length(ρ)
             throw(ArgumentError("bulk_visc has length $(length(ζ)) for $(length(ρ)) layers"))
         end
-        # layers without a usable bulk viscosity keep the former law eta / phi
+        # layers without a usable bulk viscosity keep the former law eta / phi, with phi = 0 below the threshold
         no_ζ = .!(isfinite.(ζ) .& (ζ .> 0))
         if any(no_ζ)
             @warn "bulk_visc not positive in $(count(no_ζ)) of $(length(ζ)) layers; using visc / phi there" maxlog=1
-            ζ[no_ζ] .= η[no_ζ] ./ (ϕ[no_ζ] .+ 1e-15)
+            ϕp = ifelse.(ϕ .< porosity_thresh, zero(prec), ϕ)
+            ζ[no_ζ] .= η[no_ζ] ./ (ϕp[no_ζ] .+ 1e-15)
         end
 
         # 1d tidal models have singularity at r=0, so we add a small offset to avoid this
@@ -2022,6 +2023,12 @@ module Obliqua
         # update the liquid arrays: melt bulk modulus of the mush layer from the profile, else the scalar bulk_l
         κl[ii] = bulk_liq === nothing ? prec(bulk_l) : prec(bulk_liq[ii])   # liquid bulk modulus
         ηl[ii] = prec(visc_l)   # liquid viscosity
+
+        # mush layer below the porosity threshold: non-porous, with the undrained (Gassmann) modulus
+        if ϕ[ii] < porosity_thresh
+            κs[ii] = κd[ii] = solid1d_mush.common.gassmann(κd[ii], κs[ii], κl[ii], ϕ[ii]); α[ii] = 0
+            ϕ[ii] = 0
+        end
 
         # set porosity to zero outside mush region (otherwise code cannot solve system)
         ϕ[1:ii-1]   .= 0.0      # zero below ii

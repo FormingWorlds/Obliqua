@@ -68,7 +68,8 @@ module interior
     """
         limit_porosity(perm, phi, cfg)
 
-    Limit porosity and permeability profiles based on a threshold value from the configuration.
+    Zero the permeability where the melt fraction is below the percolation threshold `porosity_thresh` (isolated melt
+    does not flow).
 
     # Arguments
     - `perm::Array{prec,1}`             : Permeability profile of the planet.
@@ -76,8 +77,8 @@ module interior
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
     # Returns
-    - `perm::Array{prec,1}`             : Updated permeability profile of the planet.
-    - `phi::Array{prec,1}`              : Updated melt fraction (porosity) profile of the planet.
+    - `perm::Array{prec,1}`             : Permeability profile, zero below the threshold.
+    - `phi::Array{prec,1}`              : Melt fraction profile, unchanged.
     """
     function limit_porosity(perm, phi, cfg)
 
@@ -87,10 +88,7 @@ module interior
         # get native precision type from input arrays
         T = eltype(perm)
 
-        # apply thresholding to porosity array
-        phi[phi .< porosity_thresh] .= T(0.0)
-
-        # calculate interior mask
+        # no melt flow below the threshold
         perm[phi .< porosity_thresh] .= T(0.0)
 
         return perm, phi

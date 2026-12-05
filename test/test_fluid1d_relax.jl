@@ -13,7 +13,8 @@ using Obliqua.constants
 #   4. the energy theorem (heating = tidal work) and passivity (Im k <= 0 for w > 0) on the paper stacks;
 #   5. the heating maps against the analytic angular integrals, the fluid classification (fluid_mask), the
 #      sub-layer refinement and the fluid moduli;
-#   6. run_tides with module_fluid = "fluid1d-relax", and the bulk viscosity / melt bulk modulus profiles.
+#   6. run_tides with module_fluid = "fluid1d-relax", the bulk viscosity / melt bulk modulus profiles, and layers
+#      below the porosity threshold (melt fraction kept, undrained modulus).
 
 const F1R = Obliqua.fluid1d_relax
 const CMN1 = Obliqua.fluid1d_relax.common
@@ -803,6 +804,76 @@ cplx1(v) = complex(v[1], v[2])
         # a non-finite column solution stops the run (finite inputs never reach it: LAPACK refuses Inf/NaN first)
         @test_throws ErrorException Obliqua.check_finite((sol = (finite = false,),), 1e-5, "liquid")
         @test Obliqua.check_finite((sol = (finite = true,),), 1e-5, "liquid")
+    end
+
+    @testset "run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)" begin
+        # limit_porosity zeroes only the permeability, so a layer with 0 < phi < porosity_thresh reaches the solver with
+        # its melt fraction and is solved as non-porous with the undrained (Gassmann) modulus of its frame, not K_s.
+        # Frame from the caller (K_d < K_s at any melt, as the PROTEUS rheology profiles give); elastic, so K_u is one
+        # number per layer and the reference can pass it directly.
+        interior_json_path = joinpath(RES_DIR, "interior_data", "runtests_mantle.json")
+        cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
+        o = cfg["orbit"]["obliqua"]
+        o["spectrum"] = "adaptive"; o["s_min"] = "none"; o["s_max"] = "none"
+        o["module_mushy"] = "none"; o["material_k"] = "elastic"; o["enforce_ec"] = false
+        o["module_solid"] = "solid1d-mush-relax"; o["module_fluid"] = "fluid1d-relax"
+        o["visc_lus"] = 1e30; o["visc_sus"] = 1e30; o["m"] = [0, 2]
+        o["solid"]["dr_min"] = 100; o["solid"]["dr_max"] = 1000
+        thr = 0.03; o["solid"]["porosity_thresh"] = thr
+        omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
+            load.load_interior_mush_full(interior_json_path, false)
+        N = length(rho); kl = fill(1e9, N)
+        dv = 4π / 3 .* (radius[2:end] .^ 3 .- radius[1:end-1] .^ 3)
+        perm, phi_l = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phi, cfg), copy(phi), cfg)
+        sub = findall(0 .< phi .< thr)
+        @test length(sub) == 2                                   # two such layers (phi 1.3e-4 and 8.3e-3)
+        @test phi_l == phi                                       # the melt fraction is not zeroed
+        @test all(iszero, perm[phi .< thr]) && all(perm[phi .>= thr] .> 0)
+        bulkd = bulk .* (1 .- phi ./ 0.9)                        # Nur-type frame, v_c = 0.9
+        Ku(b, bd, p, idx) = [real(CMN1.gassmann(complex(bd[i]), complex(b[i]), 1e9, p[i])) for i in idx]
+        @test all(bulkd[sub] .< Ku(bulk, bulkd, phi, sub) .< bulk[sub])   # undrained: between frame and grain
+        ζ = visc ./ (ifelse.(phi .< thr, 0.0, phi) .+ 1e-15)
+        col(p, b, bd, k) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, b, bd, kl,
+                                             p, k, cfg)
+        # reference: the same layers passed as non-porous with bulk = bulkd = K_u; former behaviour: phi zeroed (K_s)
+        function as_nonporous(b, bd, p, idx; undrained = true)
+            pR = copy(p); bR = copy(b); bdR = copy(bd)
+            if undrained
+                bR[idx] .= bdR[idx] .= Ku(b, bd, p, idx)
+            end
+            pR[idx] .= 0
+            return pR, bR, bdR
+        end
+        new = col(phi_l, bulk, bulkd, perm)
+        ref = col(as_nonporous(bulk, bulkd, phi, sub)..., perm)
+        old = col(as_nonporous(bulk, bulkd, phi, sub; undrained = false)..., perm)
+        @test isapprox(new[5], ref[5]; rtol = 1e-12) && isapprox(new[2], ref[2]; rtol = 1e-12)
+        # discriminating: K_s instead of K_u moves k(2,2,1) by 7e-4 of Im k
+        dk(a, b) = (i = findfirst(==((2, 2, 1)), b[3]); abs(a[5][i] - b[5][i]) / abs(imag(b[5][i])))
+        @test dk(old, ref) > 3e-4
+        nz = .!iszero.(new[4])
+        @test all(sign.(new[4][nz]) .* imag.(new[5][nz]) .< 0)                 # passive
+        @test abs(sum(new[1] .* rho .* dv) / new[2] - 1) < 2e-3                 # closure as with K_s (5e-4)
+        # continuity at the threshold: just below layer 2's melt fraction the layer is porous with its own permeability.
+        # It is undrained at the tidal frequency, so k is within 1e-5 of the Gassmann layer; K_s is 7e-4 off.
+        o["solid"]["porosity_thresh"] = 0.008
+        perm8, _ = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phi, cfg), copy(phi), cfg)
+        porous = col(phi, bulk, bulkd, perm8)
+        @test dk(new, porous) < 5e-5
+        @test dk(old, porous) > 3e-4
+
+        # solid1d-mush: a mush layer (top of the solid segment) below the threshold gets the same treatment
+        o["solid"]["porosity_thresh"] = thr
+        o["module_solid"] = "solid1d-mush"; o["module_fluid"] = "fluid0d"
+        o["visc_lus"] = 5e5; o["visc_sus"] = 5e13
+        phiS = copy(phi); phiS[8] = 0.01                         # layer 8: top of the solid segment
+        bdS = bulk .* (1 .- phiS ./ 0.9)
+        permS, _ = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phiS, cfg), copy(phiS), cfg)
+        newS = col(phiS, bulk, bdS, permS)
+        refS = col(as_nonporous(bulk, bdS, phiS, [8])..., permS)
+        oldS = col(as_nonporous(bulk, bdS, phiS, [8]; undrained = false)..., permS)
+        @test isapprox(newS[5], refS[5]; rtol = 1e-12) && isapprox(newS[2], refS[2]; rtol = 1e-12)
+        @test dk(oldS, refS) > 1e-3                              # 4.8e-3
     end
 
     @testset "run_tides: zero-frequency switch stays local" begin
