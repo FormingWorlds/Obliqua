@@ -37,7 +37,7 @@ module Obliqua
     # Import submodules
     using  .constants
     import .common: cell_average, cell_average_map
-    import .common.helper: check_arg, check_option
+    import .common.helper: check_arg, check_option, config_real
     import .solid0d
     import .solid1d
     import .solid1d_mush
@@ -361,8 +361,8 @@ module Obliqua
         material_κ   = cfg["orbit"]["obliqua"]["material_k"]
         alpha        = cfg["orbit"]["obliqua"]["alpha"]
         # Kelvin-Voigt element of "burgers" and "sundberg-cooper": compliance and viscosity relative to the unrelaxed ones
-        kelvin_delta     = Float64(get(cfg["orbit"]["obliqua"], "kelvin_delta", 0.2))
-        kelvin_eta_ratio = Float64(get(cfg["orbit"]["obliqua"], "kelvin_eta_ratio", 0.02))
+        kelvin_delta     = config_real(cfg["orbit"]["obliqua"], "kelvin_delta", 0.2; allow_zero=true)
+        kelvin_eta_ratio = config_real(cfg["orbit"]["obliqua"], "kelvin_eta_ratio", 0.02)
 
         module_solid = cfg["orbit"]["obliqua"]["module_solid"]
         ncalc        = cfg["orbit"]["obliqua"]["solid"]["ncalc"]
@@ -1505,15 +1505,13 @@ module Obliqua
     - `"elastic"` (alias `"none"`): x̃ = x, no dissipation.
     - `"maxwell"`: x̃ = x s / (1 + s), spring and dashpot in series.
     - `"andrade"`: x̃ = x s / (1 + s + Γ(1+α) s^(1-α)), Maxwell plus Andrade transient creep (Andrade time = τ_M).
-    - `"burgers"`: Maxwell plus a Kelvin-Voigt element in series, with compliance Δ / x and viscosity ηK = ηK_ratio η,
-      so x̃ = x / (1 + 1/s + Δ / (1 + s_K)) with s_K = iσ ηK Δ / x. Between the two relaxation times
-      (τ_K = ηK Δ / x ≪ 1/σ ≪ τ_M) the modulus is the relaxed x / (1 + Δ).
+    - `"burgers"`: Maxwell plus a Kelvin-Voigt element in series, with compliance Δ / x and viscosity ηK = ηK_ratio η.
     - `"sundberg-cooper"`: Andrade plus the same Kelvin-Voigt element (Sundberg & Cooper 2010).
     - `"voigt"`: x̃ = x + iσ η, spring and dashpot in parallel (Kelvin-Voigt solid).
     - `"newton"`: x̃ = iσ η, Newtonian fluid (x is not used).
 
-    The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0 and for x = 0 (x̃ = 0);
-    Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf. All models satisfy x̃(-σ) = conj(x̃(σ)), and
+    The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0, for x = 0 and for
+    η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf. All models satisfy x̃(-σ) = conj(x̃(σ)), and
     Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
 
     # Arguments
@@ -1545,8 +1543,9 @@ module Obliqua
             check_arg(0 < α < 1, "complex_modulus: the Andrade exponent α must lie in (0, 1), got $α")
         end
         if material in ("burgers", "sundberg-cooper")
-            check_arg(Δ >= 0, "complex_modulus: the Kelvin-Voigt compliance ratio Δ must be ≥ 0, got $Δ")
-            check_arg(ηK_ratio > 0, "complex_modulus: the Kelvin-Voigt viscosity ratio must be > 0, got $ηK_ratio")
+            check_arg(isfinite(Δ) && Δ >= 0, "complex_modulus: the Kelvin-Voigt compliance ratio Δ must be finite and ≥ 0, got $Δ")
+            check_arg(isfinite(ηK_ratio) && ηK_ratio > 0,
+                      "complex_modulus: the Kelvin-Voigt viscosity ratio must be finite and > 0, got $ηK_ratio")
         end
 
         nlayer = length(x_profile)
@@ -1566,6 +1565,8 @@ module Obliqua
                 end
 
                 η = η_profile[i]
+                # no viscosity: fully relaxed (x̃ = 0); x / η = Inf would give a NaN imaginary part
+                iszero(η) && continue
                 μ_over_η = x / η
                 for j in 1:nfreq
                     σ = σ_range[j]
@@ -1613,6 +1614,8 @@ module Obliqua
                 iszero(x) && continue
 
                 η = η_profile[i]
+                # no viscosity: fully relaxed (x̃ = 0); 1 / sM would be non-finite
+                iszero(η) && continue
                 # no creep at all: elastic (the limit of every term below)
                 if isinf(η)
                     xc[i, :] .= x

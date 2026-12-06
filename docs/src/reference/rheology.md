@@ -3,7 +3,7 @@
 
 # Rheology
 
-The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the (drained) bulk modulus. Obliqua uses the time dependence ``e^{\mathrm{i}\sigma t}``, so ``\mathrm{Im}\,\tilde\mu > 0`` for ``\sigma > 0`` is dissipation. The rheology is chosen separately for shear (`material_mu`) and bulk (`material_k`); for the bulk modulus replace ``\mu`` with ``\kappa`` and ``\eta`` with the bulk viscosity ``\zeta``, with compaction viscosity
+The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the bulk modulus. The one-phase solvers (`solid1d`, `solid1d-relax`) apply the bulk rheology to the bulk modulus (`solid0d` is incompressible and uses no bulk modulus); the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`) apply it to the drained frame modulus and keep the grain modulus elastic. Obliqua uses the time dependence ``e^{\mathrm{i}\sigma t}``, so ``\mathrm{Im}\,\tilde\mu > 0`` for ``\sigma > 0`` is dissipation. The rheology is chosen separately for shear (`material_mu`) and bulk (`material_k`); for the bulk modulus replace ``\mu`` with ``\kappa`` and ``\eta`` with the bulk viscosity ``\zeta``, with compaction viscosity
 
 ```math
     \zeta (\phi) \approx \frac{\eta (\phi)}{\phi}.
@@ -33,7 +33,7 @@ Maxwell, Andrade, Burgers and Sundberg-Cooper are elements in series, so their c
 - **Burgers** adds a Kelvin-Voigt element (a spring ``\mu/\Delta`` in parallel with a dashpot ``\eta_K``) in series with the Maxwell body. `kelvin_delta` sets ``\Delta``, the compliance of the element relative to ``1/\mu`` (default 0.2), and `kelvin_eta_ratio` sets ``\eta_K/\eta`` (default 0.02), which gives the relaxation time ``\tau_K = \Delta\eta_K/\mu``. Between the two times (``\tau_K \ll 1/\sigma \ll \tau_M``) the modulus sits on the relaxed plateau ``\mu/(1+\Delta)``, and the element adds a Debye peak to the loss compliance at ``\sigma\tau_K = 1``, of height ``\Delta/(2\mu)``.
 - **Sundberg-Cooper** combines both terms: Andrade background with a Kelvin-Voigt peak (Sundberg & Cooper 2010), using the same three parameters.
 
-All four are fully relaxed at ``\sigma = 0`` (``\tilde\mu = 0``). For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade. Note that ``\alpha = 0`` is not the Maxwell limit: it doubles the dashpot term instead; Maxwell is the model without the Andrade term.
+All four are fully relaxed at ``\sigma = 0`` and in a layer with zero viscosity (``\tilde\mu = 0``). For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade.
 
 ### Models in parallel and limits
 
