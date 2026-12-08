@@ -263,7 +263,7 @@ $y_3$ are often flipped). For the shooting-method solvers (`solid1d`,
 benefit to reordering. The relaxation-method solvers do perform the
 $[\text{lower}, \text{upper}]^T$ reorganization described here: this is
 exactly the `Y6 = [1,2,4,5,3,6]` and `Y8 = [1,2,5,6,3,7,4,8]` ordering
-used in `src/solid1d_mush_relax.jl` to embed the $6\times6$ elastic
+used in `src/models/solid1d_mush_relax.jl` to embed the $6\times6$ elastic
 system as a view into the $8\times8$ poro-elastic one — see
 [Solid-Phase - solid1d-mush-relax](@ref).
 

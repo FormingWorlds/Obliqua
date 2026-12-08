@@ -37,6 +37,46 @@ format = Documenter.HTML(
     ]
 )
 
+# Benchmark results page, from the files of the latest benchmark run (BENCH_RESULTS, BENCH_ABBA; set by the docs
+# workflow), else a note that this build has none
+include(joinpath(@__DIR__, "..", "bench", "history.jl"))
+let res = get(ENV, "BENCH_RESULTS", ""), ab = get(ENV, "BENCH_ABBA", ""), hist = get(ENV, "BENCH_HISTORY", "")
+    io = IOBuffer()
+    println(io, "# Benchmark results\n")
+    # history figure: one point per change of main (bench/history.jl)
+    fig = joinpath(ASSETS_DIR, "bench_history.svg")
+    n = 0
+    if isdir(hist)
+        try
+            ENV["GKSwstype"] = "100"
+            @eval using Plots
+            n = Base.invokelatest(plot_history, hist, fig)
+        catch err
+            @warn "Benchmark history figure not built" exception = err
+        end
+    end
+    if n > 0
+        println(io, "## History\n")
+        println(io, "![Performance history of main](../assets/bench_history.svg)\n")
+        println(io, "One point per change of `main` ($n so far), labelled by its pull request. Top: the time of each ",
+                "suite relative to its first entry, the product of the A/B steps against the previous state of ",
+                "`main`; each step is measured on one runner, so the curve does not depend on the runner, but its ",
+                "noise (a few per cent per step, more for the short cases) adds up along the chain. A suite without ",
+                "an A/B step at a change counts as unchanged there. Bottom: the cost of the quick run in calibration ",
+                "units, which also moves with the runner.\n")
+    end
+    println(io, "## Latest change\n")
+    println(io, "Results of the quick benchmarks on the latest change of `main` (see [Benchmarking](@ref)). The times ",
+            "are those of a shared CI runner: compare cases and versions within a table, not with other machines.\n")
+    if isfile(res)
+        println(io, run_markdown(JSON.parsefile(res); title = "Quick suites"))
+        isdir(ab) && isfile(joinpath(ab, "abba.json")) && println(io, abba_markdown(ab))
+    else
+        println(io, "This build of the documentation has no benchmark results.")
+    end
+    write(joinpath(@__DIR__, "src", "how-to-guides", "benchmark_results.md"), String(take!(io)))
+end
+
 # Build the docs
 makedocs(
     sitename = "Obliqua",
@@ -56,6 +96,10 @@ makedocs(
             "4 - Stabilise simulations" => "how-to-guides/stabilise_sim.md",
             "5 - Troubleshooting" => "how-to-guides/troubleshooting.md",
             "6 - Testing and profiling" => "how-to-guides/testing.md",
+            "7 - Benchmarking" => [
+                "Overview" => "how-to-guides/benchmarking.md",
+                "Latest results" => "how-to-guides/benchmark_results.md",
+            ],
         ],
         "Tutorials" => [
             "1 - 0D Test" => "tutorials/0d_test.md",
@@ -88,6 +132,7 @@ makedocs(
             "3 - Iterative process" => "explanation/iter_proc.md",
             "4 - Post-processing" => "explanation/post_proc.md",
             "5 - Stabilization techniques" => "explanation/stabilize.md",
+            "6 - Frequency tables" => "explanation/frequency_tables.md",
         ],
         "Development" => "development.md",
         "Related codes" => "ecosystem.md",

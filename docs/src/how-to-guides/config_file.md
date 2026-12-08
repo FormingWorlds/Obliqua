@@ -74,9 +74,7 @@ Controls the tidal response model.
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
 | `min_frac` | float | Minimum segment fraction of total mantle before it is considered. |
 | `visc_l` | float | Liquid viscosity. |
-| `visc_lus` | float | Liquid-Mush handoff viscosity. |
-| `visc_s` | float | Solid viscosity. |
-| `visc_sus` | float | Solid-Mush handoff viscosity. |
+| `interfaces` | array of tables | Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. solid-mush and mush-fluid handoff viscosities. |
 | `n` | array | Radial dependence exponent in $(r/a)^n$. |
 | `m` | array | Tidal harmonic (e.g., $m=2$ for semidiurnal tides). |
 | `spectrum` | str | Frequency sampling strategy (`"full"`, `"adaptive"`, or `"legacy"`). |
@@ -88,9 +86,10 @@ Controls the tidal response model.
 | `material_mu` | str | Rheological model for shear modulus (`"andrade"`, `"maxwell"`, or `"elastic"`). |
 | `material_k` | str | Rheological model for bulk modulus (`"andrade"`, `"maxwell"`, or `"elastic"`). |
 | `alpha` | float | Andrade power-law exponent. |
-| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, or `"solid1d-equil-relax"`). |
-| `module_mushy` | str | Mushy layer model (`"none"` or `"interp"`). |
-| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, or `"fluid1d-relax"`). |
+| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`, `"fluid1d-relax"` or `"veitchii"`). |
+| `module_mushy` | str | Mushy layer model (`"none"`, `"interp"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"fluid1d-relax"` or `"veitchii"`). |
+| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"` or `"veitchii"`). |
+| `interfaces` | array of tables | Optional phase interfaces (`lower`, `upper`, `variable`, `value`); see the configuration reference. |
 
 ```@raw html
 </div>

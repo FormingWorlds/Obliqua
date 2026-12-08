@@ -136,3 +136,54 @@ For the Maxwell limit $\alpha = 0$ and
 \tilde{\mu}(\sigma) =
 \frac{\mu}{1 + (\mathrm{i}\sigma\eta/\mu)^{-1}}.
 ```
+
+### Stages, models per phase and threads
+
+`run_tides` (`src/Obliqua.jl`) runs as a sequence of stages:
+
+1. **Configuration** (`read_config`, `src/config.jl`): values and defaults of the keys registered in `CONFIG_KEYS`;
+   unknown keys under `[orbit.obliqua]` are reported.
+2. **Interior** (`interior.prepare_profiles`, `interior.planet_structure`, `interior.classify_layers`,
+   `src/interior.jl`): interior arrays in solver precision, core mass, shell volumes, gravity, and the phase of every
+   layer (solid, mush or fluid) from the phase interfaces.
+3. **Spectrum** (`build_spectrum`, `src/spectrum.jl`; `complex_moduli`, `src/rheology.jl`): modes (n, m, s), forcing
+   frequencies, Hansen coefficients, and the complex moduli of every layer at those frequencies.
+4. **Segments** (`src/segments.jl`): neighbouring layers of one phase form a segment, thin segments are smoothed away
+   (`get_layers`), and each segment gets the model of its phase (`assign_segments`). Neighbouring segments whose
+   model can solve several phases in one call (`spans` in `MODEL_INFO`: `solid1d-mush`, `solid1d-mush-relax`,
+   `fluid1d-relax`, `veitchii`) are merged into one segment, labelled by its phases (e.g. `"solid+mush"`). Each segment is then solved for the Love numbers and heating of
+   every mode (`solve_segments`). Most models are solved per frequency; a mode that occurs twice is solved once, and the
+   frequencies run on the Julia threads (`julia -t N`, `src/driver.jl`), with BLAS on one thread meanwhile, so the
+   result does not depend on the number of threads or CPUs. Veitchii, and fluid1d-relax with `tables = true`, solve
+   the whole spectrum of their segment in one call ([Frequency tables](@ref)).
+5. **Stacking** (`stack_segments!`, `passivity_clamp!`, `src/segments.jl`): the total Love number from the segments. A
+   segment that contains solid and no fluid, under a fluid segment, is loaded by it (load Love numbers); other
+   neighbours add their Love numbers. The total is then checked for passivity.
+6. **Output** (`src/output.jl`): forcing amplitudes, tidal power per mode, heating profile, netCDF file. Angular
+   heating maps are kept only when a model returns them or `store_3D` is set.
+
+#### Phase interfaces
+
+The phases follow from a list of interfaces, each naming the phase below and above it and a criterion on one layer
+quantity:
+
+```toml
+[[orbit.obliqua.interfaces]]
+    lower    = "solid"
+    upper    = "mush"
+    variable = "porosity"     # viscosity, porosity, permeability or radius (layer centre)
+    value    = 1e-5
+
+[[orbit.obliqua.interfaces]]
+    lower    = "mush"
+    upper    = "fluid"
+    variable = "viscosity"
+    value    = 1e8
+```
+
+A layer strictly on the upper side of an interface (smaller viscosity; larger porosity, permeability or radius)
+belongs to its upper phase, strictly on the other side to its lower phase; a layer is solid if it lies below an
+interface whose lower phase is solid, else fluid if it lies above one whose upper phase is fluid, else mush. The list
+is required; the example configurations set solid | mush and mush | fluid at two viscosities. The labels are per layer
+and need not be contiguous; the whole-column models (`fluid1d-relax`, Veitchii) classify the column themselves on the
+continuous profile.

@@ -44,9 +44,6 @@ version = "1.0"
 
         min_frac    = 0.05          # Set 5% of the radius as the minimum fraction of the radius to consider for the tidal response
         visc_l      = 1e2           # Set the liquid viscosity to 100 Pa s
-        visc_lus    = 5e4           # Set the liquid-mush handoff viscosity to 5e4 Pa s
-        visc_s      = 1e22          # Set the solid viscosity to 1e22 Pa s
-        visc_sus    = 5e6           # Set the solid-mush handoff viscosity to 5e6 Pa s
         n           = [2]
         m           = [0, 2]
         spectrum    = "full"        # Specify the use of the full spectrum 
@@ -64,6 +61,18 @@ version = "1.0"
         module_solid = "solid1d-relax"    # Set the tidal model to use for the solid layer
         module_mushy = "interp"     # Use interpolation for the mushy layer
         module_fluid = "fluid1d"    # Set the tidal model to use for the fluid layer
+
+        [[orbit.obliqua.interfaces]]        # layers more viscous than 5e6 Pa s are solid
+            lower    = "solid"
+            upper    = "mush"
+            variable = "viscosity"
+            value    = 5e6
+
+        [[orbit.obliqua.interfaces]]        # layers less viscous than 5e4 Pa s are fluid
+            lower    = "mush"
+            upper    = "fluid"
+            variable = "viscosity"
+            value    = 5e4
 
         [orbit.obliqua.solid]
             ncalc       = 100
