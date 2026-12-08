@@ -1,0 +1,85 @@
+# Tests of the configuration key registry (src/config.jl): the example configurations against the registry,
+# defaults, the keys each configuration needs, and the error contract of config_value and check_config.
+
+using Test
+using Obliqua
+
+@testset "config keys" begin
+    all_opts = Obliqua.open_config(joinpath(RES_DIR, "config", "all_options.toml"))
+    test_cfg = Obliqua.open_config(joinpath(TEST_DIR, "test.toml"))
+
+    @testset "example configurations use registered keys only" begin
+        @test isempty(Obliqua.unknown_config_keys(all_opts))
+        @test isempty(Obliqua.unknown_config_keys(test_cfg))
+        # a misspelt key is reported with its path
+        cfg = deepcopy(test_cfg)
+        cfg["orbit"]["obliqua"]["fluid"]["visc_fluidd"] = 1e8
+        @test Obliqua.unknown_config_keys(cfg) == ["orbit.obliqua.fluid.visc_fluidd"]
+    end
+
+    @testset "all_options.toml sets every required key, with allowed values" begin
+        for k in Obliqua.CONFIG_KEYS
+            t = Obliqua.config_table(all_opts, k.section)
+            present = t !== nothing && haskey(t, k.name)
+            k.default isa Obliqua.Required && @test present
+            if present && k.allowed !== nothing
+                @test t[k.name] in k.allowed
+            end
+        end
+        # every registry entry is unique
+        @test length(Obliqua.CONFIG_INDEX) == length(Obliqua.CONFIG_KEYS)
+    end
+
+    @testset "config_value: configured value, default, errors" begin
+        cfg = deepcopy(test_cfg)
+        @test Obliqua.config_value(cfg, "orbit.obliqua.solid", "dr_min") == 300
+        # optional keys absent from test.toml take the registry default
+        @test !haskey(cfg["orbit"]["obliqua"]["fluid"], "visc_fluid")
+        @test Obliqua.config_value(cfg, "orbit.obliqua.fluid", "visc_fluid") == 1e8
+        @test Obliqua.config_value(cfg, "orbit.obliqua", "hansen_tail_tol") == 1e-6
+        # a missing required key is a KeyError, also when its whole table is missing
+        delete!(cfg["orbit"]["obliqua"], "min_frac")
+        @test_throws KeyError Obliqua.config_value(cfg, "orbit.obliqua", "min_frac")
+        delete!(cfg["orbit"]["obliqua"], "mushy")
+        @test_throws KeyError Obliqua.config_value(cfg, "orbit.obliqua.mushy", "b_width")
+        # reading an unregistered key is a programming error
+        @test_throws ArgumentError Obliqua.config_value(cfg, "orbit.obliqua", "not_a_key")
+    end
+
+    @testset "conditional keys: context, check_config, read_config" begin
+        cfg = deepcopy(test_cfg)
+        ctx = Obliqua.check_config(cfg)
+        # test.toml: solid1d, interp, fluid1d; adaptive spectrum; andrade shear; core moduli from [struct]
+        @test ctx.models == ("solid1d", "interp", "fluid1d") && ctx.spectrum == "adaptive"
+        @test "andrade" in ctx.materials && ctx.core_props == "core"
+        need(name, c) = Obliqua.needed(Obliqua.CONFIG_INDEX[(name[1], name[2])], c)
+        @test need(("orbit.obliqua.solid", "ncalc"), ctx)            # solid1d shoots
+        @test !need(("orbit.obliqua.solid", "dr_min"), ctx)          # no relax model
+        @test need(("orbit.obliqua.fluid", "H_R"), ctx)              # fluid1d
+        @test !need(("orbit.obliqua", "N_sigma"), ctx)               # adaptive spectrum
+        @test !need(("struct", "core_density"), merge(ctx, (core_props = "mantle",)))
+        @test !need(("interior_energetics", "grain_size"), ctx)      # read by the caller's interior functions
+
+        # an unneeded key may be absent: read as nothing, no error
+        o = cfg["orbit"]["obliqua"]
+        delete!(o["solid"], "dr_min"); delete!(o, "N_sigma")
+        c = Obliqua.read_config(cfg)
+        @test c.dr_min === nothing && c.N_σ === nothing && c.ncalc == 100
+        @test c.core_density == cfg["struct"]["core_density"]
+        @test length(c.interfaces) == 2 && c.interfaces[1].value == 5e13
+        # without a context the same key is a KeyError
+        @test_throws KeyError Obliqua.config_value(cfg, "orbit.obliqua.solid", "dr_min")
+
+        # every missing needed key and every disallowed value in one error
+        o["module_solid"] = "solid1d-relax"                         # now dr_min is needed
+        delete!(o, "interfaces")
+        o["material_k"] = "burgers"
+        o["store_3D"] = "false"                                     # string booleans are allowed
+        err = try Obliqua.check_config(cfg); nothing catch e; e end
+        @test err isa ArgumentError
+        @test occursin("orbit.obliqua.solid.dr_min", err.msg) && occursin("orbit.obliqua.interfaces", err.msg)
+        @test occursin("burgers", err.msg) && !occursin("store_3D", err.msg)
+        @test !occursin("ncalc", err.msg)                           # still present, so not reported
+        @test_throws ArgumentError Obliqua.read_config(cfg)
+    end
+end

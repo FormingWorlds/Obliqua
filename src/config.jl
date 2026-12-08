@@ -1,0 +1,348 @@
+# Registry of the configuration keys Obliqua reads (included in module Obliqua). One entry per key: table, name,
+# default (a `Required` marker when the key has none), allowed values, unit, the models or stages that use it, and a
+# short description. `read_config` takes its values and defaults from here; the tests check the example configurations
+# against it; the documentation and a configuration generator can be built from it.
+
+"""
+    Required(when)
+
+Marker for a key without a default. `when(ctx)` (`ctx` from `config_context`) is true when the configuration needs the
+key; `when = nothing` marks keys read by the caller's interior functions, not by `run_tides`.
+"""
+struct Required
+    when::Union{Function,Nothing}
+end
+const REQUIRED = Required(_ -> true)
+needs_model(models...) = Required(ctx -> any(in(ctx.models), models))
+
+"""
+    ConfigKey
+
+One configuration key: 
+- `section` (dotted table path),
+- `name`,
+- `default` (`REQUIRED` if none),
+- `allowed` (tuple of allowed values, or `nothing`),
+- `unit`,
+- `used_by` (models or stages that read it),
+- `doc` (one line).
+"""
+struct ConfigKey
+    section::String
+    name::String
+    default::Any
+    allowed::Any
+    unit::String
+    used_by::String
+    doc::String
+end
+
+# configuration sections
+const SEC_OB  = "orbit.obliqua"
+const SEC_SO  = "orbit.obliqua.solid"
+const SEC_MU  = "orbit.obliqua.mushy"
+const SEC_FL  = "orbit.obliqua.fluid"
+const SEC_VE  = "orbit.obliqua.veitchii"
+const SEC_OUT = "params.out"
+const SEC_ST  = "struct"
+const SEC_IE  = "interior_energetics"
+# models per phase (segments.jl: MODEL_INFO)
+const SOLID_MODULES = ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax", "fluid1d-relax", "veitchii")
+const MUSH_MODULES  = ("none", "interp", "solid1d-mush", "solid1d-mush-relax", "fluid1d-relax", "veitchii")
+const FLUID_MODULES = ("none", "fluid0d", "fluid1d", "fluid1d-relax", "veitchii")
+# conditional requirements: the models, spectrum, materials or core that read a key
+const RELAX_1D   = ("solid1d-relax", "solid1d-mush-relax", "solid1d-equil-relax")
+const REQ_SHOOT  = needs_model("solid1d", "solid1d-mush")
+const REQ_GRID   = needs_model(RELAX_1D..., "fluid1d-relax", "veitchii")
+const REQ_CORE   = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax", "veitchii")
+const REQ_INERT  = needs_model("solid1d", "solid1d-mush", "solid1d-relax", "solid1d-mush-relax", "fluid1d-relax", "veitchii")
+const REQ_SCALES = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax")
+const REQ_SHELL  = needs_model("solid1d-relax", "solid1d-mush-relax")
+const REQ_MELT   = needs_model("solid1d-mush", "solid1d-mush-relax", "fluid1d", "fluid1d-relax", "veitchii")
+const REQ_DRAG   = needs_model("fluid0d", "fluid1d", "fluid1d-relax", "veitchii")
+const REQ_F1D    = needs_model("fluid1d")
+const REQ_INTERP = needs_model("interp")
+const REQ_ADAPT  = Required(ctx -> ctx.spectrum == "adaptive")
+const REQ_FULL   = Required(ctx -> ctx.spectrum == "full")
+const REQ_ANDR   = Required(ctx -> "andrade" in ctx.materials)
+const REQ_CORE_T = Required(ctx -> ctx.core_props == "core")
+const REQ_CALLER = Required(nothing)
+# allowed values
+const BOOLS        = (true, false)
+const MATERIALS    = ("elastic", "none", "maxwell", "andrade")
+const SPECTRA      = ("adaptive", "full", "legacy")
+const CORES        = ("liquid", "solid", "inertial-liquid", "inertial")
+const CORE_PROPS   = ("core", "mantle")
+const SIGMA_R_PRFS = ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
+const CRITERIA     = ("viscosity", "skeleton")
+const SLIPS        = ("freeslip", "noslip")
+const PORES        = ("open", "closed")
+const DRAG_LAWS    = ("uniform",)
+const PROFILES     = ("limited", "layers")
+const TABLES       = ("auto", true, false)
+
+const CONFIG_KEYS = ConfigKey[
+    ###       section, name,              default,     allowed,       unit,         used by,                             description
+    # output
+    ConfigKey(SEC_OUT, "path",            REQUIRED,    nothing,       "",           "output",                            "Output directory; \"out\" uses Obliqua's OUT_DIR"),
+    ConfigKey(SEC_OUT, "time",            REQUIRED,    nothing,       "yr",         "output",                            "Simulation time, names the netCDF file"),
+    # switches
+    ConfigKey(SEC_OB,  "store_3D",        REQUIRED,    BOOLS,         "",           "output",                            "Store angular heating maps instead of radial profiles"),
+    ConfigKey(SEC_OB,  "enforce_ec",      REQUIRED,    BOOLS,         "",           "segments",                          "Rescale each segment's heating to the tidal work of its Love numbers"),
+    ConfigKey(SEC_OB,  "optimize_scales", REQ_SCALES,  BOOLS,         "",           "relax models",                      "Optimise the non-dimensional scales of the relaxation solvers"),
+    ConfigKey(SEC_OB,  "solid_shell",     REQ_SHELL,   BOOLS,         "",           "solid1d-relax, solid1d-mush-relax", "Infinitesimal solid shell around the core in fluid-like segments"),
+    ConfigKey(SEC_OB,  "cap_LN",          false,       BOOLS,         "",           "segments",                          "Clamp Re k / Im k of each mode to 3x / 2x the fluid limit"),
+    # segmentation
+    ConfigKey(SEC_OB,  "min_frac",        REQUIRED,    nothing,       "",           "segments",                          "Thinnest segment, as a fraction of the mantle thickness, kept by the smoothing"),
+    ConfigKey(SEC_OB,  "interfaces",      REQUIRED,    nothing,       "",           "segments",                          "Phase interfaces: tables of lower, upper, variable and value"),
+    # spectrum
+    ConfigKey(SEC_OB,  "n",               REQUIRED,    nothing,       "",           "spectrum",                          "Tidal degrees"),
+    ConfigKey(SEC_OB,  "m",               REQUIRED,    nothing,       "",           "spectrum",                          "Tidal orders (m >= 0)"),
+    ConfigKey(SEC_OB,  "spectrum",        REQUIRED,    SPECTRA,       "",           "spectrum",                          "Hansen modes of the orbit, a log-spaced plotting spectrum, or the three LovePy modes"),
+    ConfigKey(SEC_OB,  "N_sigma",         REQ_FULL,    nothing,       "",           "spectrum = full",                   "Number of frequencies"),
+    ConfigKey(SEC_OB,  "p_min",           REQ_FULL,    nothing,       "log10(kyr)", "spectrum = full",                   "Shortest forcing period"),
+    ConfigKey(SEC_OB,  "p_max",           REQ_FULL,    nothing,       "log10(kyr)", "spectrum = full",                   "Longest forcing period"),
+    ConfigKey(SEC_OB,  "s_min",           REQ_ADAPT,   nothing,       "",           "spectrum = adaptive",               "Lowest Fourier index s of the mean anomaly, \"none\" for the Hansen range"),
+    ConfigKey(SEC_OB,  "s_max",           REQ_ADAPT,   nothing,       "",           "spectrum = adaptive",               "Highest Fourier index s of the mean anomaly, \"none\" for the Hansen range"),
+    ConfigKey(SEC_OB,  "hansen_tail_tol", 1e-6,        nothing,       "",           "spectrum = adaptive",               "Spectral weight (1 + |s|) X_s^2 left outside the mode range on each side"),
+    # frequency tables
+    ConfigKey(SEC_OB,  "tables",          "auto",      TABLES,        "",           "veitchii, fluid1d-relax",           "Interpolate the response over frequency: \"auto\" (Veitchii only), true (every model that allows it) or false"),
+    ConfigKey(SEC_OB,  "table_rtol_k",    1e-3,        nothing,       "",           "tables",                            "Table tolerance on the sums of Im k PROTEUS forms"),
+    ConfigKey(SEC_OB,  "table_rtol_h",    1e-2,        nothing,       "",           "tables",                            "Table tolerance on the heating distribution"),
+    ConfigKey(SEC_OB,  "table_dx0",       0.5,         nothing,       "",           "tables",                            "Initial table spacing in ln(sigma)"),
+    ConfigKey(SEC_OB,  "table_prior",     true,        BOOLS,         "",           "tables",                            "Start from the previous call's table (same output folder)"),
+    # rheology
+    ConfigKey(SEC_OB,  "material_mu",     REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the shear modulus"),
+    ConfigKey(SEC_OB,  "material_k",      REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the bulk (two-phase models: drained) modulus"),
+    ConfigKey(SEC_OB,  "alpha",           REQ_ANDR,    nothing,       "",           "moduli",                            "Andrade creep exponent"),
+    ConfigKey(SEC_OB,  "visc_l",          REQ_MELT,    nothing,       "Pa s",       "mush and fluid models",             "Melt viscosity"),
+    # models
+    ConfigKey(SEC_OB,  "module_solid",    REQUIRED,    SOLID_MODULES, "",           "segments",                          "Model of the solid segments"),
+    ConfigKey(SEC_OB,  "module_mushy",    REQUIRED,    MUSH_MODULES,  "",           "segments",                          "Model of the mush segments"),
+    ConfigKey(SEC_OB,  "module_fluid",    REQUIRED,    FLUID_MODULES, "",           "segments",                          "Model of the fluid segments"),
+    # solid models
+    ConfigKey(SEC_SO,  "ncalc",           REQ_SHOOT,   nothing,       "",           "solid1d, solid1d-mush",             "Sub-layers of the shooting method"),
+    ConfigKey(SEC_SO,  "dr_min",          REQ_GRID,    nothing,       "m",          "relax models",                      "Smallest grid spacing"),
+    ConfigKey(SEC_SO,  "dr_max",          REQ_GRID,    nothing,       "m",          "relax models",                      "Largest grid spacing"),
+    ConfigKey(SEC_SO,  "core",            REQ_CORE,    CORES,         "",           "1D models",                         "Core solution at the CMB"),
+    ConfigKey(SEC_SO,  "core_props",      REQUIRED,    CORE_PROPS,    "",           "1D models",                         "Core moduli and density from [struct] or the lowest layer"),
+    ConfigKey(SEC_SO,  "inertial_terms",  REQ_INERT,   BOOLS,         "",           "1D models",                         "Inertial terms in the equations of motion"),
+    ConfigKey(SEC_SO,  "dbulk_power",     REQ_CALLER,  nothing,       "",           "interior",                          "Exponent of the drained bulk modulus law"),
+    ConfigKey(SEC_SO,  "dbulk_phi_crit",  0.7715,      nothing,       "",           "interior",                          "Melt fraction above which the drained bulk modulus is zero"),
+    ConfigKey(SEC_SO,  "porosity_thresh", REQUIRED,    nothing,       "",           "two-phase models, interior",        "Percolation threshold of the pore space"),
+    # mush model
+    ConfigKey(SEC_MU,  "b_width",         REQ_INTERP,  nothing,       "",           "interp",                            "Width of the lower heating peak, fraction of the segment"),
+    ConfigKey(SEC_MU,  "t_width",         REQ_INTERP,  nothing,       "",           "interp",                            "Width of the upper heating peak, fraction of the segment"),
+    # fluid models
+    ConfigKey(SEC_FL,  "sigma_R",         REQ_DRAG,    nothing,       "s^-1",       "fluid models",                      "Rayleigh drag rate"),
+    ConfigKey(SEC_FL,  "sigma_R_inf",     REQ_F1D,     nothing,       "s^-1",       "fluid1d",                           "Rayleigh drag rate in the pure fluid"),
+    ConfigKey(SEC_FL,  "sigma_R_prf",     REQ_F1D,     SIGMA_R_PRFS,  "",           "fluid1d",                           "Depth shape of the fluid1d heating"),
+    ConfigKey(SEC_FL,  "H_R",             REQ_F1D,     nothing,       "m",          "fluid1d",                           "Scale height of the fluid1d heating shape"),
+    ConfigKey(SEC_FL,  "efficiency",      REQ_F1D,     nothing,       "",           "fluid1d",                           "Drag efficiency at the core"),
+    ConfigKey(SEC_FL,  "visc_fluid",      1e8,         nothing,       "Pa s",       "fluid1d-relax, veitchii",           "Surface-connected layers below this viscosity are fluid"),
+    ConfigKey(SEC_FL,  "n_sub",           1,           nothing,       "",           "fluid1d-relax",                     "Sub-layers per interior layer"),
+    ConfigKey(SEC_FL,  "fluid_criterion", "viscosity", CRITERIA,      "",           "fluid1d-relax, veitchii",           "Fluid where viscous (visc_fluid) or where the drained frame has failed"),
+    ConfigKey(SEC_FL,  "slip",            "freeslip",  SLIPS,         "",           "fluid1d-relax, veitchii",           "Tangential condition at solid/mush-fluid faces"),
+    ConfigKey(SEC_FL,  "pores",           "open",      PORES,         "",           "fluid1d-relax, veitchii",           "Pore condition at mush-fluid faces"),
+    ConfigKey(SEC_FL,  "drag_law",        "uniform",   DRAG_LAWS,     "",           "veitchii",                          "Drag profile: sigma_R from the top fluid-like layer down while fluid-like"),
+    # Veitchii
+    ConfigKey(SEC_VE,  "profile",         "limited",   PROFILES,      "",           "veitchii",                          "Limited profile through the layer centres, or constant per layer"),
+    ConfigKey(SEC_VE,  "grid_tol",        1e-3,        nothing,       "",           "veitchii",                          "Tolerance of the adapted grid on Im k and the heating"),
+    ConfigKey(SEC_VE,  "grid_edges",      true,        BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
+    # structure and interior
+    ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
+    ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
+    ConfigKey(SEC_ST,  "core_bulk",       REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core bulk modulus"),
+    ConfigKey(SEC_IE,  "grain_size",      REQ_CALLER,  nothing,       "m",          "interior",                          "Grain size of the permeability law"),
+]
+
+const CONFIG_INDEX = Dict((k.section, k.name) => k for k in CONFIG_KEYS)
+
+
+"""
+    config_table(cfg, section) -> Dict or nothing
+
+The table at the dotted path `section` of `cfg`, or `nothing` when a level is missing.
+"""
+function config_table(cfg::AbstractDict, section::AbstractString)
+    node = cfg
+    for p in split(section, ".")
+        (node isa AbstractDict && haskey(node, p)) || return nothing
+        node = node[p]
+    end
+    return node isa AbstractDict ? node : nothing
+end
+
+
+"""
+    config_value(cfg, section, name; ctx=nothing)
+
+Value of a registered key: the configured one, else the registry default. A missing key without a default is
+`nothing` when the context `ctx` (`config_context`) does not need it, else a `KeyError`. An unregistered key is an
+`ArgumentError` (add it to `CONFIG_KEYS`).
+"""
+function config_value(cfg::AbstractDict, section::AbstractString, name::AbstractString; ctx=nothing)
+    k = get(CONFIG_INDEX, (section, name), nothing)
+    k === nothing && throw(ArgumentError("config_value: $section.$name is not in CONFIG_KEYS"))
+    t = config_table(cfg, section)
+    (t !== nothing && haskey(t, name)) && return t[name]
+    k.default isa Required || return k.default
+    (ctx === nothing || needed(k, ctx)) && throw(KeyError("$section.$name"))
+    return nothing
+end
+
+
+"""
+    config_context(cfg) -> NamedTuple
+
+What decides which keys `cfg` needs: the configured models, the spectrum, the materials and the core properties.
+"""
+function config_context(cfg::AbstractDict)
+    get_key(section, name) = (t = config_table(cfg, section); t === nothing ? nothing : get(t, name, nothing))
+    present(xs) = Tuple(x for x in xs if x !== nothing)
+    return (models = present(get_key(SEC_OB, "module_$ph") for ph in ("solid", "mushy", "fluid")),
+            spectrum = get_key(SEC_OB, "spectrum"),
+            materials = present((get_key(SEC_OB, "material_mu"), get_key(SEC_OB, "material_k"))),
+            core_props = get_key(SEC_SO, "core_props"))
+end
+
+
+"""True when key `k` has no default and the context `ctx` needs it."""
+needed(k::ConfigKey, ctx) = k.default isa Required && k.default.when !== nothing && k.default.when(ctx)
+
+
+"""
+    check_config(cfg) -> ctx
+
+Throw one `ArgumentError` listing every key the configuration needs but lacks, and every value outside its allowed
+set ("true" and "false" count as booleans). Return the context of `config_context`.
+"""
+function check_config(cfg::AbstractDict)
+    ctx = config_context(cfg)
+    errs = String[]
+    for k in CONFIG_KEYS
+        t = config_table(cfg, k.section)
+        if t === nothing || !haskey(t, k.name)
+            needed(k, ctx) && push!(errs, "missing `$(k.section).$(k.name)` (used by $(k.used_by))")
+        elseif k.allowed !== nothing
+            v = t[k.name]
+            v in ("true", "false") && (v = v == "true")
+            v in k.allowed || push!(errs, "`$(k.section).$(k.name)` = $(repr(t[k.name])) not in $(k.allowed)")
+        end
+    end
+    isempty(errs) || throw(ArgumentError("Config:\n  " * join(errs, "\n  ")))
+    return ctx
+end
+
+
+"""
+    unknown_config_keys(cfg) -> Vector{String}
+
+Keys under `orbit.obliqua` that are not in the registry (typos, or keys of other codes), as dotted paths.
+"""
+function unknown_config_keys(cfg::AbstractDict)
+    out = String[]
+    function walk(t, section)
+        for (name, v) in t
+            if v isa AbstractDict
+                walk(v, "$section.$name")
+            elseif !haskey(CONFIG_INDEX, (section, name))
+                push!(out, "$section.$name")
+            end
+        end
+    end
+    t = config_table(cfg, SEC_OB)
+    t === nothing || walk(t, SEC_OB)
+    return sort(out)
+end
+
+
+"""Convert 'true'/'false' string into boolean literal."""
+function true_if_true(val)
+    if val == "true" || val == true
+        return true
+    elseif val == "false" || val == false
+        return false
+    end
+end
+
+
+"""Convert 'none' string into nothing literal."""
+function nothing_if_none(val)
+    if val == "none"
+        return nothing
+    else
+        return val
+    end
+end
+
+
+"""
+    read_config(cfg) -> NamedTuple
+
+Check `cfg` (`check_config`) and return the configuration values used by `run_tides`, with the defaults of
+`CONFIG_KEYS` for optional keys. Keys that the configured spectrum, models, materials and core do not need are
+`nothing`. Unknown keys under `orbit.obliqua` are reported once.
+"""
+function read_config(cfg::Dict)
+    @info "Using configuration '$(cfg["title"])'"
+    ctx = check_config(cfg)
+    for k in unknown_config_keys(cfg)
+        @warn "Config: unknown key `$k` (not used by Obliqua)" maxlog=1
+    end
+
+    ob(name) = config_value(cfg, SEC_OB, name; ctx)
+    so(name) = config_value(cfg, SEC_SO, name; ctx)
+    mu(name) = config_value(cfg, SEC_MU, name; ctx)
+    fl(name) = config_value(cfg, SEC_FL, name; ctx)
+    ve(name) = config_value(cfg, SEC_VE, name; ctx)
+    st(name) = config_value(cfg, SEC_ST, name; ctx)
+
+    outpath = config_value(cfg, "params.out", "path")
+    outpath == "out" && (outpath = OUT_DIR)
+
+    # tail tolerance of the adaptive spectrum (legacy: modes and frequency hardcoded, as in LovePy)
+    spectrum = ob("spectrum")
+    hansen_tail_tol = spectrum == "adaptive" ? Float64(ob("hansen_tail_tol")) : nothing
+
+    return (
+        outpath = outpath, time = config_value(cfg, "params.out", "time"),
+        # switches
+        store_3D = true_if_true(ob("store_3D")), enforce_ec = true_if_true(ob("enforce_ec")),
+        optimize_scales = true_if_true(ob("optimize_scales")), solid_shell = true_if_true(ob("solid_shell")),
+        cap_LN = true_if_true(ob("cap_LN")),
+        # segmentation
+        min_frac = ob("min_frac"), visc_l = ob("visc_l"), interfaces = interior.interfaces_from_config(ob("interfaces")),
+        # spectrum
+        n = ob("n"), m = ob("m"), spectrum = spectrum, s_min = nothing_if_none(ob("s_min")),
+        s_max = nothing_if_none(ob("s_max")), hansen_tail_tol = hansen_tail_tol, N_σ = ob("N_sigma"),
+        p_min = ob("p_min"), p_max = ob("p_max"),
+        # rheology
+        material_μ = ob("material_mu"), material_κ = ob("material_k"), alpha = ob("alpha"),
+        # solid modules
+        module_solid = nothing_if_none(ob("module_solid")),
+        ncalc = so("ncalc"), dr_min = so("dr_min"), dr_max = so("dr_max"), core = so("core"),
+        inertial_terms = so("inertial_terms"), porosity_thresh = so("porosity_thresh"),
+        core_props = so("core_props"),
+        # core (core_props = "core")
+        core_density = st("core_density"), core_shear = st("core_shear"), core_bulk = st("core_bulk"),
+        # fluid modules (sigma_R_inf, sigma_R_prf, H_R and efficiency: fluid1d only)
+        module_fluid = nothing_if_none(ob("module_fluid")),
+        sigma_R = fl("sigma_R"), sigma_R_inf = fl("sigma_R_inf"), sigma_R_prf = fl("sigma_R_prf"), H_R = fl("H_R"),
+        efficiency = fl("efficiency"),
+        # fluid1d-relax options
+        visc_fluid = Float64(fl("visc_fluid")), n_sub = Int(fl("n_sub")),
+        fluid_criterion = Symbol(fl("fluid_criterion")), fluid_slip = Symbol(fl("slip")),
+        fluid_pores = Symbol(fl("pores")),
+        # mush module
+        module_mushy = nothing_if_none(ob("module_mushy")), b_width = mu("b_width"), t_width = mu("t_width"),
+        # Veitchii (whole column); the drag law has one value so far ("uniform", the drag rate sigma_R)
+        drag_law = fl("drag_law"),
+        veitchii = (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges"))),
+        # frequency tables (segments.jl: tables_on)
+        tables = ob("tables") == "auto" ? :auto : true_if_true(ob("tables")), table_rtol_k = Float64(ob("table_rtol_k")),
+        table_rtol_h = Float64(ob("table_rtol_h")), table_dx0 = Float64(ob("table_dx0")),
+        table_prior = true_if_true(ob("table_prior")),
+    )
+end
+

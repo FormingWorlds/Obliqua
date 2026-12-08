@@ -2,8 +2,8 @@
 
 module solid1d
     
-    include("constants.jl")
-    include("common.jl")
+    include("../constants.jl")
+    include("../common.jl")
     using .constants
     using .common
 
@@ -11,16 +11,6 @@ module solid1d
     using DoubleFloats
     using AssociatedLegendrePolynomials    
     using StaticArrays
-
-
-    clats = 0.0
-    lons  = 0.0
-    Y     = 0.0
-    dYdθ  = 0.0
-    dYdϕ  = 0.0
-    Z     = 0.0
-    X     = 0.0
-    res   = 20.0
 
 
     """
@@ -54,14 +44,12 @@ module solid1d
     - `n::Int`                           : Tidal degree.
     - `m::Int`                           : Tidal order.
 
-    # Notes
-    The grid is internal to solid1d, but can be accessed with 
-
-        solid1d.clats[:] # colatitude grid
-        solid1d.lons[:]  # longitude grid
+    # Returns
+    - `grid::NamedTuple`                 : `res`, colatitudes `clats`, longitudes `lons` (row) and the harmonic `Y` with
+                                           its derivatives `dYdθ`, `dYdϕ` and the combinations `Z`, `X` (1 x lat x lon),
+                                           passed to the strain and heating functions (no module state, thread-safe).
     """
     function define_spherical_grid(res::Float64, n::Int, m::Int)
-        solid1d.res = res
 
         # θ and φ grids
         lons = deg2rad.(collect(0:res:360-0.001))'
@@ -70,11 +58,11 @@ module solid1d
         clats[end] -= 1e-6
 
         # allocate arrays
-        solid1d.Y    = zeros(ComplexF64, 1, length(clats), length(lons))
-        solid1d.dYdθ = similar(solid1d.Y)
-        solid1d.dYdϕ = similar(solid1d.Y)
-        solid1d.Z    = similar(solid1d.Y)
-        solid1d.X    = similar(solid1d.Y)
+        Y    = zeros(ComplexF64, 1, length(clats), length(lons))
+        dYdθ = similar(Y)
+        dYdϕ = similar(Y)
+        Z    = similar(Y)
+        X    = similar(Y)
 
         sinθ = sin.(clats)
         cosθ = cos.(clats)
@@ -87,7 +75,7 @@ module solid1d
         i = 1
 
         # Y
-        solid1d.Y[i,:,:] = Ynm(n,m,clats,lons)
+        Y[i,:,:] = Ynm(n,m,clats,lons)
 
         # ∂Y/∂θ
         Pn = Plm.(n, m, cosθ)
@@ -98,27 +86,25 @@ module solid1d
             # m == n -> P_{n-1}^m = 0
             dPdθ = (n .* cosθ .* Pn) ./ (sinθ)
         end
-        solid1d.dYdθ[i,:,:] .= dPdθ .* exp.(1im .* m .* lons)
+        dYdθ[i,:,:] .= dPdθ .* exp.(1im .* m .* lons)
 
         # ∂Y/∂ϕ
-        solid1d.dYdϕ[i,:,:] .= 1im * m .* solid1d.Y[i,:,:]
+        dYdϕ[i,:,:] .= 1im * m .* Y[i,:,:]
 
         # Z = 2 ((1/sinθ) ∂²Y/∂θ∂ϕ - cotθ cscθ ∂Y/∂ϕ)
-        solid1d.Z[i,:,:] .= 2 .* (1im * m ./ sinθ .* solid1d.dYdθ[i,:,:] .- cotθ .* cscθ .* solid1d.dYdϕ[i,:,:])
+        Z[i,:,:] .= 2 .* (1im * m ./ sinθ .* dYdθ[i,:,:] .- cotθ .* cscθ .* dYdϕ[i,:,:])
 
         # X = -2 (cotθ ∂Y/∂θ + csc²θ ∂²Y/∂ϕ²) - n(n+1)) Y
-        solid1d.X[i,:,:] .= -2 .* (cotθ .* solid1d.dYdθ[i,:,:] .- cscθ.^2 .* m^2 .* solid1d.Y[i,:,:]) .- n*(n+1) .* solid1d.Y[i,:,:]
+        X[i,:,:] .= -2 .* (cotθ .* dYdθ[i,:,:] .- cscθ.^2 .* m^2 .* Y[i,:,:]) .- n*(n+1) .* Y[i,:,:]
 
         # Normalize
-        solid1d.Y[i,:,:]    .*= norm
-        solid1d.dYdθ[i,:,:] .*= norm
-        solid1d.dYdϕ[i,:,:] .*= norm
-        solid1d.Z[i,:,:]    .*= norm
-        solid1d.X[i,:,:]    .*= norm
+        Y[i,:,:]    .*= norm
+        dYdθ[i,:,:] .*= norm
+        dYdϕ[i,:,:] .*= norm
+        Z[i,:,:]    .*= norm
+        X[i,:,:]    .*= norm
 
-        # save grids
-        solid1d.clats = clats
-        solid1d.lons  = lons
+        return (res = res, clats = clats, lons = lons, Y = Y, dYdθ = dYdθ, dYdϕ = dYdϕ, Z = Z, X = X)
 
     end
 
@@ -363,6 +349,7 @@ module solid1d
     - `scale::Array{prec,1}`             : Vector of scaling parameters for non-dimensionalization.
 
     # Keyword Arguments
+    - `grid::NamedTuple`                 : Angular grid from `define_spherical_grid` (required).
     - `load::Bool=false`                 : If true, compute the solution for a loaded problem.
     
     # Returns
@@ -404,7 +391,7 @@ module solid1d
 
 
     """
-        compute_strain_ten!(ϵ, y, n, rr, ρr, gr, μr, Ksr)
+        compute_strain_ten!(ϵ, y, n, rr, ρr, gr, μr, Ksr, grid)
 
     Calculate the strain tensor ϵ at a particular radial level. 
 
@@ -417,15 +404,16 @@ module solid1d
     - `gr::Float64`                     : Gravity at radius rr.
     - `μr::ComplexF64`                  : Shear modulus at radius rr.
     - `Ksr::ComplexF64`                 : Bulk modulus at radius rr.
+    - `grid::NamedTuple`                : Angular grid from `define_spherical_grid`.
     """
-    function compute_strain_ten!(ϵ::SubArray, y::SubArray, n::Int, rr::Float64, ρr::Float64, gr::Float64, μr::ComplexF64, Ksr::ComplexF64)
+    function compute_strain_ten!(ϵ::SubArray, y::SubArray, n::Int, rr::Float64, ρr::Float64, gr::Float64, μr::ComplexF64, Ksr::ComplexF64, grid)
         i = 1
 
-        @views Y    = solid1d.Y[i,:,:]
-        @views dYdθ = solid1d.dYdθ[i,:,:]
-        @views dYdϕ = solid1d.dYdϕ[i,:,:]
-        @views Z    = solid1d.Z[i,:,:]
-        @views X    = solid1d.X[i,:,:]
+        @views Y    = grid.Y[i,:,:]
+        @views dYdθ = grid.dYdθ[i,:,:]
+        @views dYdϕ = grid.dYdϕ[i,:,:]
+        @views Z    = grid.Z[i,:,:]
+        @views X    = grid.X[i,:,:]
 
         y1 = y[1]
         y2 = y[2]
@@ -440,13 +428,13 @@ module solid1d
         ϵ[:,:,2] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y + 0.5y2*X)
         ϵ[:,:,3] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y - 0.5y2*X)
         ϵ[:,:,4] = 0.5/μr * y4 * dYdθ        
-        ϵ[:,:,5] = 0.5/μr * y4 * dYdϕ .* 1.0 ./ sin.(clats) 
+        ϵ[:,:,5] = 0.5/μr * y4 * dYdϕ .* 1.0 ./ sin.(grid.clats) 
         ϵ[:,:,6] = 0.5 * y2/rr * Z
     end
 
 
     """
-        function get_heating_profile(y, r, ρ, g, μ, κ, n, ω; lay=nothing)
+        function get_heating_profile(y, r, ρ, g, μ, κ, n, ω; grid, lay=nothing)
 
     Get the radial volumetric heating for solid-body tides and eccentricity forcing,
     assuming synchronous rotation. Heating rate is computed with numerical integration 
@@ -473,7 +461,7 @@ module solid1d
     - `Eκ_tot::Array{Float64,1}`         : 1D array of total power dissipated in each primary layer due to compaction, in W.
     - `Eκ_vol::Array{Float64,2}`         : 2D array of angular averaged volumetric heating profiles in W/m^3 for dissipation due to compaction, with dimensions corresponding to the secondary layer and primary layer indices.
     """
-    function get_heating_profile(y::Array{ComplexF64}, r::Matrix, ρ::AbstractVector, g::Matrix, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec; lay::Union{Int,Nothing}=nothing)
+    function get_heating_profile(y::Array{ComplexF64}, r::Matrix, ρ::AbstractVector, g::Matrix, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec; grid, lay::Union{Int,Nothing}=nothing)
 
         # convert to Float64 or ComplexF64 for heating calculations
         r = Float64.(r)
@@ -483,10 +471,10 @@ module solid1d
         κ = ComplexF64.(κ)
         ω = Float64(ω)
 
-        dres = deg2rad(solid1d.res)
+        dres = deg2rad(grid.res)
 
-        @views clats = solid1d.clats[:]
-        @views lons  = solid1d.lons[:]
+        @views clats = grid.clats[:]
+        @views lons  = grid.lons[:]
 
         nsublay = size(r)[1]
         nlay = size(r)[2]
@@ -508,7 +496,7 @@ module solid1d
                 rr = r[j,i]
                 gr = g[j,i]
 
-                compute_strain_ten!(@view(ϵ[:,:,:,j,i]), yrr, n, rr, ρr, gr, μr, κr)
+                compute_strain_ten!(@view(ϵ[:,:,:,j,i]), yrr, n, rr, ρr, gr, μr, κr, grid)
             end
         end
 

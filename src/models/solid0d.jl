@@ -1,6 +1,6 @@
 module solid0d
 
-    include("constants.jl")
+    include("../constants.jl")
     using .constants
     
     export compute_solid_lovenumbers, mean_cmu

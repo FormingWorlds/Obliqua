@@ -57,6 +57,10 @@ end
 rtol = 1e-3
 atol = 1e-18  
 
+"""Interfaces list of the configuration: solid | mush at viscosity `sus`, mush | fluid at `lus`."""
+visc_interfaces(sus, lus) = [Dict{String,Any}("lower" => "solid", "upper" => "mush", "variable" => "viscosity", "value" => sus),
+                             Dict{String,Any}("lower" => "mush", "upper" => "fluid", "variable" => "viscosity", "value" => lus)]
+
 # Find test names
 test_names = sort([replace(split(basename(f), ".jl")[1], "test_"=>"")
                         for f in glob("test_*.jl", TEST_DIR)])

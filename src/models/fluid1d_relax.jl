@@ -4,39 +4,20 @@
 
 module fluid1d_relax
 
-    include("constants.jl")
-    include("common.jl")
-    include("helper.jl")
+    include("../constants.jl")
+    include("../common.jl")
+    include("../helper.jl")
     using .constants
     using .common
     using .helper
+    using ..column: SU, SV, SΦ, SP, SX, SY, SΨ, SR, Y6, Y8, node_slots, unit8, interface_conditions, interface_step,
+                    left_null_rows
 
     using LinearAlgebra
     using Printf
 
     export column_spec, column_solve, column_heating, column_heating_map, solve_column, face_residuals, tidal_work
     export interface_conditions, interface_step, core_rows, left_null_rows, node_slots, boundary_layer_resolution
-
-    # storage slots: U 1, V 2, Phi 3, P 4, X 5, Y 6, Psi 7, W 8
-    const SU, SV, SΦ, SP, SX, SY, SΨ, SR = 1, 2, 3, 4, 5, 6, 7, 8
-
-    # get_A permutations: Y[k] is the slot that standard component k (U, V, y3, y4, y5, y6[, P, W]) occupies
-    const Y6 = [1, 2, 4, 5, 3, 6]          # 6-state order U, V, Phi, X, Y, Psi
-    const Y8 = [1, 2, 5, 6, 3, 7, 4, 8]    # 8-state order U, V, Phi, P, X, Y, Psi, W
-
-
-    """
-        node_slots(t)
-
-    Storage slots carried by a node of type `t`: all eight for a mush, the six non-porous slots [1, 2, 3, 5, 6, 7]
-    (U, V, Phi, X, Y, Psi) for a solid or fluid node. Each node keeps its own size in the recursion.
-    """
-    node_slots(t::Symbol) = t === :mush ? collect(1:8) : [SU, SV, SΦ, SX, SY, SΨ]
-
-
-    """Unit vector e_s of C^8 (8-slot storage order)."""
-    unit8(s::Int) = (v = zeros(8); v[s] = 1.0; v)
-
 
     """
         column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
@@ -148,114 +129,6 @@ module fluid1d_relax
                 M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core), κ_core = ComplexF64(κ_core),
                 core = core, inertial_terms = inertial_terms, fluid = fluid, σR = σR, types = types, lay = lay,
                 slip = slip, pores = pores)
-    end
-
-
-    """
-        interface_conditions(lo, hi; slip=:freeslip, pores=:open) -> (up, low)
-
-    Conditions l . y- = g . y+ (pairs (l, g) of 8-slot vectors) at the face between a node of type `lo` (below) and
-    `hi` (above), with the melt flux W = phi R in slot 8 of a mush node. A condition keeps the row of the component
-    whose continuity it replaces:
-
-    - `up`  : the M-/2 rows of block row n, i.e. the upper-half slots of the node below: U, V, Phi and, for a mush
-              below, slot 4 (P).
-    - `low` : the M+/2 rows of block row n+1, i.e. the lower-half slots of the node above: X, Y, Psi and, for a mush
-              above, slot 8 (W).
-
-    In total x = (M- + M+)/2 conditions. A one-sided porous pair (P, W) gives one condition, placed in the row of its
-    free member: at the top of a mush (slot 4 of block row n) and at its base (slot 8 of block row n+1). A porosity
-    change between two mush nodes is not a face: W, P and all other components are continuous there.
-    """
-    function interface_conditions(lo::Symbol, hi::Symbol; slip::Symbol = :freeslip, pores::Symbol = :open)
-        check_arg(lo !== hi, "interface_conditions: no face between two nodes of type $lo")
-        z8 = zeros(8)
-        # continuity of slot s: e_s . y- = e_s . y+ (the row of an ordinary cell, L = G = I)
-        cont(s) = (unit8(s), unit8(s))
-        # initialize the rows of the continuity conditions
-        rows = Dict(s => cont(s) for s in (SU, SV, SΦ, SX, SY, SΨ))
-        # the 4th and 8th rows of block rows n and n+1 are only present for a mush below or above, respectively
-        r4 = r8 = nothing
-
-        # helper to check if a node type is fluid
-        isfl(t) = t === :fluid
-
-        # interface: mush | ...
-        if lo === :mush                                               # top of a porous layer (slot 4, block row n)
-            # ... | fluid (open pores)
-            if pores === :open && isfl(hi)
-                # open pores: pore pressure = fluid pressure, P- + X+ = 0 (P- = -X+, the fluid's sigma_rr)
-                r4 = (unit8(SP), -unit8(SX))
-                # the melt leaving the pores enters the fluid: U- + W- = U+ (replaces U continuity)
-                rows[SU] = (unit8(SU) + unit8(SR), unit8(SU))
-            # ... | solid/fluid (closed pores)
-            else
-                # closed pores: no Darcy flux through the face, W- = 0 (P- is free)
-                r4 = (unit8(SR), z8)
-            end
-        end
-        # interface: ... | mush
-        if hi === :mush                                               # base of a porous layer (slot 8, block row n+1)
-            # fluid | ... (open pores)
-            if pores === :open && isfl(lo)
-                # open pores, mirror image: P+ + X- = 0 and U- = U+ + W+
-                r8 = (-unit8(SX), unit8(SP))
-                rows[SU] = (unit8(SU), unit8(SU) + unit8(SR))
-            # solid/fluid | ... (closed pores)
-            else
-                # closed pores: W+ = 0 (P+ is free)
-                r8 = (z8, unit8(SR))
-            end
-        end
-        # interface: solid/mush/fluid | solid/mush/fluid (free slip) (symmetric)
-        if slip === :freeslip && isfl(lo) != isfl(hi)
-            # free slip at a solid/mush <-> fluid face: zero shear traction on both sides, V may jump.
-            # Y- = 0 replaces V continuity (V row of block row n) ...
-            rows[SV] = (unit8(SY), z8)
-            # ... and Y+ = 0 replaces Y continuity (Y row of block row n+1)
-            rows[SY] = (z8, unit8(SY))
-        end
-        up = [rows[SU], rows[SV], rows[SΦ]]
-        length(node_slots(lo)) == 8 && push!(up, r4)                      # 4th row of block row n for a mush below
-        low = [rows[SX], rows[SY], rows[SΨ]]
-        length(node_slots(hi)) == 8 && push!(low, r8)                     # 4th row of block row n+1 for a mush above
-        return up, low
-    end
-
-
-    """
-        interface_step(C, D, up, low, slo, shi) -> (Ĉu, D̂u, Ĉl, D̂l)
-
-    Cell equation of a face with conditions (up, low): C^ = L C_n, D^ = G D_{n+1}, with L and G
-    restricted to the active slots slo (node below) and shi (node above). The rows of `up` form the part that goes
-    into block row n (u) and the rows of `low` the part that goes into block row n+1 (l).
-    """
-    function interface_step(C, D, up, low, slo, shi)
-        # stack the condition vectors (restricted to the active slots of each side) into matrices
-        mat(cs, k, sl) = permutedims(reduce(hcat, [c[k][sl] for c in cs]))
-
-        # restrict the condition matrices to the active slots of each side
-        Lu, Gu, Ll, Gl = mat(up, 1, slo), mat(up, 2, shi), mat(low, 1, slo), mat(low, 2, shi)
-        
-        # l . y- = g . y+ with y- = C y_n, y+ = -D y_{n+1}  =>  (l C) y_n + (g D) y_{n+1} = 0
-        return Lu * C, Gu * D, Ll * C, Gl * D
-    end
-
-
-    """
-        left_null_rows(J) -> Matrix
-
-    Rows spanning the left null space of the full-column-rank matrix J (B J = 0, as `permutedims(nullspace(transpose(J)))`),
-    computed from J with every column scaled to unit norm. The scaling leaves the null space unchanged; without it the
-    regular core solutions of a small core at high degree, whose norms differ by about (r_C / R)^n, fall below the rank
-    tolerance of `nullspace` and the core gets one row too many.
-    """
-    function left_null_rows(J::AbstractMatrix)
-        Js = J ./ transpose([max(norm(c), floatmin(Float64)) for c in eachcol(J)])
-        B = permutedims(nullspace(transpose(Js)))
-        size(B, 1) == size(J, 1) - size(J, 2) ||
-            error("left_null_rows: core solutions of rank $(size(J, 1) - size(B, 1)) instead of $(size(J, 2))")
-        return B
     end
 
 

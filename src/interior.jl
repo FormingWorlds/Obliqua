@@ -3,7 +3,11 @@
 
 module interior
 
+    using ..constants
+
     export get_permeability, limit_porosity, get_drained_bulk
+    export Interface, interfaces_from_config, classify_layers
+    export prepare_profiles, planet_structure
 
 
     """
@@ -142,6 +146,163 @@ module interior
         bulkd = @. ((p, k) -> p < ϕ0 ? cT(k) : (p < ϕcrit ? cT(k * (ϕ0 / p)^b) : cT(0.0)))(phi, bulk)
         
         return T.(bulkd)
+    end
+
+
+    # ---- phase interfaces -------------------------------------------------------------------------------------------
+    # The phases of the interior layers (solid, mush, fluid) follow from a list of interfaces. Each names the phase
+    # below and above it and a criterion on one layer quantity. Labels are per layer and need not be contiguous; the
+    # segment smoothing (get_layers) and the models decide what to do with isolated layers.
+
+    # phase codes of the layer labels, as in get_layers
+    const PHASE_CODE = Dict("mush" => 0, "solid" => 1, "fluid" => 2)
+    const PHASE_RANK = Dict("solid" => 1, "mush" => 2, "fluid" => 3)   # bottom-to-top order of the phases
+
+    # +1: the upper phase has the larger value; -1: the smaller (less viscous above)
+    const INTERFACE_SIGN = Dict("viscosity" => -1, "porosity" => 1, "permeability" => 1, "radius" => 1)
+
+    """
+        Interface(lower, upper, variable, value)
+
+    Phase interface: layers strictly on the `upper` side of `value` (smaller viscosity; larger porosity, permeability
+    or radius) belong to phase `upper`, layers strictly on the other side to `lower`. Phases: solid, mush, fluid, with
+    lower below upper in that order. `variable`: viscosity [Pa s], porosity, permeability [m^2] or radius [m] (of the
+    layer centre).
+    """
+    struct Interface
+        lower::String
+        upper::String
+        variable::String
+        value::Float64
+
+        function Interface(lower, upper, variable, value)
+            (haskey(PHASE_RANK, lower) && haskey(PHASE_RANK, upper)) ||
+                throw(ArgumentError("Interface: phases are solid, mush and fluid, got $lower | $upper"))
+            PHASE_RANK[lower] < PHASE_RANK[upper] ||
+                throw(ArgumentError("Interface: $lower must lie below $upper (order solid, mush, fluid)"))
+            haskey(INTERFACE_SIGN, variable) ||
+                throw(ArgumentError("Interface: variable must be one of $(sort(collect(keys(INTERFACE_SIGN)))), got $variable"))
+            isnan(value) && throw(ArgumentError("Interface: value is NaN"))
+            return new(String(lower), String(upper), String(variable), Float64(value))
+        end
+    end
+
+    """
+        interfaces_from_config(list) -> Vector{Interface}
+
+    Phase interfaces of the `orbit.obliqua.interfaces` list (tables with lower, upper, variable and value). At most one
+    interface may start from each phase and one may end at each phase.
+    """
+    function interfaces_from_config(list::AbstractVector)
+        ifs = [Interface(d["lower"], d["upper"], d["variable"], d["value"]) for d in list]
+        lows, ups = [i.lower for i in ifs], [i.upper for i in ifs]
+        (allunique(lows) && allunique(ups)) ||
+            throw(ArgumentError("interfaces: at most one interface per lower and per upper phase, got $(lows) | $(ups)"))
+        return ifs
+    end
+
+    """
+        classify_layers(r, ifs; η=nothing, ϕ=nothing, K=nothing) -> Vector{Int}
+
+    Phase code of every layer (1 solid, 0 mush, 2 fluid) from the interfaces `ifs`, with layer boundaries `r` and the
+    layer viscosity `η`, porosity `ϕ` and permeability `K` (only those the interfaces use are needed). A layer is solid
+    if it lies strictly below an interface whose lower phase is solid, else fluid if strictly above one whose upper
+    phase is fluid, else mush.
+    """
+    function classify_layers(r::AbstractVector, ifs::AbstractVector{Interface}; η=nothing, ϕ=nothing, K=nothing)
+        N = length(r) - 1
+        rc = 0.5 .* (r[1:end-1] .+ r[2:end])
+        prof = Dict("viscosity" => η, "porosity" => ϕ, "permeability" => K, "radius" => rc)
+        for i in ifs
+            x = prof[i.variable]
+            x === nothing && throw(ArgumentError("classify_layers: interface on $(i.variable) needs that profile"))
+            length(x) == N || throw(ArgumentError("classify_layers: $(i.variable) has $(length(x)) values for $N layers"))
+        end
+        # strictly on the upper / lower side of an interface
+        above(i, k) = INTERFACE_SIGN[i.variable] * (prof[i.variable][k] - i.value) > 0
+        below(i, k) = INTERFACE_SIGN[i.variable] * (prof[i.variable][k] - i.value) < 0
+
+        code = zeros(Int, N)
+        for k in 1:N
+            if any(i -> i.lower == "solid" && below(i, k), ifs)
+                code[k] = PHASE_CODE["solid"]
+            elseif any(i -> i.upper == "fluid" && above(i, k), ifs)
+                code[k] = PHASE_CODE["fluid"]
+            end
+        end
+        return code
+    end
+
+
+    """
+        prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm; two_phase=false,
+                         porosity_thresh=0.0) -> NamedTuple
+
+    Interior profiles in solver precision. With a two-phase model configured (`two_phase`) a positive melt bulk modulus is
+    needed in every layer; missing bulk viscosities fall back to visc / phi (phi = 0 below `porosity_thresh`). A zero inner radius is offset
+    to avoid the r = 0 singularity of the 1D models.
+    """
+    function prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+                              two_phase::Bool = false, porosity_thresh::Real = 0.0)
+        ρ = convert(Vector{prec}, rho)
+        r = copy(convert(Vector{prec}, radius))     # copy: r[1] is offset below
+        η = convert(Vector{prec}, visc)
+        μ = convert(Vector{precc}, shear)
+        κ = convert(Vector{precc}, bulk)
+        κd = convert(Vector{precc}, bulkd)
+        ϕ = convert(Vector{prec}, phi)
+        K = convert(Vector{prec}, perm)
+        ζ = copy(convert(Vector{prec}, bulk_visc))
+        κl_prf = convert(Vector{prec}, bulk_liq)
+
+        # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
+        length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
+        if two_phase && !all(x -> isfinite(x) && x > 0, κl_prf)
+            throw(ArgumentError("bulk_liq must be positive and finite in every layer for the two-phase models"))
+        end
+        length(ζ) == length(ρ) || throw(ArgumentError("bulk_visc has length $(length(ζ)) for $(length(ρ)) layers"))
+
+        # layers without a usable bulk viscosity keep eta / phi, with phi = 0 below the threshold
+        no_ζ = .!(isfinite.(ζ) .& (ζ .> 0))
+        if any(no_ζ)
+            @warn "bulk_visc not positive in $(count(no_ζ)) of $(length(ζ)) layers; using visc / phi there" maxlog=1
+            ϕp = ifelse.(ϕ .< porosity_thresh, zero(prec), ϕ)
+            ζ[no_ζ] .= η[no_ζ] ./ (ϕp[no_ζ] .+ 1e-15)
+        end
+
+        # 1D models are singular at r = 0 (0D models only use r[end])
+        iszero(r[1]) && (r[1] = 1e-6 * r[2])
+
+        return (ρ = ρ, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, N_layers = length(r) - 1)
+    end
+
+
+    """
+        planet_structure(p, c) -> NamedTuple
+
+    Core density and mass, planet radius, shell volumes, enclosed mass and gravity at the layer tops. The core
+    density is `struct.core_density` (core_props = "core") or that of the lowest layer ("mantle").
+    """
+    function planet_structure(p, c)
+        r, ρ = p.r, p.ρ
+        any(r[1] .>= r[2:end]) &&
+            throw("CMB radius not at bottom of mantle, did you properly order the interior arrays?")
+
+        if c.core_props == "core"
+            ρ_core = convert(prec, c.core_density)
+        elseif c.core_props == "mantle"
+            ρ_core = ρ[1]
+        else
+            throw("Invalid core_props value: $(c.core_props). Must be 'core' or 'mantle'.")
+        end
+        m_core = (4/3)*π*r[1]^3*ρ_core
+
+        R = maximum(r)
+        dv = 4/3 * π * (r[2:end].^3 .- r[1:end-1].^3)   # shell volumes
+        dm = dv .* ρ
+        M_enc = cumsum(dm) .+ m_core                     # enclosed mass at the layer tops
+        g = G .* M_enc ./ r[2:end].^2                    # gravity at the layer tops
+        return (ρ_core = ρ_core, m_core = m_core, R = R, dv = dv, M_enc = M_enc, g = g)
     end
 
 end

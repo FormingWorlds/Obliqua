@@ -4,7 +4,7 @@ using JSON
 using Obliqua
 using Obliqua.constants
 
-# Tests of the whole-column model (module_fluid = "fluid1d-relax", src/fluid1d_relax.jl), against
+# Tests of the whole-column model (module_fluid = "fluid1d-relax", src/models/fluid1d_relax.jl), against
 #   1. the interface table of the paper appendix (number and kind of conditions per face);
 #   2. analytic solutions: homogeneous viscoelastic sphere (exact I_C(R) solution, Love's incompressible static k2)
 #      with second-order convergence in dr, and a uniform fluid layer on a liquid core against the static
@@ -761,12 +761,11 @@ cplx1(v) = complex(v[1], v[2])
 
         # whole-column model: one fluid segment spanning the interior, layers classified by fluid1d_relax itself
         cfg["orbit"]["obliqua"]["module_fluid"] = "fluid1d-relax"
-        # with the segments of test.toml's visc_lus / visc_sus it refuses to run
+        # with the segments of test.toml's interfaces it refuses to run
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc,
                                                      visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
                                                      fill(bulk_l, length(rho)), phi, perm, cfg)
-        cfg["orbit"]["obliqua"]["visc_lus"] = 1e30
-        cfg["orbit"]["obliqua"]["visc_sus"] = 1e30
+        cfg["orbit"]["obliqua"]["interfaces"] = visc_interfaces(1e30, 1e30)
         cfg["orbit"]["obliqua"]["enforce_ec"] = false
         # m = 0 adds modes with negative (and zero) forcing frequency, sigma = -s * omega
         cfg["orbit"]["obliqua"]["m"] = [0, 2]
@@ -817,7 +816,7 @@ cplx1(v) = complex(v[1], v[2])
         o["spectrum"] = "adaptive"; o["s_min"] = "none"; o["s_max"] = "none"
         o["module_mushy"] = "none"; o["material_k"] = "elastic"; o["enforce_ec"] = false
         o["module_solid"] = "solid1d-mush-relax"; o["module_fluid"] = "fluid1d-relax"
-        o["visc_lus"] = 1e30; o["visc_sus"] = 1e30; o["m"] = [0, 2]
+        o["interfaces"] = visc_interfaces(1e30, 1e30); o["m"] = [0, 2]
         o["solid"]["dr_min"] = 100; o["solid"]["dr_max"] = 1000
         thr = 0.03; o["solid"]["porosity_thresh"] = thr
         omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
@@ -865,7 +864,7 @@ cplx1(v) = complex(v[1], v[2])
         # solid1d-mush: a mush layer (top of the solid segment) below the threshold gets the same treatment
         o["solid"]["porosity_thresh"] = thr
         o["module_solid"] = "solid1d-mush"; o["module_fluid"] = "fluid0d"
-        o["visc_lus"] = 5e5; o["visc_sus"] = 5e13
+        o["interfaces"] = visc_interfaces(5e13, 5e5)
         phiS = copy(phi); phiS[8] = 0.01                         # layer 8: top of the solid segment
         bdS = bulk .* (1 .- phiS ./ 0.9)
         permS, _ = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phiS, cfg), copy(phiS), cfg)

@@ -1,7 +1,7 @@
 using Test
 using Obliqua
 
-# Tests of the eccentricity spectrum (src/Hansen.jl): the bracketed Kepler solver, the FFT spectrum with automatic
+# Tests of the eccentricity spectrum (src/hansen.jl): the bracketed Kepler solver, the FFT spectrum with automatic
 # length (hansen_spectrum) against closed forms and an independent quadrature, the coefficients of a given mode range
 # (get_hansen) and the mode selection by spectral weight (hansen_modes).
 

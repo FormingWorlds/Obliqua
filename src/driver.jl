@@ -1,0 +1,238 @@
+# Spectrum driver (included in module Obliqua): which modes of a segment are solved, and on how many threads. A mode
+# (n, m, σ) that occurs more than once is solved once and copied. The distinct modes run on the Julia threads
+# (`julia -t N`), one frequency per task.
+
+# ---- per-mode solves (models solved one frequency at a time, solve_mode!) -------------------------------------------
+
+"""
+    distinct_modes(nmk, σ_range) -> (solve, rep)
+
+Indices of the distinct modes (n, m, σ) to solve, and for every mode the index of the mode whose solution it takes.
+"""
+function distinct_modes(nmk, σ_range)
+    # keyed on (n, m, σ), not |σ|: these models may return m-dependent maps, and -σ is solved on its own
+    first_of = Dict{Tuple{Int,Int,Float64},Int}()
+    rep = zeros(Int, length(nmk))
+    for i in eachindex(nmk)
+        n, m, _ = nmk[i]
+        rep[i] = get!(first_of, (n, m, σ_range[i]), i)
+    end
+    return findall(i -> rep[i] == i, eachindex(rep)), rep
+end
+
+
+"""
+    copy_mode!(out, s, dst, src)
+
+Copy the solution of mode `src` to mode `dst` for the layers and Love numbers of segment `s`.
+"""
+function copy_mode!(out, s, dst, src)
+    i0, i1 = s.i_start, s.i_end
+    out.kT[dst, s.iseg], out.kL[dst, s.iseg] = out.kT[src, s.iseg], out.kL[src, s.iseg]
+    out.prf[dst, i0:i1] .= @view out.prf[src, i0:i1]
+    for M in (out.mμ, out.mκ, out.ml, out.mf, out.md)
+        M[dst, :, :, i0:i1] .= @view M[src, :, :, i0:i1]
+    end
+end
+
+
+"""
+    foreach_mode(f, idx; threaded=true)
+
+Call `f(i)` for every index in `idx`, on all Julia threads when there is more than one and `threaded`.
+"""
+function foreach_mode(f, idx; threaded::Bool=true)
+    nb = BLAS.get_num_threads()
+    # BLAS on one thread: the solvers use small matrices, the two levels of threading would compete, and multithreaded
+    # BLAS makes the results depend on the number of CPUs at the 1e-11 level
+    BLAS.set_num_threads(1)
+    try
+        # threaded or not, if there is only one thread or one mode, just call `f` in order
+        if !threaded || Threads.nthreads() == 1 || length(idx) <= 1
+            foreach(f, idx)
+        # otherwise, call `f` on the Julia threads, one mode per task
+        else
+            Threads.@threads for j in eachindex(idx)
+                f(idx[j])
+            end
+        end
+    # restore the BLAS threads
+    finally
+        BLAS.set_num_threads(nb)
+    end
+end
+
+
+# ---- spectrum-level solves (models that see the whole spectrum of a segment) ------------------------------------------
+
+"""
+    PRIORS
+
+Frequency table of the latest call per (output folder, model, degree), the prior of the next call's table.
+"""
+const PRIORS = Dict{Tuple{String,String,Int},Any}()
+const PRIORS_LOCK = ReentrantLock()
+
+
+"""
+    threaded_collect(f, xs) -> Vector
+
+`[f(x) for x in xs]` on the Julia threads (BLAS on one thread), in the order of `xs`.
+"""
+function threaded_collect(f, xs)
+    out = Vector{Any}(undef, length(xs))
+    foreach_mode(j -> (out[j] = f(xs[j])), collect(eachindex(xs)))
+    return out
+end
+
+
+"""
+    tidal_pref(n, σ, R)
+
+Tidal work per unit -Im k of a unit degree-n forcing at frequency σ on a body of radius R: (2n+1) R σ / (8πG).
+"""
+tidal_pref(n, σ, R) = (2n + 1) * R * σ / (8π * G)
+
+
+"""
+    report_checks(res, σs, model; closure_tol=1e-2)
+
+One summary warning per failed acceptance check (non-finite solution, not passive, energy closure off by more than
+`closure_tol`) over the responses `res` at frequencies `σs`.
+"""
+function report_checks(res, σs, model; closure_tol=1e-2)
+    # the static point has no heating and no closure: only the forced frequencies are checked
+    live = [i for i in eachindex(res) if abs(σs[i]) >= 1e-18]
+    isempty(live) && return
+    # non-finite check
+    nf = count(i -> !res[i].finite, live)
+    nf > 0 && @warn "$model: non-finite solution at $nf of $(length(live)) frequencies"
+    # non-passive check: -sign(σ) Im k < 0
+    np = count(i -> !res[i].passive, live)
+    np > 0 && @warn "$model: $np of $(length(live)) frequencies not passive (-sign(σ) Im k < 0)"
+    # energy closure check: the heating of a mode should equal its tidal work, so closure = 1
+    dev = [abs(res[i].closure - 1) for i in live]
+    nc = count(>(closure_tol), dev)
+    if nc > 0
+        j = live[argmax(dev)]
+        @warn @sprintf("%s: energy closure off by more than %.0e at %d of %d frequencies (worst %.5f at σ = %.3e rad/s)",
+                       model, closure_tol, nc, length(live), res[j].closure, σs[j])
+    end
+end
+
+
+"""
+    solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hansen, ecc, dv, R, o)
+
+Love numbers `k_mode`, heating profiles `prf_mode` (modes x layers) and channel profiles `ch_mode` (modes x 4 x layers)
+per unit forcing of every mode, from `resp(n, σ)`, the response of a model without rotation to a unit degree-n forcing
+at σ >= 0 (fields k, prf, ch, closure, passive, finite). Uses k(-σ) = conj k(σ): one set of solves per degree over the
+distinct |σ|, a zero frequency solved on its own (Re k only).
+- `o.tables`: the response is solved at a subset of the frequencies and the rest predicted by rational fits
+  (`response.build_table`), with the tolerance (`o.rtol_k`, `o.rtol_h`) set on the sums PROTEUS forms
+  (`sum_coefficients`) and, with `o.prior`, the table of the previous call of the same output folder (`o.key`) as
+  prior;
+- otherwise one solve per distinct |σ|.
+With `o.enforce_ec` the heating of every mode is scaled to its tidal work. Model `o.model` names the warnings.
+"""
+function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hansen, ecc, dv, R, o)
+    # without rotation the response depends on n and |σ| only (not on m): one pass per degree covers all its modes
+    for n in unique(first.(nmk))
+        modes = [i for i in eachindex(nmk) if nmk[i][1] == n]
+
+        # static modes (σ = 0: m = 0, s = 0, or m Ω = s n at synchronous rotation)
+        for i in modes
+            abs(σ_range[i]) < 1e-18 && (k_mode[i] = resp(n, 0.0).k)
+        end
+        live = [i for i in modes if abs(σ_range[i]) >= 1e-18]   # the forced modes
+        isempty(live) && continue
+
+        # direct solve, no tables
+        if !o.tables
+            # one solve per distinct |σ| (symmetry)
+            σu = unique(abs.(σ_range[live]))
+            # threaded_collect on the distinct frequencies
+            res = threaded_collect(σ -> resp(n, σ), σu)
+            # report the checks on the raw responses
+            report_checks(res, σu, o.model)
+            # associate each frequency with its index in the results
+            at = Dict(σ => j for (j, σ) in enumerate(σu))
+            for i in live
+                r = res[at[abs(σ_range[i])]]
+                k_mode[i] = σ_range[i] > 0 ? r.k : conj(r.k)
+                # scale the heating so that its volume integral equals the tidal work of this mode
+                ratio = 1.0
+                if o.enforce_ec
+                    ssum = sum(r.prf .* dv)
+                    ssum > 0 && (ratio = -tidal_pref(n, abs(σ_range[i]), R) * imag(r.k) / ssum)
+                end
+                prf_mode[i, :] .= r.prf .* ratio
+                ch_mode[i, :, :] .= r.ch .* ratio
+            end
+            continue
+        end
+
+        # Tables over x = ln|σ|. The table interpolates three things per frequency:
+        #   k  the Love number;
+        #   q  the shape of the heating, as shares of the total (row 1: the profile, rows 2-5: the channels shear,
+        #      bulk, Darcy, drag);
+        #   c  the closure factor, heating over tidal work (1 with enforce_ec, so the heating is the work exactly).
+        # The heating of a mode is then c times its tidal work, distributed by q.
+        diag = Dict{Float64,Any}()          # the raw responses at the solved frequencies, for the checks
+        lk = ReentrantLock()
+        Nl = length(dv)
+        # the function to evaluate at each frequency, returning the three things above
+        function fx(x)
+            σ = exp(x)
+            r = resp(n, σ)
+            lock(() -> (diag[σ] = r), lk)
+            total = sum(r.prf .* dv)        # heating power per unit forcing [W]
+            q = zeros(Float64, 5, Nl)
+            if total > 0
+                q[1, :] .= r.prf .* dv ./ total
+                q[2:5, :] .= r.ch .* dv' ./ total
+            end
+            work = -tidal_pref(n, σ, R) * imag(r.k)
+            c = o.enforce_ec ? 1.0 : (work != 0 ? total / work : 0.0)
+            return (r.k, q, c)
+        end
+
+        # the previous call's table of the same output folder, model and degree starts this one (`o.prior`)
+        pkey = (String(o.key), String(o.model), n)
+        prior = o.prior ? lock(() -> get(PRIORS, pkey, nothing), PRIORS_LOCK) : nothing
+        
+        # the tolerance is set on the sums PROTEUS forms from the Love numbers
+        table = response.build_table(fx, log.(abs.(σ_range[live])); rtol_k=o.rtol_k, rtol_h=o.rtol_h, dx0=o.dx0,
+                                     pmap=(f, v) -> threaded_collect(f, v),
+                                     sums=sum_coefficients(live, σ_range, nmk, X_hansen, ecc), test_re=false,
+                                     confirm=false, prior=prior)
+        
+        # store the table for the next call of the same output folder, model and degree
+        lock(() -> (PRIORS[pkey] = table), PRIORS_LOCK)
+
+        # report the checks on the raw responses at the solved frequencies
+        σd = collect(keys(diag))
+        report_checks([diag[s] for s in σd], σd, o.model)
+        @info @sprintf("%s (n = %d): %d solves for %d modes (%d distinct |σ|)", o.model, n, table.n_solves,
+                       length(live), table.n_targets)
+
+        # every forced mode from the table: k, then the heating as c x work x shares
+        for i in live
+            # exact mode frequencies
+            σ = σ_range[i]
+            
+            # get exact values from the table
+            kh, q, c = response.evaluate(table, log(abs(σ)))
+
+            # Love number and conjugate (symmetry)
+            k_mode[i] = σ > 0 ? kh : conj(kh)
+            # combined heating profile
+            total = c * (-tidal_pref(n, abs(σ), R) * imag(kh))
+            # channel heating profiles
+            prf_mode[i, :] .= q[1, :] .* total ./ dv
+            for j in 1:4
+                ch_mode[i, j, :] .= q[j+1, :] .* total ./ dv
+            end
+        end
+    end
+end
