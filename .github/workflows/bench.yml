@@ -1,0 +1,110 @@
+# Benchmarks (bench/rules.md): the quick suites, and an A/B comparison against the base of the change on the same
+# runner. Runs on pushes to main, on pull requests labelled "benchmark", and by hand. On main the results are added to
+# the performance history (branch bench-data) and the documentation is rebuilt so that it shows them.
+
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Version A of the comparison (git ref)"
+        required: false
+        default: "origin/main"
+  pull_request:
+    types: [labeled, synchronize]
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - bench/**
+      - Project.toml
+      - .github/workflows/bench.yml
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'benchmark')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13'
+      - uses: julia-actions/cache@v1
+
+      - name: Instantiate
+        run: julia --project=. -e 'using Pkg; Pkg.instantiate(); using Obliqua'
+
+      - name: Choose version A
+        id: ref
+        run: |
+          case "${{ github.event_name }}" in
+            pull_request) a="origin/${{ github.base_ref }}" ;;
+            push)         a="${{ github.event.before }}" ;;
+            *)            a="${{ inputs.base }}" ;;
+          esac
+          git rev-parse --verify "$a^{commit}" >/dev/null 2>&1 || a=""
+          echo "a=$a" >> "$GITHUB_OUTPUT"
+
+      - name: Quick suites
+        run: julia --project=. bench/runbench.jl --quick --label=ci --out=bench/results/latest.json
+
+      - name: A/B against version A
+        if: steps.ref.outputs.a != ''
+        run: julia --project=. bench/abba.jl --a=${{ steps.ref.outputs.a }} --b=. --rounds=2 --quick --dir=bench/results/abba
+
+      - name: Summary
+        if: always()
+        run: |
+          [ -f bench/results/latest.json ] && julia --project=. bench/report.jl run bench/results/latest.json >> "$GITHUB_STEP_SUMMARY"
+          [ -f bench/results/abba/summary.md ] && cat bench/results/abba/summary.md >> "$GITHUB_STEP_SUMMARY"
+          true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: bench/results
+          retention-days: 90
+
+      # one entry per change of main on the branch bench-data (created on first use), for the history figure
+      - name: Add to the performance history
+        if: github.event_name == 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin bench-data >/dev/null; then
+            git fetch origin bench-data:refs/remotes/origin/bench-data
+            git worktree add -B bench-data hist origin/bench-data
+          else
+            git worktree add --detach hist
+            git -C hist checkout --orphan bench-data
+            git -C hist rm -rfq .
+          fi
+          abba=bench/results/abba; [ -f "$abba/abba.json" ] || abba=-
+          subject=$(git log -1 --format=%s "${{ github.sha }}")
+          stamp=$(git log -1 --format=%cd --date=format:%Y%m%dT%H%M%S "${{ github.sha }}")
+          julia --project=. bench/history.jl entry bench/results/latest.json "$abba" "${{ github.sha }}" "$subject" \
+              "hist/history/${stamp}_${GITHUB_SHA::10}.json"
+          git -C hist add history
+          git -C hist commit -qm "Add benchmark results of ${GITHUB_SHA::10}"
+          git -C hist push origin bench-data
+
+      - name: Rebuild the documentation with these results
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run documentation.yml --ref main

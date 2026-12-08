@@ -3,6 +3,7 @@
 name: Docs
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
     paths:
@@ -22,6 +23,7 @@ on:
 jobs:
   build:
     permissions:
+      actions: read
       contents: write
       pull-requests: read
       statuses: write
@@ -41,6 +43,27 @@ jobs:
         run: |
           export LD_LIBRARY_PATH=""
           julia --project="./" -e 'using Pkg; Pkg.build()'
+
+      # results of the latest benchmark run on main (bench.yml), shown on the benchmark results page
+      - name: Fetch benchmark results
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh run list -R "${{ github.repository }}" -w bench.yml -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+          [ -n "$id" ] || exit 0
+          gh run download "$id" -R "${{ github.repository }}" -n bench-results -D bench/results/ci
+          echo "BENCH_RESULTS=$PWD/bench/results/ci/latest.json" >> "$GITHUB_ENV"
+          [ -d bench/results/ci/abba ] && echo "BENCH_ABBA=$PWD/bench/results/ci/abba" >> "$GITHUB_ENV"
+          true
+
+      # performance history of main (branch bench-data, written by bench.yml), for the history figure
+      - name: Fetch the performance history
+        continue-on-error: true
+        run: |
+          git fetch origin bench-data
+          git worktree add --detach bench/results/history FETCH_HEAD
+          echo "BENCH_HISTORY=$PWD/bench/results/history/history" >> "$GITHUB_ENV"
 
       - name: Build docs and deploy
         env:
