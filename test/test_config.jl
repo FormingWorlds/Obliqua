@@ -60,6 +60,15 @@ using Obliqua
         @test !need(("struct", "core_density"), merge(ctx, (core_props = "mantle",)))
         @test !need(("interior_energetics", "grain_size"), ctx)      # read by the caller's interior functions
 
+        # alpha is needed by the materials with an Andrade term, in shear or bulk, and by no other
+        for mat in Obliqua.MATERIALS
+            andr = mat in ("andrade", "sundberg-cooper")
+            @test need(("orbit.obliqua", "alpha"), merge(ctx, (materials = (mat, "elastic"),))) == andr
+            @test need(("orbit.obliqua", "alpha"), merge(ctx, (materials = ("elastic", mat),))) == andr
+        end
+        # the Kelvin-Voigt keys are optional, with the defaults of the registry
+        @test Obliqua.read_config(cfg).kelvin_delta == 0.2 && Obliqua.read_config(cfg).kelvin_eta_ratio == 0.02
+
         # an unneeded key may be absent: read as nothing, no error
         o = cfg["orbit"]["obliqua"]
         delete!(o["solid"], "dr_min"); delete!(o, "N_sigma")
@@ -73,12 +82,12 @@ using Obliqua
         # every missing needed key and every disallowed value in one error
         o["module_solid"] = "solid1d-relax"                         # now dr_min is needed
         delete!(o, "interfaces")
-        o["material_k"] = "burgers"
+        o["material_k"] = "kelvin"
         o["store_3D"] = "false"                                     # string booleans are allowed
         err = try Obliqua.check_config(cfg); nothing catch e; e end
         @test err isa ArgumentError
         @test occursin("orbit.obliqua.solid.dr_min", err.msg) && occursin("orbit.obliqua.interfaces", err.msg)
-        @test occursin("burgers", err.msg) && !occursin("store_3D", err.msg)
+        @test occursin("\"kelvin\"", err.msg) && !occursin("store_3D", err.msg)
         @test !occursin("ncalc", err.msg)                           # still present, so not reported
         @test_throws ArgumentError Obliqua.read_config(cfg)
     end

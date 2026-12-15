@@ -64,12 +64,12 @@ const REQ_F1D    = needs_model("fluid1d")
 const REQ_INTERP = needs_model("interp")
 const REQ_ADAPT  = Required(ctx -> ctx.spectrum == "adaptive")
 const REQ_FULL   = Required(ctx -> ctx.spectrum == "full")
-const REQ_ANDR   = Required(ctx -> "andrade" in ctx.materials)
+const REQ_ANDR   = Required(ctx -> any(in(ctx.materials), ("andrade", "sundberg-cooper")))
 const REQ_CORE_T = Required(ctx -> ctx.core_props == "core")
 const REQ_CALLER = Required(nothing)
 # allowed values
 const BOOLS        = (true, false)
-const MATERIALS    = ("elastic", "none", "maxwell", "andrade")
+const MATERIALS    = ("elastic", "none", "maxwell", "andrade", "burgers", "sundberg-cooper", "voigt", "newton")
 const SPECTRA      = ("adaptive", "full", "legacy")
 const CORES        = ("liquid", "solid", "inertial-liquid", "inertial")
 const CORE_PROPS   = ("core", "mantle")
@@ -114,7 +114,9 @@ const CONFIG_KEYS = ConfigKey[
     # rheology
     ConfigKey(SEC_OB,  "material_mu",     REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the shear modulus"),
     ConfigKey(SEC_OB,  "material_k",      REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the bulk (two-phase models: drained) modulus"),
-    ConfigKey(SEC_OB,  "alpha",           REQ_ANDR,    nothing,       "",           "moduli",                            "Andrade creep exponent"),
+    ConfigKey(SEC_OB,  "alpha",           REQ_ANDR,    nothing,       "",           "moduli",                            "Andrade creep exponent, 0 < alpha < 1 (andrade, sundberg-cooper)"),
+    ConfigKey(SEC_OB,  "kelvin_delta",    0.2,         nothing,       "",           "moduli",                            "Kelvin-Voigt compliance over the unrelaxed one, >= 0 (burgers, sundberg-cooper)"),
+    ConfigKey(SEC_OB,  "kelvin_eta_ratio", 0.02,       nothing,       "",           "moduli",                            "Kelvin-Voigt viscosity over the viscosity, > 0 (burgers, sundberg-cooper)"),
     ConfigKey(SEC_OB,  "visc_l",          REQ_MELT,    nothing,       "Pa s",       "mush and fluid models",             "Melt viscosity"),
     # models
     ConfigKey(SEC_OB,  "module_solid",    REQUIRED,    SOLID_MODULES, "",           "segments",                          "Model of the solid segments"),
@@ -298,6 +300,9 @@ function read_config(cfg::Dict)
     ve(name) = config_value(cfg, SEC_VE, name; ctx)
     st(name) = config_value(cfg, SEC_ST, name; ctx)
 
+    # optional real keys, checked for range; the default is the registry's
+    ob_real(name; kw...) = config_real(config_table(cfg, SEC_OB), name, CONFIG_INDEX[(SEC_OB, name)].default; kw...)
+
     outpath = config_value(cfg, "params.out", "path")
     outpath == "out" && (outpath = OUT_DIR)
 
@@ -319,6 +324,7 @@ function read_config(cfg::Dict)
         p_min = ob("p_min"), p_max = ob("p_max"),
         # rheology
         material_μ = ob("material_mu"), material_κ = ob("material_k"), alpha = ob("alpha"),
+        kelvin_delta = ob_real("kelvin_delta"; allow_zero=true), kelvin_eta_ratio = ob_real("kelvin_eta_ratio"),
         # solid modules
         module_solid = nothing_if_none(ob("module_solid")),
         ncalc = so("ncalc"), dr_min = so("dr_min"), dr_max = so("dr_max"), core = so("core"),

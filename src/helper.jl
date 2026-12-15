@@ -7,7 +7,7 @@ module helper
     include("constants.jl")
     using .constants
 
-    export check_arg, check_option, tidal_work, condition_label, face_residuals, boundary_layer_resolution
+    export check_arg, check_option, config_real, tidal_work, condition_label, face_residuals, boundary_layer_resolution
 
 
     """
@@ -26,6 +26,20 @@ module helper
     """
     check_option(fn::AbstractString, name::AbstractString, value, options) =
         value in options || throw(ArgumentError("$fn: $name must be one of $(join(repr.(options), ", ")), got $(repr(value))"))
+
+
+    """
+        config_real(o, key, default; allow_zero=false)
+
+    Read the optional key `orbit.obliqua.<key>` from the dict `o`. The value must be a finite real number (not a Bool),
+    > 0, or ≥ 0 with `allow_zero`; otherwise an `ArgumentError` names the key.
+    """
+    function config_real(o::AbstractDict, key::AbstractString, default::Real; allow_zero::Bool=false)::Float64
+        v = get(o, key, default)
+        ok = v isa Real && !(v isa Bool) && isfinite(v) && (allow_zero ? v >= 0 : v > 0)
+        check_arg(ok, "orbit.obliqua.$key must be a finite real number $(allow_zero ? "≥ 0" : "> 0"), got $(repr(v))")
+        return Float64(v)
+    end
 
 
     """

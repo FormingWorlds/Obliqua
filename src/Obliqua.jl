@@ -39,6 +39,7 @@ module Obliqua
     # Import submodules
     using  .constants
     import .common: cell_average, cell_average_map
+    import .common.helper: check_arg, check_option, config_real
     import .solid0d
     import .solid1d
     import .solid1d_mush

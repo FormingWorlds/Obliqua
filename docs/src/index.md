@@ -183,7 +183,7 @@ The source code for Obliqua is organized into several modules, each responsible 
 - `config.jl`: Configuration keys, their defaults and allowed values, and `read_config`.
 - `interior.jl`: Interior profiles in solver precision, core and gravity, permeability and porosity limits, and the phase (solid, mush, fluid) of every layer.
 - `spectrum.jl`: Tidal modes, forcing frequencies and the factors that turn a Love number into tidal power.
-- `rheology.jl`: Complex moduli of the layers at the forcing frequencies (elastic, Maxwell, Andrade).
+- `rheology.jl`: Complex moduli of the layers at the forcing frequencies (elastic, Maxwell, Andrade, Burgers, Sundberg-Cooper, Voigt, Newton).
 - `segments.jl`: Segments of the interior, the model of each segment, the solve of every segment over the spectrum, and the stacking into the Love number of the planet.
 - `driver.jl`: Threads and frequency tables of the segment solves.
 - `output.jl`: Heating profile, total power and the netCDF file.

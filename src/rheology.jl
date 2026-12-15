@@ -1,29 +1,57 @@
 # Rheology (included in module Obliqua): complex moduli of the interior layers at the forcing frequencies, from the
-# elastic moduli and viscosities of the profiles and the configured material law (elastic, Maxwell, Andrade).
+# elastic moduli and viscosities of the profiles and the configured material law (`MATERIALS`, config.jl).
 
 """
-    complex_modulus(σ_range, x_profile, η_profile; material="andrade", α=0.3)
+    complex_modulus(σ_range, x_profile, η_profile; material="andrade", α=0.3, Δ=0.2, ηK_ratio=0.02)
 
-Return the complex shear modulus μ̃(σ) and complex bulk modulus κ̃(σ) for Elastic, Maxwell, or Andrade rheology.
+Return the complex modulus x̃(σ) (shear or bulk) of every layer at every forcing frequency, for the time
+dependence exp(iσt). With the unrelaxed modulus x, the viscosity η and s = iσ τ_M (Maxwell time τ_M = η / x):
+
+- `"elastic"` (alias `"none"`): x̃ = x, no dissipation.
+- `"maxwell"`: x̃ = x s / (1 + s), spring and dashpot in series.
+- `"andrade"`: x̃ = x s / (1 + s + Γ(1+α) s^(1-α)), Maxwell plus Andrade transient creep (Andrade time = τ_M).
+- `"burgers"`: Maxwell plus a Kelvin-Voigt element in series, with compliance Δ / x and viscosity ηK = ηK_ratio η.
+- `"sundberg-cooper"`: Andrade plus the same Kelvin-Voigt element (Sundberg & Cooper 2010).
+- `"voigt"`: x̃ = x + iσ η, spring and dashpot in parallel (Kelvin-Voigt solid).
+- `"newton"`: x̃ = iσ η, Newtonian fluid (x is not used).
+
+The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0, for x = 0 and for
+η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf. All models satisfy x̃(-σ) = conj(x̃(σ)), and
+Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
 
 # Arguments
-- `σ_range::AbstractVector`         : Forcing frequency range.
-- `x_profile::Array{precc,1}`       : Shear or Bulk profile of the planet (aka unrelaxed rigidity, unrelaxed bulk).
-- `η_profile::Array{prec,1}`        : Viscosity profile of the planet.
+- `σ_range::AbstractVector`         : Forcing frequencies [rad/s].
+- `x_profile::Array{precc,1}`       : Unrelaxed shear or bulk modulus of every layer [Pa].
+- `η_profile::Array{prec,1}`        : Shear or bulk viscosity of every layer [Pa s].
 
 # Keyword Arguments
-- `material::String="andrade"`      : Material for which to find complex shear modulus.
-- `α::Float64=0.3"`                 : Power-law exponent (free parameter).
+- `material::String="andrade"`      : Rheology, one of `MATERIALS` (config.jl).
+- `α::Float64=0.3`                  : Andrade creep exponent, 0 < α < 1 ("andrade", "sundberg-cooper").
+- `Δ::Float64=0.2`                  : Kelvin-Voigt compliance relative to the unrelaxed one, Δ ≥ 0 ("burgers",
+                                      "sundberg-cooper").
+- `ηK_ratio::Float64=0.02`          : Kelvin-Voigt viscosity relative to η, > 0 ("burgers", "sundberg-cooper").
 
 # Returns
-- `xc::Matrix{precc}`               : Complex shear modulus profile at all forcing frequencies.
+- `xc::Matrix{precc}`               : Complex modulus of every layer (rows) at every frequency (columns).
 """
 function complex_modulus(σ_range::AbstractVector,
                     x_profile::Array{precc,1},
                     η_profile::Array{prec,1};
-                    material::String="andrade", 
-                    α::Float64=0.3
+                    material::String="andrade",
+                    α::Float64=0.3,
+                    Δ::Float64=0.2,
+                    ηK_ratio::Float64=0.02
                     )::Matrix{precc}
+
+    check_option("complex_modulus", "material", material, MATERIALS)
+    if material in ("andrade", "sundberg-cooper")
+        check_arg(0 < α < 1, "complex_modulus: the Andrade exponent α must lie in (0, 1), got $α")
+    end
+    if material in ("burgers", "sundberg-cooper")
+        check_arg(isfinite(Δ) && Δ >= 0, "complex_modulus: the Kelvin-Voigt compliance ratio Δ must be finite and ≥ 0, got $Δ")
+        check_arg(isfinite(ηK_ratio) && ηK_ratio > 0,
+                  "complex_modulus: the Kelvin-Voigt viscosity ratio must be finite and > 0, got $ηK_ratio")
+    end
 
     nlayer = length(x_profile)
     nfreq  = length(σ_range)
@@ -42,6 +70,8 @@ function complex_modulus(σ_range::AbstractVector,
             end
 
             η = η_profile[i]
+            # no viscosity: fully relaxed (x̃ = 0); x / η = Inf would give a NaN imaginary part
+            iszero(η) && continue
             μ_over_η = x / η
             for j in 1:nfreq
                 σ = σ_range[j]
@@ -51,7 +81,7 @@ function complex_modulus(σ_range::AbstractVector,
         end
     elseif material == "andrade"
         gamma_factor = gamma(1 + α)
-        
+
         @inbounds for i in 1:nlayer
             x = x_profile[i]
             if iszero(x)
@@ -63,32 +93,71 @@ function complex_modulus(σ_range::AbstractVector,
 
             η = η_profile[i]
             τM = η / x  # Maxwell time
-            
+
             for j in 1:nfreq
                 σ = σ_range[j]
-                
+
                 if iszero(σ)
                     xc[i,j] = zero(precc)
                 else
                     im_σ_τM = 1im * σ * τM
-                    
+
                     # Rewritten fraction to avoid division by zero
                     denom = 1 + im_σ_τM + gamma_factor * (im_σ_τM)^(1 - α)
                     xc[i,j] = x * im_σ_τM / denom
                 end
             end
         end
-    
-    elseif material == "elastic" || material == "none"
+
+    elseif material == "burgers" || material == "sundberg-cooper"
+        # Andrade term only for Sundberg-Cooper
+        gamma_factor = material == "sundberg-cooper" ? gamma(1 + α) : 0.0
+
+        @inbounds for i in 1:nlayer
+            x = x_profile[i]
+            # no unrelaxed modulus: nothing to relax (x̃ = 0, as for Maxwell)
+            iszero(x) && continue
+
+            η = η_profile[i]
+            # no viscosity: fully relaxed (x̃ = 0); 1 / sM would be non-finite
+            iszero(η) && continue
+            # no creep at all: elastic (the limit of every term below)
+            if isinf(η)
+                xc[i, :] .= x
+                continue
+            end
+            τM = η / x                       # Maxwell time
+            τK = ηK_ratio * η * Δ / x        # Kelvin-Voigt time (spring x / Δ, dashpot ηK)
+
+            for j in 1:nfreq
+                σ = σ_range[j]
+                # fully relaxed at zero frequency
+                iszero(σ) && continue
+                sM, sK = 1im * σ * τM, 1im * σ * τK
+                # compliance relative to 1/x: elastic + Maxwell dashpot + Kelvin-Voigt (+ Andrade creep)
+                J = 1 + 1 / sM + Δ / (1 + sK)
+                iszero(gamma_factor) || (J += gamma_factor * sM^(-α))
+                xc[i,j] = x / J
+            end
+        end
+
+    elseif material == "voigt"
+        @inbounds for i in 1:nlayer, j in 1:nfreq
+            xc[i,j] = x_profile[i] + 1im * σ_range[j] * η_profile[i]
+        end
+
+    elseif material == "newton"
+        @inbounds for i in 1:nlayer, j in 1:nfreq
+            xc[i,j] = 1im * σ_range[j] * η_profile[i]
+        end
+
+    else  # "elastic" or "none"
         @inbounds for i in 1:nlayer
             x = x_profile[i]
             for j in 1:nfreq
                 xc[i,j] = x
             end
         end
-
-    else
-        throw(ArgumentError("Material type for complex shear modulus not defined; options: 'maxwell' or 'andrade'"))
     end
 
     return xc
@@ -102,7 +171,9 @@ Complex shear, bulk and drained bulk moduli and Biot coefficient (layer x freque
 two-phase model configured the grain modulus is elastic and the drained frame viscoelastic.
 """
 function layer_moduli(σs, p, c)
-    ak = c.alpha === nothing ? (;) : (α = c.alpha,)   # Andrade exponent, set when a material is andrade
+    # Andrade exponent (set when a material uses it) and the Kelvin-Voigt element
+    kv = (Δ = c.kelvin_delta, ηK_ratio = c.kelvin_eta_ratio)
+    ak = c.alpha === nothing ? kv : (; α = c.alpha, kv...)
     μc = complex_modulus(σs, p.μ, p.η; material=c.material_μ, ak...)
     if uses_two_phase(c)
         κc = complex_modulus(σs, p.κ, p.ζ; material="elastic")
