@@ -46,18 +46,24 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         @test T.n_solves == calls[]                         # no repeated solves
         @test T.n_solves < 400                              # far fewer than the 4000 modes
         @test T.max_err <= 1
+        # worst values over all targets, tested once below (a NaN propagates and fails)
         e_re = 0.0; e_im = 0.0; e_q = 0.0
+        im_max = -Inf; e_sum = 0.0; q_min = Inf; e_c = 0.0
         for x in xs
             k, q, c = RSP.evaluate(T, x)
             kx = rsp_k(exp(x))
             e_re = max(e_re, abs(real(k) - real(kx)) / abs(kx))
             e_im = max(e_im, abs(imag(k) - imag(kx)) / abs(imag(kx)))
             e_q = max(e_q, sum(abs.(q[1, :] .- rsp_q(exp(x))[1, :])))
-            @test imag(k) < 0                               # passivity kept by the interpolation
-            @test isapprox(sum(q[1, :]), 1; atol = 1e-12)   # heating fractions stay normalised
-            @test all(q .>= 0)
-            @test c == 1.0
+            im_max = max(im_max, imag(k))
+            e_sum = max(e_sum, abs(sum(q[1, :]) - 1))
+            q_min = min(q_min, minimum(q))
+            e_c = max(e_c, abs(c - 1))
         end
+        @test im_max < 0                                    # passivity kept by the interpolation
+        @test e_sum <= 1e-12                                # heating fractions stay normalised
+        @test q_min >= 0
+        @test e_c == 0
         # the midpoint tests bound the error at the tested points; elsewhere it stays within a few tolerances
         @test e_re < 3 * rtol
         @test e_im < 3 * rtol
@@ -137,15 +143,16 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         n_loose = RSP.build_table(and_f, xs; rtol_k = 1e-2).n_solves
         n_tight = RSP.build_table(and_f, xs; rtol_k = 1e-5).n_solves
         @test n_loose <= Tr.n_solves <= n_tight && n_loose < n_tight
-        e_re = 0.0; e_im = 0.0; e_q = 0.0
+        e_re = 0.0; e_im = 0.0; e_q = 0.0; im_max = -Inf
         for x in xs
             k, q, _ = RSP.evaluate(Tr, x)
             kx = and_k(exp(x))
             e_re = max(e_re, abs(real(k) - real(kx)) / abs(kx))
             e_im = max(e_im, abs(imag(k) - imag(kx)) / abs(imag(kx)))
             e_q = max(e_q, sum(abs.(q[1, :] .- rsp_q(exp(x))[1, :])))
-            @test imag(k) < 0                               # passive at every target
+            im_max = max(im_max, imag(k))
         end
+        @test im_max < 0                                    # passive at every target
         @test e_re < 3 * rtol && e_im < 3 * rtol
         @test e_q < 3e-2                                    # the profile is interpolated linearly
         # exact at the samples

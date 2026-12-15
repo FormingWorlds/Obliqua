@@ -80,7 +80,7 @@ jobs:
           path: bench/results
           retention-days: 90
 
-      # one entry per change of main on the branch bench-data (created on first use), for the history figure
+      # one entry per change of main on the branch bench-data (created on first use), for the charts of the results page
       - name: Add to the performance history
         if: github.event_name == 'push'
         run: |

@@ -9,6 +9,7 @@ on:
     paths:
       - docs/src/**
       - docs/make.jl
+      - docs/results_page.jl
       - docs/Project.toml
       - .github/workflows/documentation.yml
   push:
@@ -16,6 +17,7 @@ on:
     paths:
       - docs/src/**
       - docs/make.jl
+      - docs/results_page.jl
       - docs/Project.toml
       - .github/workflows/documentation.yml
 
@@ -44,7 +46,7 @@ jobs:
           export LD_LIBRARY_PATH=""
           julia --project="./" -e 'using Pkg; Pkg.build()'
 
-      # results of the latest benchmark run on main (bench.yml), shown on the benchmark results page
+      # results of the latest benchmark run on main (bench.yml), shown on the results page
       - name: Fetch benchmark results
         continue-on-error: true
         env:
@@ -57,7 +59,18 @@ jobs:
           [ -d bench/results/ci/abba ] && echo "BENCH_ABBA=$PWD/bench/results/ci/abba" >> "$GITHUB_ENV"
           true
 
-      # performance history of main (branch bench-data, written by bench.yml), for the history figure
+      # outcome of the latest test run on main, passed or failed (runtests.yml)
+      - name: Fetch test results
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          id=$(gh run list -R "${{ github.repository }}" -w runtests.yml -b main -s completed -L 1 --json databaseId -q '.[0].databaseId')
+          [ -n "$id" ] || exit 0
+          gh run download "$id" -R "${{ github.repository }}" -n test-results -D bench/results/tests
+          echo "TEST_RESULTS=$PWD/bench/results/tests/tests.json" >> "$GITHUB_ENV"
+
+      # performance history of main (branch bench-data, written by bench.yml), for the charts
       - name: Fetch the performance history
         continue-on-error: true
         run: |

@@ -6,10 +6,12 @@
 
 using JSON, Printf, Statistics
 
+# a results file, the identity of a case, and a value as text
 load(f) = JSON.parsefile(f)
 key(r) = (r["suite"], r["case"])
 fmt(x) = x isa Real ? @sprintf("%.6g", x) : string(x)
 
+"""One line on the machine, versions and calibration of a run."""
 function machine_line(run)
     c = run["calibration"]
     return @sprintf("%s, %s, Julia %s, %d thread(s); commit `%s`, sources `%s`, %s. Calibration unit %.3f ms (LU %.3f ms, scalar loop %.3f ms).",
@@ -17,24 +19,25 @@ function machine_line(run)
                     first(run["date"], 10), 1e3c["unit_s"], 1e3c["blas_s"], 1e3c["scalar_s"])
 end
 
-"""Markdown table of one run: median time, cost in calibration units, memory and results of every case."""
+"""Markdown table of one run: time (fastest call), cost in calibration units, memory and results of every case."""
 function run_markdown(d; title = "Benchmark results")
     run, recs = d["run"], d["records"]
     unit = run["calibration"]["unit_s"]
     io = IOBuffer()
     println(io, "### ", title, "\n")
-    println(io, "Measured on ", machine_line(run), " The cost is the median time in calibration units; it compares ",
+    println(io, "Measured on ", machine_line(run), " The time is the fastest call, the cost that time in calibration units; it compares ",
             "machines to within a factor of about 1.5. Times hold for this machine only.\n")
-    println(io, "| Suite | Case | Median time [s] | Cost [units] | Memory [MiB] | Results |")
+    println(io, "| Suite | Case | Time [s] | Cost [units] | Memory [MiB] | Results |")
     println(io, "| :--- | :--- | ---: | ---: | ---: | :--- |")
     for r in recs
         if haskey(r, "error")
+            # no times; the message without characters that break the table
             println(io, "| ", r["suite"], " | ", r["case"], " | error | | | ", replace(r["error"], "|" => "/", "\n" => " "), " |")
             continue
         end
         res = join(("$k = $(fmt(v))" for (k, v) in sort(collect(r["results"]))), ", ")
-        @printf(io, "| %s | %s | %.4g | %.4g | %.0f | %s |\n", r["suite"], r["case"], r["time_med_s"],
-                r["time_med_s"] / unit, r["alloc_MiB"], res)
+        @printf(io, "| %s | %s | %.4g | %.4g | %.0f | %s |\n", r["suite"], r["case"], r["time_min_s"],
+                r["time_min_s"] / unit, r["alloc_MiB"], res)
     end
     return String(take!(io))
 end
@@ -42,32 +45,31 @@ end
 """
     compare(runs_a, runs_b, rounds; noise = 0.05) -> (rows, diffs)
 
-Per case of an ABBA comparison: the ratio B/A of the summed median times of each round, its median and range over
+Per case of an ABBA comparison: the ratio B/A of the fastest times of all rounds, its range over the single
 rounds, and the verdict (faster / slower only when the whole range lies beyond 1 -+ noise). `diffs` lists results that
 differ between A and B by more than 1e-8 relative.
 """
 function compare(runs_a, runs_b, rounds; noise = 0.05)
+    # records of every run by case; the cases are those of B
     idx(d) = Dict(key(r) => r for r in d["records"])
     A = [idx(d) for d in runs_a]; B = [idx(d) for d in runs_b]
     cases = [key(r) for r in runs_b[1]["records"]]
     rows = []; diffs = []
+    time_of(x, k) = haskey(x, k) ? get(x[k], "time_min_s", NaN) : NaN
     for k in cases
-        ratios = Float64[]
-        for i in 1:rounds
-            ta = [get(x[k], "time_med_s", NaN) for x in A[2i-1:2i] if haskey(x, k)]
-            tb = [get(x[k], "time_med_s", NaN) for x in B[2i-1:2i] if haskey(x, k)]
-            (length(ta) == 2 && length(tb) == 2 && all(isfinite, ta) && all(isfinite, tb)) || continue
-            push!(ratios, sum(tb) / sum(ta))
-        end
-        if isempty(ratios)
+        # fastest run of each version per round; a round with an error is left out
+        ta, tb = ([minimum(time_of(x, k) for x in X[2i-1:2i]) for i in 1:rounds] for X in (A, B))
+        ok = isfinite.(ta) .& isfinite.(tb)
+        if !any(ok)
             push!(rows, (k..., NaN, NaN, NaN, NaN, NaN, "not run on both"))
             continue
         end
-        lo, hi = extrema(ratios)
+        # ratio of the fastest runs of all rounds; its range over the rounds must lie beyond the noise for a verdict
+        a, b = minimum(ta[ok]), minimum(tb[ok])
+        lo, hi = extrema(tb[ok] ./ ta[ok])
         verdict = hi < 1 - noise ? "faster" : lo > 1 + noise ? "slower" : "no change"
-        ta = median(x[k]["time_med_s"] for x in A if haskey(x, k) && haskey(x[k], "time_med_s"))
-        tb = median(x[k]["time_med_s"] for x in B if haskey(x, k) && haskey(x[k], "time_med_s"))
-        push!(rows, (k..., ta, tb, median(ratios), lo, hi, verdict))
+        push!(rows, (k..., a, b, b / a, lo, hi, verdict))
+        # results of the first run of each: they do not depend on the round
         ra, rb = get(A[1], k, Dict()), get(B[1], k, Dict())
         for (n, vb) in get(rb, "results", Dict())
             va = get(get(ra, "results", Dict()), n, nothing)
@@ -79,6 +81,7 @@ function compare(runs_a, runs_b, rounds; noise = 0.05)
     return rows, diffs
 end
 
+"""Markdown of the A/B comparison in `dir` (written by bench/abba.jl): times and verdicts, then differing results."""
 function abba_markdown(dir; noise = 0.05)
     meta = load(joinpath(dir, "abba.json"))
     rounds = meta["rounds"]
@@ -89,7 +92,7 @@ function abba_markdown(dir; noise = 0.05)
     println(io, "### A/B comparison\n")
     println(io, "A: `", meta["a"], "` (sources `", runs_a[1]["run"]["src"], "`), B: `", meta["b"], "` (sources `",
             runs_b[1]["run"]["src"], "`); ", rounds, " round(s) A B B A on ", machine_line(runs_b[1]["run"]), "\n")
-    @printf(io, "Ratio B/A of the median times per round; faster or slower only when every round is beyond %.0f %%.\n\n",
+    @printf(io, "Ratio B/A of the fastest times, with its range over the rounds; faster or slower only when every round is beyond %.0f %%.\n\n",
             100noise)
     println(io, "| Suite | Case | A [s] | B [s] | B/A | Range | Verdict |")
     println(io, "| :--- | :--- | ---: | ---: | ---: | :--- | :--- |")
@@ -111,6 +114,7 @@ function abba_markdown(dir; noise = 0.05)
     return String(take!(io))
 end
 
+# command line; abba.jl and history.jl include this file for its functions
 if abspath(PROGRAM_FILE) == @__FILE__
     i = findfirst(a -> startswith(a, "--noise="), ARGS)
     noise = i === nothing ? 0.05 : parse(Float64, split(ARGS[i], "=")[2])

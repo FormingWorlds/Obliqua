@@ -14,9 +14,11 @@ function source_hash()
     for (d, _, fs) in walkdir(src), f in fs
         endswith(f, ".jl") && push!(files, joinpath(d, f))
     end
+    # sorted, so the hash does not depend on the directory order
     return bytes2hex(sha1(reduce(vcat, read.(sort(files)); init = UInt8[])))[1:8]
 end
 
+"""Short commit of the repository at `dir`, or "none" outside git."""
 function git_commit(dir)
     try
         return strip(read(`git -C $dir rev-parse --short HEAD`, String))
@@ -26,10 +28,11 @@ function git_commit(dir)
 end
 
 const SINK = Ref(0.0)                       # keeps the calibration results alive (no dead-code elimination)
-const SEED = Ref(0.3)
+const SEED = Ref(0.3)                       # read at run time, so the loop is not evaluated at compile time
 
 """Calibration kernels [s]: LU of a dense complex 400 x 400 matrix (BLAS/LAPACK) and a scalar loop (Julia code)."""
 function calibrate()
+    # diagonally dominant, so the LU is well conditioned
     A = [sin(1.0i + 2j) + 1im * cos(i - 0.5j) + (i == j ? 400 : 0) for i in 1:400, j in 1:400]
     blas() = (SINK[] = real(lu(A).factors[1]))
     function scalar()                       # logistic map: each step depends on the last, no vectorising
@@ -39,16 +42,18 @@ function calibrate()
         end
         SINK[] = x
     end
-    blas(); scalar()
+    blas(); scalar()                        # compile
+    # minimum over repeats: the least disturbed by other load
     tb = minimum(@elapsed(blas()) for _ in 1:20)
     ts = minimum(@elapsed(scalar()) for _ in 1:5)
-    return (blas_s = tb, scalar_s = ts, unit_s = sqrt(tb * ts))
+    return (blas_s = tb, scalar_s = ts, unit_s = sqrt(tb * ts))     # unit: geometric mean
 end
 
 
-const RUN = Dict{String,Any}()
-const RECORDS = Vector{Dict{String,Any}}()
+const RUN = Dict{String,Any}()              # metadata of this run
+const RECORDS = Vector{Dict{String,Any}}()  # one entry per case
 
+"""Start a run: one BLAS thread, empty records, the metadata and the calibration of this machine."""
 function start_run(; label = "", quick = false)
     BLAS.set_num_threads(1)
     Threads.nthreads() > 1 && @warn "bench: $(Threads.nthreads()) Julia threads; the cases are timed on one"
@@ -67,6 +72,7 @@ function start_run(; label = "", quick = false)
             1e3c[:unit_s])
 end
 
+"""Write the metadata and records of the run to `path` as JSON."""
 function save_run(path)
     mkpath(dirname(path))
     open(io -> JSON.print(io, Dict("run" => RUN, "records" => RECORDS), 1), path, "w")
@@ -75,42 +81,46 @@ end
 
 # ------------------------------------------------------------------------------------------------ measuring
 
-const QUICK = Ref(false)
+const QUICK = Ref(false)                    # --quick (set by runbench.jl)
 
 """
-    bench_case(f, suite, case; setup = () -> nothing, results = r -> Dict())
+    bench_case(f, suite, case; setup = () -> nothing, results = r -> Dict(), evals = 1)
 
-Time `f(setup())`: one untimed call (compilation), then repeated calls until about one second of timed calls, at least
-three and at most ten (`--quick`: three). `setup` runs before every call and is not timed (a new output folder for a
-cold case). `results(r)` turns the return value of the last call into the recorded results. An exception is recorded
+Time `f(setup())`: one untimed call (compilation), then at least three and at most 30 calls, until about one second of
+timed calls (`--quick`: 0.3 s and 20 calls). The fastest call is the time of the case: load on the machine only adds
+time, so the minimum varies least between runs. `setup` runs before every call and is not timed (a new output folder for a
+cold case). Calls of microseconds are timed `evals` at a time, and the time is that of one. `results(r)` turns the return value of the last call into the recorded results. An exception is recorded
 as an error of the case.
 """
 function bench_case(f, suite::AbstractString, case::AbstractString; setup = () -> nothing,
-                    results = r -> Dict{String,Any}())
+                    results = r -> Dict{String,Any}(), evals::Integer = 1)
     rec = Dict{String,Any}("suite" => suite, "case" => case)
     try
-        f(setup())
+        f(setup())                          # compile, not timed
         times = Float64[]; allocs = Float64[]; gcs = Float64[]
         r = nothing
-        nmin, nmax = QUICK[] ? (3, 3) : (3, 10)
-        while length(times) < nmax && (length(times) < nmin || sum(times) < 1.0)
-            x = setup()
-            s = @timed f(x)
-            push!(times, s.time); push!(allocs, s.bytes / 2^20); push!(gcs, s.gctime)
+        nmax, budget = QUICK[] ? (20, 0.3) : (30, 1.0)
+        # at least three calls, then until the time budget [s] or nmax calls
+        while length(times) < 3 || (length(times) < nmax && sum(times) < budget)
+            x = setup()                     # not timed
+            s = @timed (for _ in 2:evals; f(x); end; f(x))
+            push!(times, s.time); push!(allocs, s.bytes / 2^20 / evals); push!(gcs, s.gctime)
             r = s.value
         end
-        merge!(rec, Dict("time_min_s" => minimum(times), "time_med_s" => median(times), "reps" => length(times),
+        merge!(rec, Dict("time_min_s" => minimum(times) / evals, "time_med_s" => median(times) / evals, "reps" => length(times),
                          "alloc_MiB" => median(allocs), "gc_frac" => sum(gcs) / sum(times),
                          "results" => results(r)))
-        @printf("  %-14s %-40s %9.4f s (min %9.4f, %2d calls) %8.0f MiB  %s\n", suite, case, rec["time_med_s"],
-                rec["time_min_s"], rec["reps"], rec["alloc_MiB"], fmt_results(rec["results"]))
+        @printf("  %-14s %-40s %10.4g s (median %10.4g, %2d calls) %8.0f MiB  %s\n", suite, case, rec["time_min_s"],
+                rec["time_med_s"], rec["reps"], rec["alloc_MiB"], fmt_results(rec["results"]))
     catch err
+        # keep going: a case this version cannot run is recorded, not skipped
         rec["error"] = sprint(showerror, err)[1:min(end, 300)]
         @printf("  %-14s %-40s ERROR %s\n", suite, case, rec["error"])
     end
     push!(RECORDS, rec)
-    flush(stdout)
+    flush(stdout)                           # show progress in CI logs
     return rec
 end
 
+# results of a case as "name = value, ..." for the terminal
 fmt_results(d) = join(("$k = $(v isa Real ? @sprintf("%.6g", v) : v)" for (k, v) in sort(collect(d))), ", ")

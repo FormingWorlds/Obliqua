@@ -1,0 +1,53 @@
+# Records the outcome of every testset (included by runtests.jl), so that the documentation can show which checks passed.
+
+using JSON, Test
+
+"""Testset that counts its results and keeps its nested testsets; it prints failures and errors when they happen."""
+mutable struct RecordedSet <: Test.AbstractTestSet
+    name::String
+    pass::Int
+    fail::Int                       # failed tests and errors
+    broken::Int
+    children::Vector{RecordedSet}
+    start::Float64
+    seconds::Float64
+    RecordedSet(name::AbstractString; kwargs...) = new(name, 0, 0, 0, RecordedSet[], time(), 0.0)
+end
+
+Test.record(s::RecordedSet, r::Test.Pass) = (s.pass += 1; r)
+Test.record(s::RecordedSet, r::Test.Broken) = (s.broken += 1; r)
+Test.record(s::RecordedSet, c::RecordedSet) = (push!(s.children, c); c)
+# everything else is a failure or an error
+Test.record(s::RecordedSet, r) = (s.fail += 1; println("\n", s.name, ": ", r, "\n"); r)
+
+function Test.finish(s::RecordedSet)
+    s.seconds = time() - s.start
+    # nested testsets go to their parent, the outermost one to the caller
+    Test.get_testset_depth() > 0 && Test.record(Test.get_testset(), s)
+    return s
+end
+
+"""Number of results of kind `f` (`:pass`, `:fail`, `:broken`) in `s` and its nested testsets."""
+total(s::RecordedSet, f::Symbol) = getfield(s, f) + sum(c -> total(c, f), s.children; init = 0)
+
+# as written to the results file
+as_dict(s::RecordedSet) = Dict("name" => s.name, "pass" => total(s, :pass), "fail" => total(s, :fail),
+                               "broken" => total(s, :broken), "seconds" => s.seconds, "children" => as_dict.(s.children))
+
+"""Run test file `file` in a recorded testset named `name` and print one line with its outcome."""
+function run_recorded(name, file)
+    s = @testset RecordedSet "$name" begin
+        include(file)
+    end
+    p, f, b = total(s, :pass), total(s, :fail), total(s, :broken)
+    println(f == 0 ? "✓ " : "✗ ", rpad(name, 22), lpad(p, 6), " passed", f > 0 ? ", $f FAILED" : "",
+            b > 0 ? ", $b broken" : "", "  (", round(s.seconds; digits = 1), " s)")
+    flush(stdout)
+    return s
+end
+
+"""Write the outcome of the test files `sets` to `path` as JSON."""
+function save_tests(path, sets)
+    mkpath(dirname(abspath(path)))
+    open(io -> JSON.print(io, Dict("files" => as_dict.(sets)), 1), path, "w")
+end

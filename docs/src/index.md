@@ -106,7 +106,6 @@ Obliqua/
 │   │   ├── 📄 solid1d_mush.jl
 │   │   ├── 📄 solid1d_relax.jl
 │   │   └── 📄 solid1d.jl
-│   ├── 📂 veitchii/
 │   ├── 📄 column.jl
 │   ├── 📄 common.jl
 │   ├── 📄 config.jl
@@ -188,7 +187,7 @@ The source code for Obliqua is organized into several modules, each responsible 
 - `driver.jl`: Threads and frequency tables of the segment solves.
 - `output.jl`: Heating profile, total power and the netCDF file.
 
-The models, in `models/` (one module each) and `veitchii/`:
+The models, in `models/` (one module each):
 
 - `models/solid0d.jl`: 0D solid model.
 - `models/solid1d.jl`: 1D solid visco-elastic model using shooting method.
@@ -198,7 +197,13 @@ The models, in `models/` (one module each) and `veitchii/`:
 - `models/solid1d_equil_relax.jl`: 1D solid equilibrium tide model using relaxation based solver.
 - `models/fluid0d.jl`: 0D fluid model.
 - `models/fluid1d_relax.jl`: 1D non-rotating model of the whole interior as one column of solid, mush and fluid layers, using a relaxation based solver.
-- `veitchii/`: Whole-interior column on face nodes with an adapted grid ([Whole column - Veitchii](@ref)).
+
+```@raw html
+<!-- Restore with the Veitchii code:
+│   ├── 📂 veitchii/        (source tree above, after models/)
+The models, in `models/` (one module each) and `veitchii/`:
+- `veitchii/`: Whole-interior column on face nodes with an adapted grid ([Whole column - Veitchii](@ref)). -->
+```
 
 Shared by the models and the stages:
 

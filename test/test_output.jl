@@ -1,0 +1,53 @@
+# Tests of the output stage (src/output.jl): the angular integral of the maps, the power and heating profile of a
+# spectrum, and the netCDF file read back.
+
+using Test
+using Obliqua
+using NCDatasets
+
+@testset "output" begin
+    @testset "integral of the maps over the sphere" begin
+        nlat, nlon = length(0:Obliqua.res:180), length(0:Obliqua.res:360-0.001)
+        M = ones(2, nlat, nlon, 3); M[2, :, :, :] .= 5.0
+        I, = Obliqua.integrate_maps(M)
+        @test size(I) == (2, 1, 1, 3)
+        @test I[1, 1, 1, 1] ≈ 4π rtol=0.015             # discretisation error of the grid of constants.jl
+        @test I[2, :, :, :] ≈ 5 .* I[1, :, :, :] rtol=1e-12
+    end
+
+    # three modes (the last one static) in two layers, with the heating of each mode set to its tidal work
+    nmk = [(2, 2, 1), (2, 0, 1), (2, 2, 2)]
+    σ, X = [1e-5, 2e-5, 0.0], [0.1, 0.2, 0.9]
+    k = [0.3 - 0.01im, 0.2 - 0.02im, 0.9 + 0.0im]
+    R, S_mass, sma = 6.4e6, 2e30, 1.5e10
+    r = [3.0e6, 5.0e6, 6.4e6]
+    dv = 4π / 3 .* diff(r .^ 3)
+    ρ = [5000.0, 3000.0]
+    work = [Obliqua.mode_power(2, σ[i], -imag(k[i]), 1.0, R) for i in 1:3]
+    prf = [work[i] / sum(dv) for i in 1:3, _ in 1:2]
+    maps() = reshape(copy(prf), 3, 1, 1, 2)
+    out = (kT = reshape(k, 3, 1), kL = zeros(ComplexF64, 3, 1), prf = prf, mμ = maps(), mκ = 0 .* maps(),
+           ml = 0 .* maps(), mf = 0 .* maps(), md = 0 .* maps())
+    dir = mktempdir()
+    p, b = (N_layers = 2, r = r, ρ = ρ), (R = R, dv = dv)
+    c = (store_3D = false, outpath = dir, time = 7.0)
+    heat, P, nmk_out, σ_out, k_out =
+        Obliqua.output_spectrum(out, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, c, S_mass, sma)
+
+    @testset "power and heating profile of a spectrum" begin
+        U2(i) = abs2(Obliqua.potential_amplitude(nmk[i]..., X[i], R, S_mass, sma))
+        @test P ≈ work[1] * U2(1) + work[2] * U2(2) rtol=1e-12     # the static mode adds nothing
+        @test sum(heat .* ρ .* dv) ≈ P rtol=1e-12                  # profile [W/kg] integrates to the power
+        @test (nmk_out, σ_out, k_out) == (nmk, σ, k)
+    end
+
+    @testset "netCDF file read back" begin
+        NCDataset(joinpath(dir, "7_obliqua.nc")) do ds
+            @test Array(ds["sigma_range"]) == σ
+            @test Array(ds["knms_total"])[:, 1] == real.(k) && Array(ds["knms_total"])[:, 2] == imag.(k)
+            @test ds["P_T_blk"][] ≈ P rtol=1e-14
+            @test collect(zip(Array(ds["n"]), Array(ds["m"]), Array(ds["k"]))) == nmk
+            @test Array(ds["radius"]) == r
+        end
+    end
+end

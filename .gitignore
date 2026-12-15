@@ -17,5 +17,4 @@ src/*.cov
 test/*.cov
 docs/build/
 bench/results/
-docs/src/how-to-guides/benchmark_results.md
-docs/src/assets/bench_history.svg
+docs/src/how-to-guides/latest_results.md

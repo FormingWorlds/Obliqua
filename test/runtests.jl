@@ -12,6 +12,8 @@ using Obliqua
 using Glob
 using Test
 
+include("recorder.jl")
+
 @info "Begin Obliqua tests"
 
 # Configure
@@ -23,8 +25,7 @@ RES_DIR         = joinpath(ROOT_DIR,"res/")
 OUT_DIR         = joinpath(ROOT_DIR,"out/")
 TEST_DIR        = joinpath(ROOT_DIR,"test/")
 
-total  = 0
-failed = 0
+results = RecordedSet[]     # outcome of every test file
 
 # which test suite to run?
 suite::String = "all"
@@ -69,7 +70,7 @@ test_names = sort([replace(split(basename(f), ".jl")[1], "test_"=>"")
 if "setup" in test_names
     test_file = joinpath(TEST_DIR, "test_setup.jl")
     @info "Checking tidal model imports '$(test_file)'"
-    include(test_file)
+    push!(results, run_recorded("setup", test_file))
     # remove "setup" from test_names to avoid running it again
     filter!(t -> t != "setup", test_names)
 end
@@ -111,8 +112,13 @@ for test_file in test_files
     # Configure logging to show only error messages during tests
     LoggingExtras.global_logger(Logging.SimpleLogger(LOG_LEVEL))
     @info "Running '$(test_file)'"
-    include(test_file)
+    push!(results, run_recorded(replace(basename(test_file), "test_" => "", ".jl" => ""), test_file))
 end
 
-exit(0)
+# Outcome for the documentation (docs/results_page.jl)
+haskey(ENV, "TEST_RESULTS") && save_tests(ENV["TEST_RESULTS"], results)
+
+n_failed = sum(s -> total(s, :fail), results)
+println(n_failed == 0 ? "All $(sum(s -> total(s, :pass), results)) tests passed" : "$n_failed tests FAILED")
+exit(n_failed == 0 ? 0 : 1)
 

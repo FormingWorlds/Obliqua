@@ -34,6 +34,8 @@ Obliqua/
 │   └── 📝 test.toml
 ```
 
+Every file is run, one line per file says whether it passed, and the exit code is nonzero if any failed. With the environment variable `TEST_RESULTS` set to a path, the outcome is also written there as JSON for the page [Latest results](@ref).
+
 Note that the tests are designed to mirror the source tree structure, with each test file corresponding to a module in the `src/` folder. This makes it easy to locate and run tests for specific modules.
 
 ---

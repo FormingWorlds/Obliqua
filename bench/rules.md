@@ -20,7 +20,8 @@ on one machine means.
 - Only inputs in the repository: the interiors of `res/interior_data/` and the configuration `test/test.toml`, changed
   in the case itself. No local fixtures, no downloads.
 - Fixed orbits and frequencies. Random inputs only with a fixed seed.
-- Every case runs through a public entry point (`run_tides`, or a function a test also calls), so that the same case
+- Except for the parts of `run_tides` (`bench_stages.jl`), every case runs through a public entry point (`run_tides`, or a
+  function a test also calls), so that the same case
   can run on an older version of the code in an A/B comparison. A case that a version cannot run is recorded as an
   error, not skipped silently.
 
@@ -28,8 +29,9 @@ on one machine means.
 
 - One Julia thread and one BLAS thread, unless the case measures threading (its name says so).
 - The first call of a case compiles and is not timed.
-- A case is repeated until about one second of timed calls and at least three calls, at most ten
-  (`--quick`: three calls). Recorded: the minimum and the median time, the allocated memory and the GC share.
+- A case is repeated until about one second of timed calls, with at least three and at most 30 calls (`--quick`:
+  0.3 s, at most 20 calls). The time of a case is its fastest call: load on the machine only adds time, so the minimum
+  varies least between runs. Recorded: the minimum and the median time, the allocated memory and the GC share.
 - Each case says whether it starts cold (a new output folder: no grid or table of an earlier call) or warm (the
   output folder of the earlier call, as in a coupled PROTEUS run). Both are useful; the name says which.
 - Each case also records at least one result (a Love number, a power, a number of solves). A speed-up that changes the
@@ -40,7 +42,7 @@ on one machine means.
 - An absolute time holds only for the machine it was measured on. Every result file stores the host, the CPU, the
   Julia version, the commit and a hash of the sources.
 - Every run also times two calibration kernels (dense complex LU, a scalar loop). The cost of a case is given in
-  calibration units: its median time over the geometric mean of the two kernels. This removes most of the speed of
+  calibration units: its time over the geometric mean of the two kernels. This removes most of the speed of
   the machine, not all of it (cache size, memory bandwidth). Treat it as a guide within a factor of about 1.5 between
   machines.
 - A claim that a change is faster or slower rests on an A/B comparison on one machine, never on two separate runs.
@@ -50,7 +52,7 @@ on one machine means.
 
 - `bench/abba.jl` runs A and B in alternating order, A B B A per round, each in a fresh Julia process with its own
   sources. Load that changes slowly then falls on both alike.
-- The result per case is the median over rounds of the ratio B/A, with the range over rounds. A change counts as
+- The result per case is the ratio B/A of the fastest times of all rounds, with its range over the single rounds. A change counts as
   faster or slower only when the whole range lies below or above 1 by more than the noise (default 5 %); otherwise the
   verdict is "no change".
 - Run A against itself once to see the noise of the machine.

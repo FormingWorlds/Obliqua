@@ -34,7 +34,17 @@ jobs:
 
       # Run tests
       - name: Run test suite
+        env:
+          TEST_RESULTS: ${{ github.workspace }}/tests.json
         run: julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test(coverage=true)'
+
+      # outcome of every testset, shown on the results page of the documentation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: tests.json
+          retention-days: 90
 
       # Run coverage
       - name: Get coverage
