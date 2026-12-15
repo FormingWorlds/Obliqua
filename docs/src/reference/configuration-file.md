@@ -161,11 +161,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 * **`"fluid0d"`**: Bulk fluid approximation. The fluid region is treated as a single effective layer with averaged mechanical properties; fast, but cannot resolve radial structure.
 * **`"fluid1d"`**: Same as `fluid0d`, but allows a user-specified radial heating distribution (see `[orbit.obliqua.fluid].sigma_R_prf`).
 * **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface. Set it on every phase, or set interfaces that make the whole column one phase.
-
-```@raw html
-<!-- Restore with the Veitchii code:
-* **`"veitchii"`** (experimental, blocked for now): The whole column on face nodes with slaved mush cells, an adapted grid and frequency tables; same equations as `fluid1d-relax`. Set it on every phase. See [Whole column - Veitchii](@ref). -->
-```
+* **`"veitchii"`**: The whole column on face nodes with slaved mush cells, an adapted grid and frequency tables; same equations as `fluid1d-relax`. Set it on every phase. See [Whole column - Veitchii](@ref).
 
 ---
 
@@ -219,7 +215,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`, `veitchii`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
 | `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`, `veitchii`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
 | `pores` | str | Optional, default `"open"`. `fluid1d-relax`, `veitchii`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
-| `drag_law` | str | Experimental, blocked for now (see [Veitchii Parameters](@ref)). Optional, default `"uniform"`. `veitchii`: drag profile; `"uniform"` applies `sigma_R` from the top fluid-like layer down to the first layer that is not fluid-like. |
+| `drag_law` | str | Optional, default `"uniform"`. `veitchii`: drag profile; `"uniform"` applies `sigma_R` from the top fluid-like layer down to the first layer that is not fluid-like. |
 
 ```@raw html
 </div>
@@ -228,10 +224,6 @@ See [Liquid-Phase](@ref) for the underlying model.
 ---
 
 ### Veitchii Parameters
-
-!!! warning "Experimental"
-    The model `"veitchii"`, the keys of this table and `drag_law` are blocked for now: a configuration that sets one
-    of them stops with an `ArgumentError`. The blocked options are listed in `EXPERIMENTAL` (`src/config.jl`).
 
 ```@raw html
 <p class="class-header"><span class="class-label">config</span> <span class="class-name">[orbit.obliqua.veitchii]</span></p>

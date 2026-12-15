@@ -187,13 +187,6 @@ end
 # Blocked options. Add an entry to block an option, remove it to release the option.
 const EXPERIMENTAL = ExperimentalOption[
     ###                section, name,           values,        message
-    ExperimentalOption(SEC_OB,  "module_solid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_OB,  "module_mushy", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_OB,  "module_fluid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_FL,  "drag_law",     nothing,       "drag profiles are used by the Veitchii model only, which is not available yet; remove this key (sigma_R sets the drag rate)"),
-    ExperimentalOption(SEC_VE,  "profile",      nothing,       "the material profile of the Veitchii model is not available yet; remove this key"),
-    ExperimentalOption(SEC_VE,  "grid_tol",     nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
-    ExperimentalOption(SEC_VE,  "grid_edges",   nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
 ]
 
 
@@ -250,13 +243,13 @@ needed(k::ConfigKey, ctx) = k.default isa Required && k.default.when !== nothing
 
 
 """
-    check_experimental(cfg)
+    check_experimental(cfg, list = EXPERIMENTAL)
 
-Throw one `ArgumentError` with the message of every option of `EXPERIMENTAL` that `cfg` sets.
+Throw one `ArgumentError` with the message of every option of `list` that `cfg` sets.
 """
-function check_experimental(cfg::AbstractDict)
+function check_experimental(cfg::AbstractDict, list = EXPERIMENTAL)
     errs = String[]
-    for e in EXPERIMENTAL
+    for e in list
         t = config_table(cfg, e.section)
         (t === nothing || !haskey(t, e.name)) && continue
         v = t[e.name]

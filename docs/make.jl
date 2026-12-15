@@ -95,6 +95,7 @@ makedocs(
                 "Solid1d-equil-relax" => "reference/solid/solid1d_equil_relax.md",
                 "Fluid1d-relax" => "reference/solid/fluid1d_relax.md",
             ],
+            "Whole column - Veitchii" => "reference/veitchii.md",
             "4 - Mush layer" => "reference/mush-layer.md",
             "5 - Liquid-phase" => "reference/liquid-phase.md",
             "6 - Surface Loading" => "reference/surface-loading.md",

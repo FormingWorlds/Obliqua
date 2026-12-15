@@ -14,12 +14,9 @@ as the tests check it for correctness. Their conventions are in `bench/rules.md`
 | `hansen` | the Hansen coefficients of the degree-2 forcing at e = 0.1, 0.5 and 0.9 |
 | `stages` | the parts of `run_tides` one by one, from the configuration to the output |
 | `obliqua` | `run_tides` end to end with `test/test.toml`, adaptive spectrum at e = 0.1 and 0.5 |
-
-```@raw html
-<!-- Restore with the Veitchii code:
 | `veitchii` | the whole column, one mode, both profiles, cold (new output folder) and warm (grid of the previous call) |
-| `response` | the adaptive spectrum at e = 0.5 with frequency tables on and off, cold and warm | -->
-```
+| `response` | the adaptive spectrum at e = 0.5 with frequency tables on and off, cold and warm |
+
 
 The inputs are the interiors of `res/interior_data/` and `test/test.toml`; `--quick` uses one interior.
 

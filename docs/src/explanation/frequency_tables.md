@@ -5,15 +5,10 @@ An eccentric orbit forces the body at many frequencies σ = mΩ - s n: the Hanse
 response of the interior, the Love number k(σ) and the radial distribution of the heating. With tables on, a model
 solves the spectrum of a segment at a subset of the forcing frequencies and interpolates the rest
 (`response.build_table`, called from `solve_spectrum!` in `src/driver.jl`). The key `tables` of `[orbit.obliqua]`
-switches them: `"auto"` (default) for Veitchii only (blocked for now, so no tables), `true` for every model with
+switches them: `"auto"` (default) for Veitchii only (see [Whole column - Veitchii](@ref)), `true` for every model with
 a table response (Veitchii and fluid1d-relax so far), `false` for none. A model with tables on returns radial channel
 profiles, not angular maps.
 Every sample is one of the requested frequencies, so the modes that were solved are exact.
-
-```@raw html
-<!-- Restore with the Veitchii code:
-`"auto"` (default) for Veitchii only (see [Whole column - Veitchii](@ref)) -->
-```
 
 #### One table per degree
 
