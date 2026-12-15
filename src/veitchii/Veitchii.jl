@@ -1,0 +1,55 @@
+# Veitchii: tidal response of the whole interior (solid, mush and fluid layers from the core to the surface) in one
+# radial column on face nodes, for a forcing of degree n at frequency σ. Not for direct execution.
+#
+# The column is the relaxation problem of fluid1d_relax (Paper I) on a different discretisation: nodes on the cell
+# faces with the class boundaries located exactly, slaved cells in the mush and fluid runs (the fast compaction and drag
+# shear modes eliminated per cell), and a grid adapted to a tolerance on Im k and the heating. One call returns the
+# Love number and the heating per layer and channel (shear, bulk, Darcy, drag); run_tides combines calls over the
+# tidal spectrum (driver.jl, segments.jl).
+#
+# Files:
+#   equations.jl  static liquid core rows, small block solver (slots and face conditions: ../column.jl; argument
+#                 checks and tidal work: ../helper.jl)
+#   material.jl   interior profile at any radius, class pieces (fluid, mush, solid), material at a point
+#   grid.jl       face grid of the pieces
+#   cells.jl      cell equations (trapezoid, Hermite-Simpson), scales, interface links
+#   chain.jl      node matrices of a chain of uncoupled degrees (block diagonal)
+#   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off
+#   sweep.jl      block recursion (Henyey) over the nodes
+#   solve.jl      face_spec, core and surface rows, face_solve
+#   heating.jl    heating per channel, energy closure
+#   slaved.jl     slaved runs of mush (optionally fluid) nodes, decoupled end cells, and the gap rows of the production rule
+#   adapt.jl      error estimate and grid adaptation
+#   forced.jl     response to a unit forcing at one frequency, adapted grid per output folder
+
+if (abspath(PROGRAM_FILE) == @__FILE__)
+    thisfile = @__FILE__
+    error("The file '$thisfile' is not for direct execution")
+end
+
+module Veitchii
+
+    using ..constants
+    using ..common
+    using ..column
+    using ..common.helper: check_arg, check_option, tidal_work
+
+    using LinearAlgebra
+    using Printf
+
+    export face_spec, face_solve, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
+
+    include("equations.jl")
+    include("material.jl")
+    include("grid.jl")
+    include("cells.jl")
+    include("chain.jl")
+    include("fitted.jl")
+    include("sweep.jl")
+    include("solve.jl")
+    include("heating.jl")
+    include("slaved.jl")
+    include("adapt.jl")
+    include("forced.jl")
+
+end

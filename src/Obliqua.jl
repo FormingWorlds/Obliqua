@@ -35,6 +35,7 @@ module Obliqua
     include("plotting.jl")
     include("rational.jl")
     include("response.jl")
+    include("veitchii/Veitchii.jl")
 
     # Import submodules
     using  .constants
@@ -53,6 +54,7 @@ module Obliqua
     import .plotting
     import .rational
     import .response
+    import .Veitchii
 
     # Include the stages of run_tides (in module Obliqua, after the submodule imports they use)
     include("config.jl")      # S1: configuration keys and read_config
@@ -76,6 +78,7 @@ module Obliqua
     export load
     export interior
     export plotting
+    export Veitchii
 
     export run_tides
 

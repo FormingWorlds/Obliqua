@@ -1,0 +1,120 @@
+# Response of the Veitchii column to a unit forcing (included in module Veitchii): the face-node specification at one
+# frequency, the solve on the adapted grid, and the heating per layer and channel. The rheology comes from Obliqua as a
+# function of frequency (`o.moduli`), so the column can be solved at any frequency a table asks for.
+#
+# Arguments shared by the functions below:
+#   p  interior: layer boundaries `r`, density `ρ`, viscosity `η`, porosity `ϕ`, permeability `K`, melt modulus `κl`,
+#      core mass and density `m_core`, `ρ_core`, radius `R`, layer volumes `dv`
+#   o  options: `moduli(ω) -> (μc, κc, κdc, μ_core, κ_core)`, melt viscosity `visc_l`, `cell_rule`, grid tolerance
+#      `grid_tol`, `grid_edges`, cache key `outpath`, and `kw` (keywords of `face_spec`)
+
+"""
+    face_spec_at(ω, p, o)
+
+Face-node specification of the interior `p` at frequency ω > 0 on the grid spacing of `o.kw` (dr_min, dr_max).
+"""
+function face_spec_at(ω::Float64, p, o)
+    μc, κc, κdc, μ_core, κ_core = o.moduli(ω)
+    αB = 1 .- κdc ./ κc                                    # Biot coefficient (face_spec recomputes it per point)
+    return face_spec(ω, p.r, p.ρ, p.η, μc, κc, κdc, αB, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, μ_core, κ_core;
+                     o.kw...)
+end
+
+
+"""
+    column_pref(n, σ, R)
+
+Tidal work per unit Im k of a degree-n forcing of unit amplitude at frequency σ on a body of radius R: (2n+1) R σ / 8πG.
+"""
+column_pref(n, σ, R) = (2n + 1) * R * σ / (8π * G)
+
+
+"""
+    face_channel_powers(H, edges) -> Matrix
+
+Heating power [W] of every interior layer (columns) per channel (rows: shear, bulk, Darcy, drag) from the face heating
+`H`, layers bounded by `edges`.
+"""
+function face_channel_powers(H, edges)
+    z = zero(H.shear)
+    out = zeros(Float64, 4, length(edges) - 1)
+    for (j, E) in enumerate((H.shear, H.bulk, H.darcy, H.drag))
+        out[j, :] .= layer_heating((r_cells=H.r_cells, shear=E, bulk=z, darcy=z, drag=z), edges)
+    end
+    return out
+end
+
+
+"""
+    forced_response(σ, p, o, n, radii) -> NamedTuple
+
+Response of the column on the node radii `radii` to a unit degree-n forcing at frequency σ >= 0 [rad s^-1]: Love number
+`k`, heating profile `prf` and channel profiles `ch` (4 x layers) per unit volume of the interior layers, scaled so that
+their volume integral is the energy closure times the tidal work -pref(n, σ) Im k, and the acceptance diagnostics
+`closure`, `passive`, `finite`. A zero frequency is solved at 1e-14 rad/s and returns Re k only.
+"""
+function forced_response(σ::Float64, p, o, n::Int, radii)
+    static = σ < 1e-18
+    ω = static ? 1e-14 : σ
+    fs = face_spec_at(ω, p, o)
+    radii === nothing || (fs = with_nodes(fs, radii))
+    c = face_solve_column(fs; n=n, cell_rule=o.cell_rule)
+    k = ComplexF64(c.k)
+    Nl = length(p.ρ)
+    if static
+        return (k=ComplexF64(real(k), 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
+                passive=true, finite=isfinite(k))
+    end
+    P4 = face_channel_powers(c.heating, p.r)
+    work = -column_pref(n, ω, Float64(p.R)) * imag(k)
+    scale = c.P_tide != 0 ? work / c.P_tide : 0.0          # heating in units of the tidal work of this forcing
+    ch4 = P4 .* scale ./ Float64.(p.dv)'
+    prf = vec(sum(ch4, dims=1))
+    return (k=k, prf=prf, ch=ch4, closure=Float64(c.closure), passive=c.passive,
+            finite=isfinite(k) && all(isfinite, prf))
+end
+
+
+"""
+    GRIDS
+
+Node radii of the adapted grid of the latest call per output folder, the start of the next call's adaptation.
+"""
+const GRIDS = Dict{String,Vector{Float64}}()
+const GRIDS_LOCK = ReentrantLock()
+
+
+"""
+    column_grid(p, o, σs) -> Vector{Float64}
+
+Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals Im k and the
+total heating) at up to five frequencies spread over |σs| (log-spaced, limited to 1e-9 to 1 rad/s). With
+`o.grid_edges` the interior layer edges stay nodes, so that the heating of a layer is the sum of its cells. The first
+call of an output folder runs three passes from the dr_min / dr_max grid; later calls one pass from the previous grid
+(the interior changes little between steps).
+"""
+function column_grid(p, o, σs)
+    # sort unique dynamic frequencies
+    w = sort(unique(abs.(σs[abs.(σs) .>= 1e-18])))
+    # if non remain, than use 1e-6 rad/s, arbitrary average
+    isempty(w) && (w = [1e-6])
+    # clamp the band to 1e-9 to 1 rad/s
+    lo = clamp(w[1], 1e-9, 1.0); hi = clamp(w[end], lo, 1.0)
+    # sample up to five log-spaced frequencies over the band, one per decade
+    nb = hi / lo < 10 ? (hi > lo ? 2 : 1) : clamp(ceil(Int, log10(hi / lo)) + 1, 2, 5)
+    band = nb == 1 ? [lo] : exp.(range(log(lo), log(hi), length = nb))
+    # grids are cached per output folder
+    key = String(o.outpath)
+    # check if there is a previous grid
+    prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
+    # if the user wants the layer edges to stay nodes, keep them in the next grid
+    keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
+    # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid
+    t = @elapsed radii, _ = adapt_nodes(ω -> face_spec_at(ω, p, o), band; tol = o.grid_tol,
+                                        passes = prev === nothing ? 3 : 1, start = prev, keep = keep,
+                                        cell_rule = o.cell_rule)
+    lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
+    @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, %d frequencies, %s) in %.2f s", length(radii), o.grid_tol,
+                   nb, prev === nothing ? "3 passes" : "1 pass from the previous grid", t)
+    return radii
+end
