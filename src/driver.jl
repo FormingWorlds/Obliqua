@@ -133,9 +133,12 @@ distinct |σ|, a zero frequency solved on its own (Re k only).
   (`sum_coefficients`) and, with `o.prior`, the table of the previous call of the same output folder (`o.key`) as
   prior;
 - otherwise one solve per distinct |σ|.
-With `o.enforce_ec` the heating of every mode is scaled to its tidal work. Model `o.model` names the warnings.
+With `o.cap_LN` the Love numbers are capped (`cap_lovenumber`), and with `o.enforce_ec` the heating of every mode is scaled to
+the tidal work of its (capped) Love number. Model `o.model` names the warnings.
 """
 function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hansen, ecc, dv, R, o)
+    capped(k, n) = o.cap_LN ? cap_lovenumber(precc(k), n) : k
+
     # without rotation the response depends on n and |σ| only (not on m): one pass per degree covers all its modes
     for n in unique(first.(nmk))
         modes = [i for i in eachindex(nmk) if nmk[i][1] == n]
@@ -159,12 +162,13 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
             at = Dict(σ => j for (j, σ) in enumerate(σu))
             for i in live
                 r = res[at[abs(σ_range[i])]]
-                k_mode[i] = σ_range[i] > 0 ? r.k : conj(r.k)
+                k = capped(r.k, n)
+                k_mode[i] = σ_range[i] > 0 ? k : conj(k)
                 # scale the heating so that its volume integral equals the tidal work of this mode
                 ratio = 1.0
                 if o.enforce_ec
                     ssum = sum(r.prf .* dv)
-                    ssum > 0 && (ratio = -tidal_pref(n, abs(σ_range[i]), R) * imag(r.k) / ssum)
+                    ssum > 0 && (ratio = -tidal_pref(n, abs(σ_range[i]), R) * imag(k) / ssum)
                 end
                 prf_mode[i, :] .= r.prf .* ratio
                 ch_mode[i, :, :] .= r.ch .* ratio
@@ -225,9 +229,10 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
             kh, q, c = response.evaluate(table, log(abs(σ)))
 
             # Love number and conjugate (symmetry)
-            k_mode[i] = σ > 0 ? kh : conj(kh)
-            # combined heating profile
-            total = c * (-tidal_pref(n, abs(σ), R) * imag(kh))
+            k = capped(kh, n)
+            k_mode[i] = σ > 0 ? k : conj(k)
+            # combined heating: the work of the capped Love number with enforce_ec, else the heating as solved
+            total = c * (-tidal_pref(n, abs(σ), R) * imag(o.enforce_ec ? k : kh))
             # channel heating profiles
             prf_mode[i, :] .= q[1, :] .* total ./ dv
             for j in 1:4

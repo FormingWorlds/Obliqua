@@ -75,7 +75,9 @@ end
 """Write the metadata and records of the run to `path` as JSON."""
 function save_run(path)
     mkpath(dirname(path))
-    open(io -> JSON.print(io, Dict("run" => RUN, "records" => RECORDS), 1), path, "w")
+    # to text first: an error while writing would leave an empty file
+    text = JSON.json(Dict("run" => RUN, "records" => RECORDS), 1)
+    write(path, text)
     println("results: $path")
 end
 
@@ -109,12 +111,12 @@ function bench_case(f, suite::AbstractString, case::AbstractString; setup = () -
         end
         merge!(rec, Dict("time_min_s" => minimum(times) / evals, "time_med_s" => median(times) / evals, "reps" => length(times),
                          "alloc_MiB" => median(allocs), "gc_frac" => sum(gcs) / sum(times),
-                         "results" => results(r)))
+                         "results" => storable(results(r))))
         @printf("  %-14s %-40s %10.4g s (median %10.4g, %2d calls) %8.0f MiB  %s\n", suite, case, rec["time_min_s"],
                 rec["time_med_s"], rec["reps"], rec["alloc_MiB"], fmt_results(rec["results"]))
     catch err
         # keep going: a case this version cannot run is recorded, not skipped
-        rec["error"] = sprint(showerror, err)[1:min(end, 300)]
+        rec["error"] = first(sprint(showerror, err), 300)
         @printf("  %-14s %-40s ERROR %s\n", suite, case, rec["error"])
     end
     push!(RECORDS, rec)
@@ -122,5 +124,8 @@ function bench_case(f, suite::AbstractString, case::AbstractString; setup = () -
     return rec
 end
 
+# results as JSON can hold them: NaN and Inf as text, which the comparison reports as a difference
+storable(d) = Dict{String,Any}(k => v isa AbstractFloat && !isfinite(v) ? string(v) : v for (k, v) in d)
+
 # results of a case as "name = value, ..." for the terminal
-fmt_results(d) = join(("$k = $(v isa Real ? @sprintf("%.6g", v) : v)" for (k, v) in sort(collect(d))), ", ")
+fmt_results(d) = join(("$k = $(v isa Real ? @sprintf("%.6g", v) : v)" for (k, v) in sort(collect(d); by = first)), ", ")

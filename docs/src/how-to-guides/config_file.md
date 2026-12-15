@@ -74,7 +74,7 @@ Controls the tidal response model.
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
 | `min_frac` | float | Minimum segment fraction of total mantle before it is considered. |
 | `visc_l` | float | Liquid viscosity. |
-| `interfaces` | array of tables | Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. solid-mush and mush-fluid handoff viscosities. |
+| `interfaces` | array of tables | Required. Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. the solid-mush and mush-fluid viscosities; see the configuration reference. |
 | `n` | array | Radial dependence exponent in $(r/a)^n$. |
 | `m` | array | Tidal harmonic (e.g., $m=2$ for semidiurnal tides). |
 | `spectrum` | str | Frequency sampling strategy (`"full"`, `"adaptive"`, or `"legacy"`). |
@@ -91,7 +91,6 @@ Controls the tidal response model.
 | `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
 | `module_mushy` | str | Mushy layer model (`"none"`, `"interp"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
 | `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
-| `interfaces` | array of tables | Optional phase interfaces (`lower`, `upper`, `variable`, `value`); see the configuration reference. |
 
 ```@raw html
 </div>
@@ -112,8 +111,8 @@ Controls the tidal response model.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `ncalc` | int | Number of radial layers (shooting method). |
-| `dr_min` | int | Minimum grid spacing for relaxation solver [m]. |
-| `dr_max` | int | Maximum grid spacing for relaxation solver [m]. |
+| `dr_min` | int | Minimum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_max` | int | Maximum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for CMB boundary condition (`"core"`, `"mantle"`). |
 | `inertial_terms` | bool | Boolean flag to include inertial terms in the motion matrix. |

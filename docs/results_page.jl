@@ -54,9 +54,19 @@ function find_tests(files, specs)
     for spec in specs
         file, set = (split(spec, ":"; limit = 2)..., nothing)
         haskey(files, file) || continue
+        f = files[file]
         # the outer testset of a file only repeats its name: take what is inside
-        inner = vcat((isempty(c["children"]) ? [c] : c["children"] for c in files[file]["children"])...)
-        set === nothing ? append!(found, inner) : append!(found, filter(c -> c["name"] == set, inner))
+        inner = vcat((isempty(c["children"]) ? [c] : c["children"] for c in f["children"])...)
+        if set === nothing
+            append!(found, inner)
+            # results outside these testsets, e.g. an error that stopped the file
+            pass, fail = (f[k] - sum(c -> c[k], inner; init = 0) for k in ("pass", "fail"))
+            pass + fail > 0 && push!(found, Dict("name" => "outside a testset", "pass" => pass, "fail" => fail))
+        else
+            i = findall(c -> c["name"] == set, inner)
+            # the file stopped before this testset, or the testset has another name now
+            isempty(i) ? push!(found, Dict("name" => "$set (did not run)", "pass" => 0, "fail" => 1)) : append!(found, inner[i])
+        end
     end
     return found
 end
@@ -85,7 +95,7 @@ function card(io, (title, about, tests, suites), d; open = false, chart = true)
     broken = length(timed) < length(recs)                  # a benchmark case that does not run
 
     println(io, "<details class=\"ob-card\"", open || fail > 0 || broken ? " open" : "", "><summary>")
-    println(io, mark(isempty(found) && isempty(recs) ? nothing : fail == 0 && !broken))
+    println(io, mark(fail > 0 || broken ? false : isempty(found) ? nothing : true))
     println(io, "<span class=\"ob-name\"><b>", esc(title), "</b><small>", esc(about), "</small></span>")
     println(io, "<span class=\"ob-tests\">", isempty(found) ? "" : fail > 0 ? "$fail of $(fmt_count(pass + fail)) failed" : "$(fmt_count(pass)) checks", "</span>")
     print(io, "<span class=\"ob-time\">")
@@ -139,7 +149,8 @@ Markdown of the page from the recorded tests (test/recorder.jl), the quick bench
 history directory; a path that does not exist leaves its part out.
 """
 function results_page(; tests = "", bench = "", abba = "", history = "")
-    files = isfile(tests) ? Dict(f["name"] => f for f in load(tests)["files"]) : Dict{String,Any}()
+    t = isfile(tests) ? load(tests) : Dict("files" => [])
+    files = Dict{String,Any}(f["name"] => f for f in t["files"])
     run, records = isfile(bench) ? (b = load(bench); (b["run"], b["records"])) : (nothing, [])
     rows, diffs = [], []
     if isfile(joinpath(abba, "abba.json"))
@@ -168,13 +179,19 @@ function results_page(; tests = "", bench = "", abba = "", history = "")
         faster = count(r -> r[8] == "faster", rows)
         tile(ok, value, label) = println(io, "<div>", mark(ok), "<b>", value, "</b><small>", label, "</small></div>")
         println(io, "<div class=\"ob-tiles\">")
-        isempty(files) || tile(fail == 0, fail == 0 ? fmt_count(pass) : "$fail of $(fmt_count(pass + fail))", fail == 0 ? "checks passed" : "checks failed")
+        isempty(files) ? tile(nothing, "No", "test results") : tile(fail == 0, fail == 0 ? fmt_count(pass) : "$fail of $(fmt_count(pass + fail))", fail == 0 ? "checks passed" : "checks failed")
         isempty(records) || tile(errors == 0, length(records) - errors, "benchmarks run" * (errors > 0 ? ", $errors failed" : ""))
         isempty(rows) || tile(slower == 0, slower > 0 ? slower : faster > 0 ? faster : "0",
                               slower > 0 ? "cases slower" : faster > 0 ? "cases faster" : "cases slower")
         println(io, "</div>")
-        run === nothing || println(io, "<p class=\"ob-note\">Commit ", esc(run["commit"]), ", ", first(run["date"], 10), ", ",
-                                   esc(run["cpu"]), ", Julia ", run["julia"], ". Click a block for its checks and timings.</p>")
+        # the two can come from different commits: the page takes the runs that are finished when it is built
+        println(io, "<p class=\"ob-note\">")
+        haskey(t, "commit") && println(io, "Tests: commit ", esc(t["commit"]), ", ", first(t["date"], 10), ".")
+        run === nothing || println(io, "Benchmarks: commit ", esc(run["commit"]), ", ", first(run["date"], 10), ", ", esc(run["cpu"]),
+                                   ", Julia ", run["julia"], ".")
+        println(io, "Click a block for its checks and timings.</p>")
+        any(s -> has_history(d, s), keys(d.history.suites)) ||
+            println(io, "<p class=\"ob-note\">Charts of the run time appear here after two benchmarked changes of main.</p>")
         # last changes only; the curves keep their value relative to the first entry
         keep = max(1, length(d.history.entries) - HISTORY_SHOWN + 1):length(d.history.entries)
         data = Dict("entries" => d.history.entries[keep], "suites" => Dict(s => v[keep] for (s, v) in d.history.suites),

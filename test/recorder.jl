@@ -46,8 +46,17 @@ function run_recorded(name, file)
     return s
 end
 
-"""Write the outcome of the test files `sets` to `path` as JSON."""
+"""Short commit of this repository, or "none" outside git."""
+function test_commit()
+    try
+        return String(strip(read(`git -C $(@__DIR__) rev-parse --short HEAD`, String)))
+    catch
+        return "none"
+    end
+end
+
+"""Write the outcome of the test files `sets` to `path` as JSON, with the commit and the date."""
 function save_tests(path, sets)
     mkpath(dirname(abspath(path)))
-    open(io -> JSON.print(io, Dict("files" => as_dict.(sets)), 1), path, "w")
+    open(io -> JSON.print(io, Dict("commit" => test_commit(), "date" => Libc.strftime("%Y-%m-%dT%H:%M:%S", time()), "files" => as_dict.(sets)), 1), path, "w")
 end

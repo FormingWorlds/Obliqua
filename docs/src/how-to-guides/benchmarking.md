@@ -59,7 +59,8 @@ needs an A/B comparison on one machine.
 ### Continuous integration
 
 The workflow `.github/workflows/bench.yml` runs the quick suites and an A/B comparison (two rounds) against the base of
-the change: on every push to `main` that touches `src/` or `bench/`, on pull requests with the label `benchmark`, and
+the change (on `main`: the newest entry of the performance history). It runs on every push to `main` that touches `src/`
+or `bench/`, on pull requests with the label `benchmark`, and
 by hand. The tables appear in the summary of the job, and the files are kept as the artifact `bench-results`.
 
 After a push to `main` the job also adds one entry to the performance history on the branch `bench-data`

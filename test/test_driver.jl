@@ -34,6 +34,29 @@ using LinearAlgebra: BLAS
         @test all(==(7.0), out.mμ[3, :, :, 3:5]) && all(iszero, out.mμ[3, :, :, 1:2])
     end
 
+    @testset "solve_spectrum!: capped Love numbers and their heating" begin
+        # a response far above the cap (n = 2: Re k <= 4.5, |Im k| <= 3) with a heating that is not yet scaled to it; like the
+        # tidal work it grows as σ
+        dv, R = [2.0, 3.0], 6e6
+        resp(n, σ) = (k = ComplexF64(10 - 5im), prf = [1.0, 2.0] .* (σ / 1e-6), ch = repeat([0.25 0.5], 4) .* (σ / 1e-6),
+                      closure = 1.0, passive = true, finite = true)
+        nmk = [(2, 2, s) for s in vcat(-3:-1, 1:12)]
+        σ = [1e-6 * s for (_, _, s) in nmk]
+        for tables in (false, true), cap in (false, true), ec in (false, true)
+            k, prf, ch = zeros(ComplexF64, 15), zeros(15, 2), zeros(15, 4, 2)
+            o = (tables = tables, rtol_k = 1e-3, rtol_h = 1e-2, dx0 = 0.5, prior = false, enforce_ec = ec, cap_LN = cap,
+                 key = "test_driver", model = "fluid1d-relax")
+            Obliqua.solve_spectrum!(k, prf, ch, resp, nmk, σ, ones(15), 0.1, dv, R, o)
+            im_k = cap ? 3.0 : 5.0
+            @test k ≈ [complex(cap ? 4.5 : 10.0, -sign(x) * im_k) for x in σ] rtol = 1e-10
+            # heating: the tidal work of the returned Love number with enforce_ec, else as solved ((1 x 2 + 2 x 3) σ / 1e-6)
+            heat = ec ? [-Obliqua.tidal_pref(2, abs(x), R) * -im_k for x in σ] : 8.0 .* abs.(σ) ./ 1e-6
+            @test prf * dv ≈ heat rtol = 1e-10
+            @test prf[:, 2] ≈ 2 .* prf[:, 1] rtol = 1e-10
+            @test dropdims(sum(ch, dims = 2), dims = 2) ≈ prf rtol = 1e-10
+        end
+    end
+
     @testset "threaded loop" begin
         # every index visited once, results independent of the number of threads
         x = zeros(100)

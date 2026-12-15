@@ -105,8 +105,8 @@ version = "1.0"                 # Version of this configuration file
         #                     resolve radial structure in deformation or dissipation.
         # - "fluid1d"       : Same as fluid0d but allows for user specified heating distribution.
         # - "fluid1d-relax" : Radially resolved column through every layer (solid, mush, fluid) in one
-        #                     relaxation recursion; needs interfaces that make the whole column one phase
-        #                     (one fluid segment), module_solid and module_mushy are then unused.
+        #                     relaxation recursion; set module_solid, module_mushy and module_fluid to it (or use
+        #                     interfaces that make the whole column fluid).
         # - "veitchii"      : (experimental, blocked) The whole column on face nodes (slaved mush cells, adapted grid, frequency tables), same
         #                     equations as fluid1d_relax; set module_solid, module_mushy and module_fluid to it.
         module_fluid = "fluid1d"
@@ -128,8 +128,8 @@ version = "1.0"                 # Version of this configuration file
 
         [orbit.obliqua.solid]
             ncalc       = 100       # Number of sublayers to use for dim=1 solid tides (for shooting method)
-            dr_min      = 10        # Minimum spacing between grid points (for relaxation method) [m]
-            dr_max      = 300       # Maximum spacing between grid points (for relaxation method) [m]
+            dr_min      = 10        # Minimum spacing between grid points (relaxation method; solid1d, solid1d-mush at zero frequency) [m]
+            dr_max      = 300       # Maximum spacing between grid points (relaxation method; solid1d, solid1d-mush at zero frequency) [m]
             core        = "liquid"  # Core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
             core_props  = "core"    # Core properties to use for CMB boundary condition, options: "core", "mantle"
             inertial_terms = true   # Include inertial terms in the solid tidal response equations

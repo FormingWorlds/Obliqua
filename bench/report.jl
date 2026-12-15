@@ -10,6 +10,7 @@ using JSON, Printf, Statistics
 load(f) = JSON.parsefile(f)
 key(r) = (r["suite"], r["case"])
 fmt(x) = x isa Real ? @sprintf("%.6g", x) : string(x)
+fmt10(x) = x isa Real ? @sprintf("%.10g", x) : string(x)
 
 """One line on the machine, versions and calibration of a run."""
 function machine_line(run)
@@ -35,7 +36,7 @@ function run_markdown(d; title = "Benchmark results")
             println(io, "| ", r["suite"], " | ", r["case"], " | error | | | ", replace(r["error"], "|" => "/", "\n" => " "), " |")
             continue
         end
-        res = join(("$k = $(fmt(v))" for (k, v) in sort(collect(r["results"]))), ", ")
+        res = join(("$k = $(fmt(v))" for (k, v) in sort(collect(r["results"]); by = first)), ", ")
         @printf(io, "| %s | %s | %.4g | %.4g | %.0f | %s |\n", r["suite"], r["case"], r["time_min_s"],
                 r["time_min_s"] / unit, r["alloc_MiB"], res)
     end
@@ -46,8 +47,9 @@ end
     compare(runs_a, runs_b, rounds; noise = 0.05) -> (rows, diffs)
 
 Per case of an ABBA comparison: the ratio B/A of the fastest times of all rounds, its range over the single
-rounds, and the verdict (faster / slower only when the whole range lies beyond 1 -+ noise). `diffs` lists results that
-differ between A and B by more than 1e-8 relative.
+rounds, and the verdict: faster / slower only when the whole range lies beyond the noise of the case, which is the largest
+difference between the two runs of one version in a round, and at least `noise`. `diffs` lists results that differ
+between A and B by more than 1e-8 relative, or that are finite in one version only.
 """
 function compare(runs_a, runs_b, rounds; noise = 0.05)
     # records of every run by case; the cases are those of B
@@ -67,13 +69,21 @@ function compare(runs_a, runs_b, rounds; noise = 0.05)
         # ratio of the fastest runs of all rounds; its range over the rounds must lie beyond the noise for a verdict
         a, b = minimum(ta[ok]), minimum(tb[ok])
         lo, hi = extrema(tb[ok] ./ ta[ok])
-        verdict = hi < 1 - noise ? "faster" : lo > 1 + noise ? "slower" : "no change"
+        # two runs of the same version in a round differ by the load on the machine only
+        spread = maximum(maximum(p) / minimum(p) - 1 for X in (A, B) for i in findall(ok)
+                         for p in ([time_of(x, k) for x in X[2i-1:2i]],) if all(isfinite, p); init = 0.0)
+        nz = max(noise, spread)
+        verdict = hi < 1 - nz ? "faster" : lo > 1 + nz ? "slower" : "no change"
         push!(rows, (k..., a, b, b / a, lo, hi, verdict))
         # results of the first run of each: they do not depend on the round
         ra, rb = get(A[1], k, Dict()), get(B[1], k, Dict())
         for (n, vb) in get(rb, "results", Dict())
             va = get(get(ra, "results", Dict()), n, nothing)
-            (va isa Real && vb isa Real) || continue
+            if !(va isa Real && vb isa Real)
+                # NaN and Inf are stored as text (harness.jl)
+                va === nothing || va == vb || push!(diffs, (k..., n, va, vb, Inf))
+                continue
+            end
             rel = abs(vb - va) / max(abs(va), 1e-300)
             rel > 1e-8 && push!(diffs, (k..., n, va, vb, rel))
         end
@@ -92,7 +102,7 @@ function abba_markdown(dir; noise = 0.05)
     println(io, "### A/B comparison\n")
     println(io, "A: `", meta["a"], "` (sources `", runs_a[1]["run"]["src"], "`), B: `", meta["b"], "` (sources `",
             runs_b[1]["run"]["src"], "`); ", rounds, " round(s) A B B A on ", machine_line(runs_b[1]["run"]), "\n")
-    @printf(io, "Ratio B/A of the fastest times, with its range over the rounds; faster or slower only when every round is beyond %.0f %%.\n\n",
+    @printf(io, "Ratio B/A of the fastest times, with its range over the rounds; faster or slower only when every round is beyond %.0f %% and beyond the difference between two runs of one version.\n\n",
             100noise)
     println(io, "| Suite | Case | A [s] | B [s] | B/A | Range | Verdict |")
     println(io, "| :--- | :--- | ---: | ---: | ---: | :--- | :--- |")
@@ -108,7 +118,7 @@ function abba_markdown(dir; noise = 0.05)
         println(io, "| Suite | Case | Result | A | B | Relative |")
         println(io, "| :--- | :--- | :--- | ---: | ---: | ---: |")
         for (s, c, n, va, vb, rel) in diffs
-            @printf(io, "| %s | %s | %s | %.10g | %.10g | %.1e |\n", s, c, n, va, vb, rel)
+            @printf(io, "| %s | %s | %s | %s | %s | %.1e |\n", s, c, n, fmt10(va), fmt10(vb), rel)
         end
     end
     return String(take!(io))

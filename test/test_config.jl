@@ -54,7 +54,8 @@ using Obliqua
         @test "andrade" in ctx.materials && ctx.core_props == "core"
         need(name, c) = Obliqua.needed(Obliqua.CONFIG_INDEX[(name[1], name[2])], c)
         @test need(("orbit.obliqua.solid", "ncalc"), ctx)            # solid1d shoots
-        @test !need(("orbit.obliqua.solid", "dr_min"), ctx)          # no relax model
+        @test need(("orbit.obliqua.solid", "dr_min"), ctx)           # solid1d at zero frequency (equilibrium tide)
+        @test !need(("orbit.obliqua.solid", "dr_min"), merge(ctx, (models = ("solid0d", "interp", "fluid1d"),)))
         @test need(("orbit.obliqua.fluid", "H_R"), ctx)              # fluid1d
         @test !need(("orbit.obliqua", "N_sigma"), ctx)               # adaptive spectrum
         @test !need(("struct", "core_density"), merge(ctx, (core_props = "mantle",)))
@@ -71,6 +72,7 @@ using Obliqua
 
         # an unneeded key may be absent: read as nothing, no error
         o = cfg["orbit"]["obliqua"]
+        o["module_solid"] = "solid0d"
         delete!(o["solid"], "dr_min"); delete!(o, "N_sigma")
         c = Obliqua.read_config(cfg)
         @test c.dr_min === nothing && c.N_σ === nothing && c.ncalc == 100
@@ -90,6 +92,46 @@ using Obliqua
         @test occursin("\"kelvin\"", err.msg) && !occursin("store_3D", err.msg)
         @test !occursin("ncalc", err.msg)                           # still present, so not reported
         @test_throws ArgumentError Obliqua.read_config(cfg)
+    end
+
+    @testset "unknown keys are each reported once, string booleans are read as booleans" begin
+        cfg = deepcopy(test_cfg)
+        o = cfg["orbit"]["obliqua"]
+        o["cap_ln"] = true; o["visc_sus"] = 5e13; o["visc_lus"] = 5e5
+        o["solid"]["inertial_terms"] = "false"
+        io = IOBuffer()
+        c = Base.CoreLogging.with_logger(() -> (Obliqua.read_config(cfg); Obliqua.read_config(cfg)), Base.CoreLogging.SimpleLogger(io))
+        log = String(take!(io))
+        for k in ("cap_ln", "visc_sus", "visc_lus")
+            @test count("unknown key `orbit.obliqua.$k`", log) == 1
+        end
+        @test occursin("interface from solid to mush", log) && occursin("interface from mush to fluid", log)
+        @test c.inertial_terms === false
+        # one of the two old viscosities is not enough: the error says what replaces them
+        delete!(o, "interfaces"); delete!(o, "visc_lus")
+        err = try Obliqua.check_config(cfg); nothing catch e; e end
+        @test err isa ArgumentError && occursin("replaces visc_sus and visc_lus", err.msg)
+    end
+
+    @testset "phase viscosities of earlier versions become interfaces, with a warning" begin
+        # distinct values, so that a swap of the two keys shows
+        cfg = deepcopy(test_cfg)
+        o = cfg["orbit"]["obliqua"]
+        delete!(o, "interfaces"); o["visc_sus"] = 5e13; o["visc_lus"] = 5e5; o["visc_s"] = 1e22
+        before = deepcopy(cfg)
+        c = @test_logs (:warn, r"visc_sus and visc_lus are deprecated") match_mode=:any min_level=Base.CoreLogging.Warn Obliqua.read_config(cfg)
+        @test cfg == before                                          # the caller's configuration is not changed
+        @test c.interfaces == Obliqua.read_config(test_cfg).interfaces
+        # solid, mush, fluid, and the two values themselves (strict limits: mush)
+        r = collect(range(3e6, 6e6; length = 6))
+        @test Obliqua.interior.classify_layers(r, c.interfaces; η = [1e20, 5e13, 1e9, 5e5, 1e2]) == [1, 0, 0, 0, 2]
+        # infinite values, as PROTEUS sets them for fluid1d-relax: the whole column is fluid
+        o["visc_sus"] = o["visc_lus"] = Inf
+        ifs = Obliqua.read_config(cfg).interfaces
+        @test all(==(2), Obliqua.interior.classify_layers(r, ifs; η = [1e20, 5e13, 1e9, 5e5, 1e2]))
+        # interfaces win over old keys
+        o["interfaces"] = test_cfg["orbit"]["obliqua"]["interfaces"]
+        @test Obliqua.read_config(cfg).interfaces[1].value == 5e13
     end
 
     @testset "experimental options are blocked, with the message of each key" begin

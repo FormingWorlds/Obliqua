@@ -509,7 +509,8 @@ module Obliqua
 
         # get non-dimensionalization scales
         if optimize_scales
-            scales = solid1d.common.optimize_scales(r[2:end], ρ, g, μc, κc, ω, n, [r[end], M_tot, G])
+            # values at the top of every layer; g holds one column of sub-layer radii per layer
+            scales = solid1d.common.optimize_scales(r[2:end], ρ, g[end, :], μc, κc, omega, n, [r[end], M_tot, G])
         else
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end
@@ -783,7 +784,9 @@ module Obliqua
 
         # get non-dimensionalization scales
         if optimize_scales
-            scales = solid1d_mush.common.optimize_scales(r[2:end], ρ, g, μc, κc, ω, n, [r[end], M_tot, G])
+            # values at the top of every layer, with the one-phase matrix: only the mush layer is two-phase here, and the
+            # two-phase matrix is singular in the layers without melt
+            scales = solid1d_mush.common.optimize_scales(r[2:end], ρ, g[end, :], μc, κs, omega, n, [r[end], M_tot, G])
         else
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end
@@ -1002,7 +1005,7 @@ module Obliqua
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
     - `m::Int=2`                        : Harmonic of the true anomaly. m=2 corresponds to the semidiurnal tide, m=1 diurnal tide.
     - `core::String="liquid"`           : Core state, either "liquid", "solid", or "inertial".
-    - `optimize_scales::Bool=false`     : Whether to optimize non-dimensionalization scales.
+    - `optimize_scales::Bool=false`     : Accepted as by the other models, without effect: the default scales are used.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
 
     # Returns
@@ -1050,12 +1053,9 @@ module Obliqua
             throw(ArgumentError("Expanded radius array contains zero values. Check input radius and ncalc."))
         end
         
-        # get non-dimensionalization scales
-        if optimize_scales
-            scales = solid1d_equil_relax.common.optimize_scales(r[2:end], ρ, g, μc, κc, ω, n, [r[end], M_tot, G])
-        else
-            scales = [r[end], M_tot, G] # default scales if not optimizing
-        end
+        # default scales, also with optimize_scales: that minimises the condition number of the 6x6 matrix of the
+        # viscoelastic problem, which this model does not use and which is singular here (zero relaxed shear modulus)
+        scales = [r[end], M_tot, G]
 
         # solve y functions across grid
         y_t, y_l = solid1d_equil_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, patch=patch)

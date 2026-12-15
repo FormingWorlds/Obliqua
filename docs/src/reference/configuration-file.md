@@ -64,7 +64,7 @@ Controls the tidal response model.
 | :--- | :--- | :--- |
 | `store_3D` | bool | Store 3D tidal response (displacement, stress, strain) for each layer. Generates large output files; if `false`, radial profiles are stored instead. |
 | `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 Hz); does not affect the Love numbers. |
-| `optimize_scales` | bool | Optimize non-dimensionalization scales for the relaxation method, for numerical stability at low forcing frequencies. Do not combine with BigFloat precision. |
+| `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes keep the default scales. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
 | `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n, rescaling heating to match via `enforce_ec`. |
 
@@ -81,7 +81,7 @@ See [Rheology](@ref) for the underlying model.
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
-| `interfaces` | array of tables | Phase interfaces, each with `lower`, `upper` (`"solid"`, `"mush"`, `"fluid"`), `variable` (`"viscosity"`, `"porosity"`, `"permeability"`, `"radius"`) and `value`, e.g. solid \| mush and mush \| fluid at two viscosities. See [Main loop](@ref). |
+| `interfaces` | array of tables | Phase interfaces, each with `lower`, `upper` (`"solid"`, `"mush"`, `"fluid"`), `variable` (`"viscosity"`, `"porosity"`, `"permeability"`, `"radius"`) and `value`, e.g. solid \| mush and mush \| fluid at two viscosities. See [Main loop](@ref). Without this key, `visc_sus` and `visc_lus` of earlier versions are used as these two viscosities, with a warning. |
 
 #### Spectral and Forcing Parameters
 
@@ -148,7 +148,7 @@ See [Mush layer - interp](@ref) for the underlying model.
 
 * **`"none"`**: No explicit mushy layer treatment.
 * **`"interp"`**: Tidal dissipation transitions smoothly between solid and fluid regimes using interpolation across the melt fraction range. Accounts for imaginary part of the Lovenumber, but not the real part.
-* **`"solid1d-mush"`**, **`"solid1d-mush-relax"`**: solved together with a solid phase below that uses the same model.
+* **`"solid1d-mush"`**, **`"solid1d-mush-relax"`**: solved together with the solid phase below, which must use the same model; any other model there is an error.
 * **`"fluid1d-relax"`**, **`"veitchii"`**: whole-column models, set on every phase (see below).
 
 ```@raw html
@@ -182,8 +182,8 @@ See [Liquid-Phase](@ref) for the underlying model.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `ncalc` | int | Number of sublayers for `solid1d` solvers using the shooting method. |
-| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. |
-| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. |
+| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |

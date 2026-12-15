@@ -10,6 +10,8 @@ on:
       - docs/src/**
       - docs/make.jl
       - docs/results_page.jl
+      - bench/history.jl
+      - bench/report.jl
       - docs/Project.toml
       - .github/workflows/documentation.yml
   push:
@@ -18,6 +20,8 @@ on:
       - docs/src/**
       - docs/make.jl
       - docs/results_page.jl
+      - bench/history.jl
+      - bench/report.jl
       - docs/Project.toml
       - .github/workflows/documentation.yml
 

@@ -167,7 +167,8 @@ module response
     `prior` table, nearest to the support points of its fit at `prior_tol`. Each interval is then tested at its
     middle target and bisected while the test fails (`confirm`: both halves of a passed interval are tested once
     more). Guards add tests next to a fit pole below the real axis and at implausible predictions (`guard_rounds`).
-    With a prior, a first-level interval where the new fit agrees with the prior is accepted untested.
+    With a prior, a first-level interval where the new table agrees with the prior, in k and in the heating, is accepted
+    untested.
 
     `sums` (targets x sums): tolerance on the sums the caller forms from Im k (`sum_floors`; `heat_col` is the
     heating column). Other keywords: `test_re`, `im_floor`, `n_direct` (intervals with at most this many targets are
@@ -226,16 +227,29 @@ module response
             # k at every target (solved or predicted), for the floors and the guards
             khat = [haskey(solved, i) ? solved[i][1] : pk(T[i])[1] for i in 1:nT]
             est = abs.(imag.(khat))
-            fl = nothing
+            B = fl = nothing
             if Cs !== nothing
                 B, fl = sum_floors(Cs, est, 2 * maximum(abs(imag(v[1])) for v in values(solved)))
             end
             # absolute error allowance on k per target
             tolabs = rtol_k .* max.(est, im_floor .* abs.(khat), fl === nothing ? 0.0 : fl)
+            # looser heating tolerance for a target with a small share of the heating sum
+            function heat_scale(i, k)
+                fl === nothing && return 1.0
+                ch = Cs[i, heat_col]
+                return ch > 0 ? max(1.0, B[heat_col] / (nT * ch * max(abs(imag(k)), floatmin()))) : Inf
+            end
             if prior !== nothing && level == 1
-                # intervals where the fit through the seeds agrees with the prior at every target: accepted untested
-                agree(i) = abs(imag(khat[i]) - imag(evaluate(prior, T[i])[1])) <= tolabs[i] &&
-                           (!test_re || abs(real(khat[i]) - real(evaluate(prior, T[i])[1])) <= tolabs[i])
+                # intervals where the table through the seeds agrees with the prior at every target, in k and in the
+                # heating shares (the tolerance of the tests below): accepted untested
+                function agree(i)
+                    k0, q0, _ = evaluate(prior, T[i])
+                    abs(imag(khat[i]) - imag(k0)) <= tolabs[i] || return false
+                    (!test_re || abs(real(khat[i]) - real(k0)) <= tolabs[i]) || return false
+                    q = pk(T[i])[2]
+                    size(q) == size(q0) || return false            # the layers changed
+                    return sum(abs, @view(q[1, :]) .- @view(q0[1, :])) <= rtol_h * heat_scale(i, khat[i])
+                end
                 filter!(t -> !all(agree, t[1]+1:t[3]-1), tests)
             end
             if rounds < guard_rounds
@@ -252,15 +266,10 @@ module response
             for (ia, ic, ib, conf) in tests
                 kp, qp, _ = pk(T[ic])
                 k, q, _ = solved[ic]
-                floor_i = 0.0; hs = 1.0
-                if fl !== nothing
-                    # looser test for a target with a small share of the sums
-                    floor_i = fl[ic]
-                    ch = Cs[ic, heat_col]
-                    hs = ch > 0 ? max(1.0, B[heat_col] / (nT * ch * max(abs(imag(k)), floatmin()))) : Inf
-                end
+                # looser test for a target with a small share of the sums
+                floor_i = fl === nothing ? 0.0 : fl[ic]
                 err = test_error(kp, qp, k, q; rtol_k = rtol_k, rtol_h = rtol_h, im_floor = im_floor,
-                                 floor = floor_i, hscale = hs, test_re = test_re)
+                                 floor = floor_i, hscale = heat_scale(ic, k), test_re = test_re)
                 if err <= 1
                     maxerr = max(maxerr, err)
                     # accepted, or (with confirm) one more level of tests in both halves

@@ -259,12 +259,20 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         T0 = RSP.build_table(and_f, xs; rtol_k = rtol, confirm = false)
         moved(shift) = x -> (and_k(exp(x); σr = 2e-3 * (1 + shift), k0 = 1.2 * (1 + shift / 2)), rsp_q(exp(x)), 1.0)
         err(T, f) = maximum(abs(RSP.evaluate(T, x)[1] - f(x)[1]) / abs(f(x)[1]) for x in xs)
-        # a small change (0.2 % of the resonance frequency, a tenth of its width): about half the solves of a table
-        # without prior (measured 25 against 47), at the same accuracy
+        # a small change (0.2 % of the resonance frequency, a tenth of its width), with heating shares that do not depend on
+        # σ: fewer solves than a table without prior (measured 25 against 32), at the same accuracy
+        still(f) = x -> (f(x)[1], rsp_q(1e-4), 1.0)
+        g1 = still(moved(0.002))
+        P0 = RSP.build_table(still(and_f), xs; rtol_k = rtol, confirm = false)
+        Gn = RSP.build_table(g1, xs; rtol_k = rtol, confirm = false)
+        Gp = RSP.build_table(g1, xs; rtol_k = rtol, confirm = false, prior = P0)
+        @test Gp.n_solves < 0.85 * Gn.n_solves
+        @test err(Gp, g1) < rtol && err(Gn, g1) < rtol
+        # shares that move with σ need samples of their own, so the prior saves less (measured 45 against 47)
         f1 = moved(0.002)
         Tn = RSP.build_table(f1, xs; rtol_k = rtol, confirm = false)
         Tp = RSP.build_table(f1, xs; rtol_k = rtol, confirm = false, prior = T0)
-        @test Tp.n_solves < 0.7 * Tn.n_solves
+        @test Tp.n_solves <= Tn.n_solves
         @test err(Tp, f1) < rtol && err(Tn, f1) < rtol
         # the starting samples include the targets nearest to the support points of the prior's fit
         seeds = RSP.prior_seeds(T0, 1e-4)
@@ -278,6 +286,21 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         Tn2 = RSP.build_table(f2, xs; rtol_k = rtol, confirm = false)
         @test err(Tp2, f2) < rtol
         @test Tp2.n_solves <= 1.3 * Tn2.n_solves
+        # the heating tolerance holds with a prior too: shares that vary with σ, interpolated between the few samples
+        # the prior asks for. k alone agrees there, so a test on k only would accept them
+        share(x) = (s = 1 / (1 + exp(-2 * (x - log(1e-4)))); [s / 2 1 - s / 2; zeros(4, 2)])
+        fq(x) = (and_k(exp(x)), share(x), 1.0)
+        errq(T) = maximum(sum(abs, RSP.evaluate(T, x)[2] .- share(x)) for x in xs)
+        for rh in (1e-2, 1e-3)
+            Tq = RSP.build_table(fq, xs; rtol_k = rtol, rtol_h = rh, confirm = false)
+            Tr = RSP.build_table(fq, xs; rtol_k = rtol, rtol_h = rh, confirm = false, prior = Tq)
+            @test errq(Tq) < 2rh
+            @test errq(Tr) < 2rh
+        end
+        # a prior with other layers is not compared, and the table is as accurate
+        f3(x) = (and_k(exp(x)), hcat(share(x), zeros(5)), 1.0)
+        T3 = RSP.build_table(f3, xs; rtol_k = rtol, confirm = false, prior = T0)
+        @test maximum(sum(abs, RSP.evaluate(T3, x)[2] .- f3(x)[2]) for x in xs) < 2e-2
         # starting abscissae given directly are solved as well
         Ti = RSP.build_table(and_f, xs; rtol_k = rtol, init = [xs[1234]])
         @test xs[1234] in Ti.x

@@ -55,7 +55,8 @@ end
 
 Model of every segment from its phase, with neighbouring segments merged when they share a model that `spans` phases.
 A merged segment is labelled by its phases joined with "+", bottom first (e.g. "solid+mush"). Checks that every model
-may be assigned to its phase, and that the whole-column models cover the whole column.
+may be assigned to its phase, that the whole-column models cover the whole column, and that a two-phase mush segment starts
+at the core.
 """
 function assign_segments(is_seg::Vector{Tuple{Int,Int}}, segments::Vector{String}, c)
     out_seg, out_lbl, out_mod = Tuple{Int,Int}[], String[], String[]
@@ -81,6 +82,14 @@ function assign_segments(is_seg::Vector{Tuple{Int,Int}}, segments::Vector{String
         if m in out_mod && length(out_seg) != 1
             throw(ArgumentError("$m solves the whole column: set module_solid, module_mushy and module_fluid to $m, or
                                  interfaces that make the whole column one phase (got $(out_lbl))."))
+        end
+    end
+    # These models start at the core: on a mush above a segment with another model they would miss the mass and the
+    # stiffness of everything below
+    for (seg, lbl, m) in zip(out_seg, out_lbl, out_mod)
+        if m in ("solid1d-mush", "solid1d-mush-relax") && startswith(lbl, "mush") && seg[1] > 1
+            throw(ArgumentError("module_mushy = $m needs the same model in the solid below the mush: set module_solid to $m, " *
+                                "or module_mushy to interp or none (got segments $(out_lbl) with models $(out_mod))."))
         end
     end
     return out_seg, out_lbl, out_mod
@@ -317,7 +326,7 @@ spectrum_path(model, c, spec) = model == "veitchii" || tables_on(model, c, spec)
 Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc) in one call (`solve_spectrum!`), with
 frequency tables when `tables_on`: Love numbers into `out.kT` (no load Love number), heating per unit forcing into
 `out.prf`, and the channels (shear, bulk, Darcy, drag) into the one-cell maps `out.mμ`, `out.mκ`, `out.ml`, `out.md`.
-The energy rescaling (enforce_ec) is applied per mode inside `solve_spectrum!`.
+The cap on the Love numbers (cap_LN) and the energy rescaling (enforce_ec) are applied per mode inside `solve_spectrum!`.
 """
 function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     c.store_3D && throw(ArgumentError("$(s.model) through solve_spectrum! returns radial channel profiles only: set store_3D = false"))
@@ -339,7 +348,7 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     i0, i1 = s.i_start, s.i_end
     # solve the spectrum
     so = (tables = tables_on(s.model, c, spec), rtol_k = c.table_rtol_k, rtol_h = c.table_rtol_h, dx0 = c.table_dx0,
-          prior = c.table_prior, enforce_ec = c.enforce_ec, key = c.outpath, model = s.model)
+          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model)
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
 
@@ -705,7 +714,7 @@ function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
                     knms_L_seg = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
                     factor_raw = factor
                     factor = 1 + (imag(knms_L_seg * knms_total[i])) / (imag(knms_T[i, iseg]) + imag(knms_total[i]) + 1e-40)
-                    @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor."
+                    @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor." maxlog=10
                 end
 
                 # scale the heating of the loaded segment and the ones above it
@@ -723,7 +732,7 @@ function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
                     n_i = nmk[i][1]
                     knms_L_approx = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
                     knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_approx) * knms_total[i]
-                    @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only."
+                    @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only." maxlog=10
                 end
                 knms_total[i] = knms_total_candidate
             end
@@ -757,7 +766,7 @@ Last resort after stacking (S5): a Love number that still violates passivity (si
 function passivity_clamp!(knms_total, σ_range, N_σ)
     for i in 1:N_σ
         if sign(σ_range[i]) * imag(knms_total[i]) > 0
-            @warn "Passivity violated at frequency index $i after all segment combinations (Im(k2)=$(imag(knms_total[i])), sigma=$(σ_range[i])). Clamping to zero."
+            @warn "Passivity violated at frequency index $i after all segment combinations (Im(k2)=$(imag(knms_total[i])), sigma=$(σ_range[i])). Clamping to zero." maxlog=10
             knms_total[i] = precc(real(knms_total[i]), 0.0)
         end
     end

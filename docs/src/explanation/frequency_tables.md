@@ -50,8 +50,8 @@ heating profile test (`table_rtol_h`) is loosened the same way. Re k is not test
 
 With `table_prior`, a table starts from the support points of the rational fit to the previous call's table of the same
 output folder and degree (where that response needed information: the flanks of its resonances). An interval of the
-first level is accepted without a test when the fit through these samples agrees with the prior at every target in it;
-where they disagree, a resonance has moved, and the interval is tested as without a prior.
+first level is accepted without a test when the table through these samples agrees with the prior at every target in it,
+in k and in the heating profile; where they disagree, the interval is tested as without a prior.
 
 #### Limits
 

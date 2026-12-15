@@ -53,7 +53,7 @@ const FLUID_MODULES = ("none", "fluid0d", "fluid1d", "fluid1d-relax", "veitchii"
 # conditional requirements: the models, spectrum, materials or core that read a key
 const RELAX_1D   = ("solid1d-relax", "solid1d-mush-relax", "solid1d-equil-relax")
 const REQ_SHOOT  = needs_model("solid1d", "solid1d-mush")
-const REQ_GRID   = needs_model(RELAX_1D..., "fluid1d-relax", "veitchii")
+const REQ_GRID   = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax", "veitchii")  # the shooting models at zero frequency
 const REQ_CORE   = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax", "veitchii")
 const REQ_INERT  = needs_model("solid1d", "solid1d-mush", "solid1d-relax", "solid1d-mush-relax", "fluid1d-relax", "veitchii")
 const REQ_SCALES = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax")
@@ -89,7 +89,7 @@ const CONFIG_KEYS = ConfigKey[
     # switches
     ConfigKey(SEC_OB,  "store_3D",        REQUIRED,    BOOLS,         "",           "output",                            "Store angular heating maps instead of radial profiles"),
     ConfigKey(SEC_OB,  "enforce_ec",      REQUIRED,    BOOLS,         "",           "segments",                          "Rescale each segment's heating to the tidal work of its Love numbers"),
-    ConfigKey(SEC_OB,  "optimize_scales", REQ_SCALES,  BOOLS,         "",           "relax models",                      "Optimise the non-dimensional scales of the relaxation solvers"),
+    ConfigKey(SEC_OB,  "optimize_scales", REQ_SCALES,  BOOLS,         "",           "solid1d models",                    "Optimise the non-dimensional scales (no effect at zero frequency, nor on fluid1d-relax)"),
     ConfigKey(SEC_OB,  "solid_shell",     REQ_SHELL,   BOOLS,         "",           "solid1d-relax, solid1d-mush-relax", "Infinitesimal solid shell around the core in fluid-like segments"),
     ConfigKey(SEC_OB,  "cap_LN",          false,       BOOLS,         "",           "segments",                          "Clamp Re k / Im k of each mode to 3x / 2x the fluid limit"),
     # segmentation
@@ -124,8 +124,8 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_OB,  "module_fluid",    REQUIRED,    FLUID_MODULES, "",           "segments",                          "Model of the fluid segments"),
     # solid models
     ConfigKey(SEC_SO,  "ncalc",           REQ_SHOOT,   nothing,       "",           "solid1d, solid1d-mush",             "Sub-layers of the shooting method"),
-    ConfigKey(SEC_SO,  "dr_min",          REQ_GRID,    nothing,       "m",          "relax models",                      "Smallest grid spacing"),
-    ConfigKey(SEC_SO,  "dr_max",          REQ_GRID,    nothing,       "m",          "relax models",                      "Largest grid spacing"),
+    ConfigKey(SEC_SO,  "dr_min",          REQ_GRID,    nothing,       "m",          "1D models",                         "Smallest grid spacing"),
+    ConfigKey(SEC_SO,  "dr_max",          REQ_GRID,    nothing,       "m",          "1D models",                         "Largest grid spacing"),
     ConfigKey(SEC_SO,  "core",            REQ_CORE,    CORES,         "",           "1D models",                         "Core solution at the CMB"),
     ConfigKey(SEC_SO,  "core_props",      REQUIRED,    CORE_PROPS,    "",           "1D models",                         "Core moduli and density from [struct] or the lowest layer"),
     ConfigKey(SEC_SO,  "inertial_terms",  REQ_INERT,   BOOLS,         "",           "1D models",                         "Inertial terms in the equations of motion"),
@@ -157,6 +157,13 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_ST,  "core_bulk",       REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core bulk modulus"),
     ConfigKey(SEC_IE,  "grain_size",      REQ_CALLER,  nothing,       "m",          "interior",                          "Grain size of the permeability law"),
 ]
+
+# keys of earlier versions, with what replaced them (added to the warning on an unknown key)
+const REPLACED_KEYS = Dict(
+    "$SEC_OB.visc_sus" => "; replaced by the interface from solid to mush in [[$SEC_OB.interfaces]]",
+    "$SEC_OB.visc_lus" => "; replaced by the interface from mush to fluid in [[$SEC_OB.interfaces]]",
+    "$SEC_OB.visc_s"   => "; no longer needed",
+)
 
 const CONFIG_INDEX = Dict((k.section, k.name) => k for k in CONFIG_KEYS)
 
@@ -274,7 +281,8 @@ function check_config(cfg::AbstractDict)
     for k in CONFIG_KEYS
         t = config_table(cfg, k.section)
         if t === nothing || !haskey(t, k.name)
-            needed(k, ctx) && push!(errs, "missing `$(k.section).$(k.name)` (used by $(k.used_by))")
+            old = k.name == "interfaces" && t !== nothing && (haskey(t, "visc_sus") || haskey(t, "visc_lus"))
+            needed(k, ctx) && push!(errs, "missing `$(k.section).$(k.name)` (used by $(k.used_by)$(old ? "; it replaces visc_sus and visc_lus" : ""))")
         elseif k.allowed !== nothing
             v = t[k.name]
             v in ("true", "false") && (v = v == "true")
@@ -329,17 +337,42 @@ end
 
 
 """
+    legacy_interfaces(cfg) -> cfg
+
+Fallback for configurations of earlier versions: without `interfaces`, the phase viscosities `visc_sus` (layers more
+viscous are solid) and `visc_lus` (layers less viscous are fluid) become the two interfaces, with a warning. The layers get
+the same phases as before. Returns a changed copy, or `cfg` itself when it has `interfaces` or lacks one of the two keys.
+"""
+function legacy_interfaces(cfg::AbstractDict)
+    t = config_table(cfg, SEC_OB)
+    (t === nothing || haskey(t, "interfaces") || !(haskey(t, "visc_sus") && haskey(t, "visc_lus"))) && return cfg
+    @warn "Config: visc_sus and visc_lus are deprecated; using them as the solid-mush and mush-fluid viscosities. " *
+          "Set [[$SEC_OB.interfaces]] instead." maxlog=1
+    o = Dict{String,Any}(t)
+    o["interfaces"] = [Dict{String,Any}("lower" => lo, "upper" => up, "variable" => "viscosity", "value" => t[k])
+                       for (lo, up, k) in (("solid", "mush", "visc_sus"), ("mush", "fluid", "visc_lus"))]
+    foreach(k -> delete!(o, k), ("visc_sus", "visc_lus", "visc_s"))     # visc_s was read but never used
+    # copy the tables on the way, so that the caller's configuration stays as it is
+    orbit = Dict{String,Any}(cfg["orbit"]); orbit["obliqua"] = o
+    out = Dict{String,Any}(cfg); out["orbit"] = orbit
+    return out
+end
+
+
+"""
     read_config(cfg) -> NamedTuple
 
-Check `cfg` (`check_config`) and return the configuration values used by `run_tides`, with the defaults of
+Convert the keys of earlier versions (`legacy_interfaces`), check `cfg` (`check_config`) and return the configuration values used by `run_tides`, with the defaults of
 `CONFIG_KEYS` for optional keys. Keys that the configured spectrum, models, materials and core do not need are
-`nothing`. Unknown keys under `orbit.obliqua` are reported once.
+`nothing`. Every unknown key under `orbit.obliqua` is reported once per session.
 """
 function read_config(cfg::Dict)
     @info "Using configuration '$(cfg["title"])'"
+    cfg = legacy_interfaces(cfg)
     ctx = check_config(cfg)
     for k in unknown_config_keys(cfg)
-        @warn "Config: unknown key `$k` (not used by Obliqua)" maxlog=1
+        # one id per key: maxlog counts per id, and one id for the whole loop would report the first key only
+        @warn "Config: unknown key `$k` (not used by Obliqua$(get(REPLACED_KEYS, k, "")))" _id=Symbol("unknown_key_", k) maxlog=1
     end
 
     ob(name) = config_value(cfg, SEC_OB, name; ctx)
@@ -377,7 +410,7 @@ function read_config(cfg::Dict)
         # solid modules
         module_solid = nothing_if_none(ob("module_solid")),
         ncalc = so("ncalc"), dr_min = so("dr_min"), dr_max = so("dr_max"), core = so("core"),
-        inertial_terms = so("inertial_terms"), porosity_thresh = so("porosity_thresh"),
+        inertial_terms = true_if_true(so("inertial_terms")), porosity_thresh = so("porosity_thresh"),
         core_props = so("core_props"),
         # core (core_props = "core")
         core_density = st("core_density"), core_shear = st("core_shear"), core_bulk = st("core_bulk"),

@@ -39,6 +39,7 @@ jobs:
       - name: Run test suite
         env:
           TEST_RESULTS: ${{ github.workspace }}/tests.json
+          JULIA_NUM_THREADS: 2      # modes are solved on the Julia threads
         run: julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test(coverage=true)'
 
       # outcome of every testset, shown on the results page of the documentation

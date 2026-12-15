@@ -17,20 +17,39 @@ The tests will run and print information on whether they passed or failed. The t
 ```bash
 Obliqua/
 ├── 📂 test/
+│   ├── 📄 recorder.jl
 │   ├── 📄 runcoverage.jl
 │   ├── 📄 runprofiler.jl
 │   ├── 📄 runtests.jl
+│   ├── 📄 test_clamps.jl
 │   ├── 📄 test_common.jl
+│   ├── 📄 test_config.jl
 │   ├── 📄 test_constants.jl
+│   ├── 📄 test_driver.jl
 │   ├── 📄 test_fluid0d.jl
+│   ├── 📄 test_fluid1d_relax.jl
+│   ├── 📄 test_gassmann.jl
+│   ├── 📄 test_hansen.jl
+│   ├── 📄 test_helper.jl
+│   ├── 📄 test_interfaces.jl
+│   ├── 📄 test_interior.jl
+│   ├── 📄 test_mush_interfaces.jl
 │   ├── 📄 test_obliqua.jl
+│   ├── 📄 test_output.jl
+│   ├── 📄 test_profile_coupling.jl
+│   ├── 📄 test_rational.jl
+│   ├── 📄 test_response.jl
+│   ├── 📄 test_rheology.jl
+│   ├── 📄 test_segments.jl
 │   ├── 📄 test_setup.jl
 │   ├── 📄 test_solid0d.jl
-│   ├── 📄 test_solid1d_equil_relax.jl
-│   ├── 📄 test_solid1d_mush_relax.jl
-│   ├── 📄 test_solid1d_mush.jl
-│   ├── 📄 test_solid1d_relax.jl
 │   ├── 📄 test_solid1d.jl
+│   ├── 📄 test_solid1d_equil_relax.jl
+│   ├── 📄 test_solid1d_mush.jl
+│   ├── 📄 test_solid1d_mush_relax.jl
+│   ├── 📄 test_solid1d_relax.jl
+│   ├── 📄 test_spectrum.jl
+│   ├── 📄 test_stacking.jl
 │   └── 📝 test.toml
 ```
 
@@ -62,7 +81,7 @@ julia --project test/runprofiler.jl
 
 ### CI/CD pipeline
 
-Pull requests are automatically tested using GitHub Actions. The workflow is defined in the `.github/workflows/ci.yml` file. The basic structure follows
+Pull requests are automatically tested using GitHub Actions. The workflow is defined in the `.github/workflows/runtests.yml` file. The basic structure follows
 
 1. **Check out repository**: Checks out the codebase using `actions/checkout@v4`.
 2. **Set up Julia**: Initializes the Julia runtime environment (version `1.13`) via `julia-actions/setup-julia@v2`.

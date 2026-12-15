@@ -22,7 +22,8 @@ on one machine means.
 - Fixed orbits and frequencies. Random inputs only with a fixed seed.
 - Except for the parts of `run_tides` (`bench_stages.jl`), every case runs through a public entry point (`run_tides`, or a
   function a test also calls), so that the same case
-  can run on an older version of the code in an A/B comparison. A case that a version cannot run is recorded as an
+  can run on an older version of the code in an A/B comparison (`legacy_keys!` in `bench/fixtures.jl` sets the phase viscosities that
+  versions without interfaces read). The parts of `run_tides` exist only since the split into stages. A case that a version cannot run is recorded as an
   error, not skipped silently.
 
 ## Measuring
@@ -32,8 +33,8 @@ on one machine means.
 - A case is repeated until about one second of timed calls, with at least three and at most 30 calls (`--quick`:
   0.3 s, at most 20 calls). The time of a case is its fastest call: load on the machine only adds time, so the minimum
   varies least between runs. Recorded: the minimum and the median time, the allocated memory and the GC share.
-- Each case says whether it starts cold (a new output folder: no grid or table of an earlier call) or warm (the
-  output folder of the earlier call, as in a coupled PROTEUS run). Both are useful; the name says which.
+- Cases start cold: a new output folder, so no table of an earlier call. A case that starts warm (the output folder of
+  the earlier call, as in a coupled PROTEUS run) says so in its name.
 - Each case also records at least one result (a Love number, a power, a number of solves). A speed-up that changes the
   result beyond rounding is a change of the result, and the comparison reports it.
 
@@ -53,10 +54,13 @@ on one machine means.
 - `bench/abba.jl` runs A and B in alternating order, A B B A per round, each in a fresh Julia process with its own
   sources. Load that changes slowly then falls on both alike.
 - The result per case is the ratio B/A of the fastest times of all rounds, with its range over the single rounds. A change counts as
-  faster or slower only when the whole range lies below or above 1 by more than the noise (default 5 %); otherwise the
+  faster or slower only when the whole range lies below or above 1 by more than the noise; otherwise the
   verdict is "no change".
+- The noise of a case is the largest difference between the two runs of one version in a round, and at least 5 %: a
+  disturbed case needs a larger change for a verdict.
 - Run A against itself once to see the noise of the machine.
-- Results that differ between A and B by more than 1e-8 relative are listed separately.
+- Results that differ between A and B by more than 1e-8 relative, or that are NaN or infinite in one of them only, are
+  listed separately.
 
 ## Budget
 

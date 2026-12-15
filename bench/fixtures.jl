@@ -54,8 +54,23 @@ function case_config(model; spectrum = :one, out = mktempdir(), top = Dict{Strin
     for (sec, d) in sections, (k, x) in d
         get!(o, String(sec), Dict{String,Any}())[k] = x
     end
+    isdefined(Obliqua, :CONFIG_KEYS) || legacy_keys!(o)
     c["params"]["out"]["path"] = out            # a new folder by default, so the case starts cold
     return c
+end
+
+"""
+Old phase viscosities for `o`, so that an A/B comparison can run a version of Obliqua from before the interfaces. The opposite
+direction, old keys read by the present code, is `Obliqua.legacy_interfaces`.
+"""
+function legacy_keys!(o)
+    o["visc_sus"], o["visc_lus"] = (i["value"] for i in o["interfaces"])
+    o["visc_s"] = 1e22
+    if o["module_fluid"] == "fluid1d-relax"     # the whole column as one fluid segment
+        o["module_solid"] = o["module_mushy"] = "none"
+        o["visc_sus"] = o["visc_lus"] = 1e30
+    end
+    return o
 end
 
 """run_tides on interior `a` (`interior_args`) with eccentricity `ecc` (the stored one by default) and `cfg`."""
