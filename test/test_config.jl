@@ -91,4 +91,37 @@ using Obliqua
         @test !occursin("ncalc", err.msg)                           # still present, so not reported
         @test_throws ArgumentError Obliqua.read_config(cfg)
     end
+
+    @testset "experimental options are blocked, with the message of each key" begin
+        # every entry names a registered key and, for single values, allowed ones (else it would never fire)
+        for e in Obliqua.EXPERIMENTAL
+            k = Obliqua.CONFIG_INDEX[(e.section, e.name)]
+            @test e.values === nothing || all(in(k.allowed), e.values)
+            @test !isempty(e.message)
+        end
+        # the example configurations set none of them
+        @test Obliqua.check_experimental(all_opts) === nothing && Obliqua.check_experimental(test_cfg) === nothing
+
+        config_error(cfg) = try Obliqua.read_config(cfg); nothing catch err; err end
+        # each entry on its own is rejected by read_config, with its key and its message
+        for e in Obliqua.EXPERIMENTAL
+            cfg = deepcopy(test_cfg)
+            t = cfg
+            for p in split(e.section, "."); t = get!(t, p, Dict{String,Any}()); end
+            t[e.name] = e.values === nothing ? Obliqua.CONFIG_INDEX[(e.section, e.name)].default : first(e.values)
+            err = config_error(cfg)
+            @test err isa ArgumentError
+            @test occursin("`$(e.section).$(e.name)`", err.msg) && occursin(e.message, err.msg)
+            @test count("\n", err.msg) == 1                          # no other key is reported
+        end
+        # several at once: all in one error; other values of a module key stay allowed
+        cfg = deepcopy(test_cfg)
+        o = cfg["orbit"]["obliqua"]
+        o["module_solid"] = "veitchii"; o["module_fluid"] = "veitchii"
+        err = config_error(cfg)
+        @test err isa ArgumentError && occursin("module_solid", err.msg) && occursin("module_fluid", err.msg)
+        @test !occursin("module_mushy", err.msg)
+        o["module_solid"] = "solid1d"; o["module_fluid"] = "fluid0d"
+        @test config_error(cfg) === nothing
+    end
 end

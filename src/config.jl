@@ -162,6 +162,35 @@ const CONFIG_INDEX = Dict((k.section, k.name) => k for k in CONFIG_KEYS)
 
 
 """
+    ExperimentalOption
+
+A configuration option that is registered in `CONFIG_KEYS` but blocked for now (`check_experimental`):
+- `section` (dotted table path),
+- `name`,
+- `values` (tuple of the blocked values, or `nothing` to block the key whatever its value),
+- `message` (why it is blocked, shown to the user).
+"""
+struct ExperimentalOption
+    section::String
+    name::String
+    values::Union{Tuple,Nothing}
+    message::String
+end
+
+# Blocked options. Add an entry to block an option, remove it to release the option.
+const EXPERIMENTAL = ExperimentalOption[
+    ###                section, name,           values,        message
+    ExperimentalOption(SEC_OB,  "module_solid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
+    ExperimentalOption(SEC_OB,  "module_mushy", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
+    ExperimentalOption(SEC_OB,  "module_fluid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
+    ExperimentalOption(SEC_FL,  "drag_law",     nothing,       "drag profiles are used by the Veitchii model only, which is not available yet; remove this key (sigma_R sets the drag rate)"),
+    ExperimentalOption(SEC_VE,  "profile",      nothing,       "the material profile of the Veitchii model is not available yet; remove this key"),
+    ExperimentalOption(SEC_VE,  "grid_tol",     nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
+    ExperimentalOption(SEC_VE,  "grid_edges",   nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
+]
+
+
+"""
     config_table(cfg, section) -> Dict or nothing
 
 The table at the dotted path `section` of `cfg`, or `nothing` when a level is missing.
@@ -214,12 +243,32 @@ needed(k::ConfigKey, ctx) = k.default isa Required && k.default.when !== nothing
 
 
 """
+    check_experimental(cfg)
+
+Throw one `ArgumentError` with the message of every option of `EXPERIMENTAL` that `cfg` sets.
+"""
+function check_experimental(cfg::AbstractDict)
+    errs = String[]
+    for e in EXPERIMENTAL
+        t = config_table(cfg, e.section)
+        (t === nothing || !haskey(t, e.name)) && continue
+        v = t[e.name]
+        (e.values === nothing || v in e.values) || continue
+        push!(errs, "`$(e.section).$(e.name)` = $(repr(v)): $(e.message)")
+    end
+    isempty(errs) || throw(ArgumentError("Config: experimental options are blocked\n  " * join(errs, "\n  ")))
+    return nothing
+end
+
+
+"""
     check_config(cfg) -> ctx
 
-Throw one `ArgumentError` listing every key the configuration needs but lacks, and every value outside its allowed
+Reject experimental options (`check_experimental`), then throw one `ArgumentError` listing every key the configuration needs but lacks, and every value outside its allowed
 set ("true" and "false" count as booleans). Return the context of `config_context`.
 """
 function check_config(cfg::AbstractDict)
+    check_experimental(cfg)
     ctx = config_context(cfg)
     errs = String[]
     for k in CONFIG_KEYS

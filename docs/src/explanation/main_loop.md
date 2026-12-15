@@ -133,7 +133,7 @@ Maxwell modulus. All formulas are on the [Rheology](@ref) page.
 `run_tides` (`src/Obliqua.jl`) runs as a sequence of stages:
 
 1. **Configuration** (`read_config`, `src/config.jl`): values and defaults of the keys registered in `CONFIG_KEYS`;
-   unknown keys under `[orbit.obliqua]` are reported.
+   unknown keys under `[orbit.obliqua]` are reported, and experimental options (`EXPERIMENTAL`) raise an error.
 2. **Interior** (`interior.prepare_profiles`, `interior.planet_structure`, `interior.classify_layers`,
    `src/interior.jl`): interior arrays in solver precision, core mass, shell volumes, gravity, and the phase of every
    layer (solid, mush or fluid) from the phase interfaces.
