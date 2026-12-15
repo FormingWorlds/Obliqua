@@ -71,6 +71,9 @@ on one runner, so the curve does not depend on the runner. The error bars are th
 quadrature along the curve: a drift of a few per cent over many changes is not by itself a slow-down. A suite without
 an A/B step at a change counts as unchanged there.
 
+The documentation preview of a pull request shows the tests and benchmarks of that pull request, with the history of
+`main`. It takes the runs that are finished when it is built: to include later ones, re-run the workflow `Docs` after them.
+
 ### Previewing the results page
 
 ```bash

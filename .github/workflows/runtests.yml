@@ -32,6 +32,9 @@ jobs:
         with:
           version: '1.13'
 
+      # Installed and compiled packages of an earlier run
+      - uses: julia-actions/cache@v3
+
       # Run tests
       - name: Run test suite
         env:
