@@ -68,7 +68,7 @@ function sphere_face(dr, ω; R = 6000e3, rc = 3000e3, ρ = 4000.0, μ0 = 5e10, �
     r = collect(range(rc, R, length = Nl + 1))
     μ = maxwellf(μ0, η, ω)
     return FC.face_spec(ω, r, fill(ρ, Nl), fill(η, Nl), fill(ComplexF64(μ), Nl), fill(ComplexF64(K), Nl),
-                        fill(ComplexF64(K), Nl), zeros(ComplexF64, Nl), fill(1e9, Nl), 1.0, zeros(Nl), zeros(Nl),
+                        fill(ComplexF64(K), Nl), fill(1e9, Nl), 1.0, zeros(Nl), zeros(Nl),
                         4π / 3 * rc^3 * ρ, ρ, μ, K; core = "inertial", dr_min = round(Int, dr),
                         dr_max = round(Int, dr) + 1, profile = :interpolated)   # knots at the centres: cells of dr
 end
@@ -115,11 +115,11 @@ stack_kw(dmin, dmax) = (σ_R = 1e-4, dr_min = dmin, dr_max = dmax, core = "liqui
 face_kw(dmin, dmax; profile = :interpolated) = merge(stack_kw(dmin, dmax), (profile = profile,))
 
 face_stack(ω, dmin, dmax; profile = :interpolated) = (s = stack_inputs(ω);
-    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
                  s.κ_core; face_kw(dmin, dmax; profile = profile)...))
 """The stack with the permeability lowered 1e4 times: mush boundary layers far thinner than the cells."""
 stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
-    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k .* kf, s.m_core, s.ρ_core, s.μ_core,
+    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k .* kf, s.m_core, s.ρ_core, s.μ_core,
                  s.κ_core; face_kw(dmin, dmax)...))
 # slaved rule with no node slaved: every mush cell between full nodes takes the fitted group route
 const FIT = (cell_rule = :slaved, slave_tol = 0.0)
@@ -206,9 +206,9 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         cs = centre_stack(1e-5, 3000, 30000)
         @test length(cs.types) < length(g.r) <= length(cs.types) + length(rc) + 6
         # argument checks: drag law and slip conditions
-        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k,
+        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
                                                 s.m_core, s.ρ_core, s.μ_core, s.κ_core; drag = :vertical)
-        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k,
+        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
                                                 s.m_core, s.ρ_core, s.μ_core, s.κ_core; σ_R = -1.0)
     end
 
@@ -227,7 +227,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
             return (r = r, ρ = 4000 .- 1000 .* ph, η = η, μ = μ, κc = κc, κdc = κdc, αB = 1 .- κdc ./ κc,
                     κl = fill(1e10, N), ϕ = ph, k = [0 < p < 1 ? 1e-9 * p^2 : 0.0 for p in ph])
         end
-        fspec(s, pr; ω = ω) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, 1.0, s.ϕ, s.k,
+        fspec(s, pr; ω = ω) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, 1.0, s.ϕ, s.k,
                                            4π / 3 * rC^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im; σ_R = 1e-4,
                                            dr_min = 1000, dr_max = 10000, porosity_thresh = 1e-5, visc_fluid = 1e8,
                                            profile = pr)
@@ -378,7 +378,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # (2576 nodes); the trapezoidal rule by 6e-5, converging at second order
         ω = 1e-4
         s = stack_inputs(ω)
-        spec(a, b) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+        spec(a, b) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
                                   s.μ_core, s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...)
         fss = [spec(a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
         @test all(fs -> !any(==(:mush), fs.grid.types), fss)
@@ -909,7 +909,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         rel = Float64[]
         for σ in (1e-5, 3e-6)
             s = stack_inputs(σ)
-            fs = FC.face_spec(σ, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+            fs = FC.face_spec(σ, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
                               s.μ_core, s.κ_core; merge(face_kw(3000, 30000), (porosity_thresh = 1.0,))...)
             @test fs.core == "liquid"
             ki = FC.face_solve(fs, 2; cell_rule = :simpson).k
@@ -931,7 +931,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         r = vcat(collect(range(rc, R - H, length = Nm + 1)), collect(range(R - H, R, length = No + 1))[2:end])
         Kv = vcat(fill(ComplexF64(1e20), Nm), fill(ComplexF64(1e16), No))
         fs = FC.face_spec(σ, r, vcat(fill(ρi, Nm), fill(ρo, No)), vcat(fill(1e30, Nm), fill(1e-6, No)),
-                          vcat(fill(ComplexF64(1e20), Nm), fill(1e-6im * σ, No)), Kv, Kv, zeros(ComplexF64, Nl),
+                          vcat(fill(ComplexF64(1e20), Nm), fill(1e-6im * σ, No)), Kv, Kv,
                           fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * rc^3 * ρi, ρi, ComplexF64(0.0),
                           ComplexF64(1e20); σ_R = 1e-5, dr_min = 250, dr_max = 200000, core = "liquid",
                           porosity_thresh = 1.0, visc_fluid = 1e8)
@@ -972,7 +972,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         Qa(D) = 15 / 4 * (γ / Ω) * D / (1 - a5)^2
         shell(drag, dr) = FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), fill(ρ, Nl), fill(1e3, Nl),
             fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(1e16), Nl), fill(ComplexF64(1e16), Nl),
-            zeros(ComplexF64, Nl), fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρ, ρ,
+            fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρ, ρ,
             ComplexF64(1e20), ComplexF64(1e20); σ_R = γ, dr_min = dr, dr_max = dr + 1, core = "solid",
             porosity_thresh = 1.0, visc_fluid = 1e8, drag = drag)
         Q(fs) = -imag(FC.face_solve(fs, 2; cell_rule = :simpson).k) / (Ω / Ωd)^2 / (σ / Ω)
@@ -1063,5 +1063,88 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test abs(cB.closure - cF.closure) < 1e-6 && cB.passive
         @test count(c -> c !== nothing && haskey(c, :decoupled) && c.cls === :fluid, cB.sol.cellinfo) >= 1
         @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:solid,))
+    end
+
+    @testset "rotating chains: Coriolis coupling, energy closure, mirror symmetry" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # the stack without mush (threshold 1, drained = undrained modulus) and with it
+        fstack(ω, a, b) = (s = stack_inputs(ω);
+            FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                         s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...))
+        ch(Ω; nmax = 6, kw...) = FC.rotating_chain(2, 2, nmax; Ω = Ω, kw...)
+        c6 = ch(1e-4)
+        @test c6.degrees == [2, 4, 6] && c6.tdeg == [3, 5]
+        @test FC.block_layout(:fluid, c6).M == 3 * 6 + 2 * 2
+        @test FC.block_layout(:mush, c6).toffs == [24, 26]
+        @test_throws ArgumentError FC.Chain([2], [2]; tdeg = [1], m = 2)
+        @test_throws ArgumentError FC.rotating_chain(4, 2, 3; Ω = 1e-4)
+        fs = fstack(1e-5, 1000, 10000)
+        s0 = FC.face_solve_column(fs; n = 2, cell_rule = :slaved)
+        # Ω = 0: the toroidal blocks and the other degrees decouple (measured 1.7e-12 in k, 3e-11 in the heating)
+        c0 = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = FC.rotating_chain(2, 2, 5; Ω = 0.0))
+        @test rel(c0.k, s0.k) < 1e-10 && rel(c0.heating.P_total, s0.heating.P_total) < 1e-9
+        @test abs(c0.sol.ks[2]) < 1e-14 && all(iszero, c0.sol.ts[1])
+        # 2Ω/σ = 20: the Coriolis force does no work, so the heating equals the tidal work; the closure error falls
+        # at fourth order with the cell size (measured -3.5e-5, -4.1e-6, -4.0e-7 at 3000, 1000, 300 m)
+        clo = [FC.face_solve_column(fstack(1e-5, a, 10a); n = 2, cell_rule = :slaved, chain = c6).closure - 1
+               for a in (3000, 1000, 300)]
+        @test abs(clo[3]) < 1e-6 && abs(clo[1]) / abs(clo[3]) > 30
+        c = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c6)
+        @test rel(c.k, s0.k) > 1e-3 && c.passive                   # rotation matters here (measured 2.2e-3)
+        @test maximum(abs, c.sol.ts[1][1, :]) > 1e-3 * maximum(abs, c.sol.y[2, :])   # toroidal flow excited
+        # a coupling block with the wrong sign breaks the anti-Hermitian form: closure off by order one (measured 0.51)
+        FC.CORIOLIS_TV_SIGN[] = -1.0
+        cbad = try
+            FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c6)
+        finally
+            FC.CORIOLIS_TV_SIGN[] = 1.0
+        end
+        @test abs(cbad.closure - 1) > 0.1
+        # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω)
+        cm = FC.face_solve(fstack(-1e-5, 1000, 10000), 2; cell_rule = :slaved, chain = ch(-1e-4))
+        @test rel(cm.k, conj(c.k)) < 1e-10
+        # the Simpson rule gives the same k (both fourth order, no slaved node in this stack)
+        @test rel(FC.face_solve(fs, 2; cell_rule = :simpson, chain = c6).k, c.k) < 1e-8
+        # truncation: n_max 8 against 12 (measured 2.1e-5 in Im k)
+        c8 = FC.face_solve(fs, 2; cell_rule = :slaved, chain = ch(1e-4; nmax = 8))
+        c12 = FC.face_solve(fs, 2; cell_rule = :slaved, chain = ch(1e-4; nmax = 12))
+        @test rel(imag(c8.k), imag(c12.k)) < 1e-4
+        # traditional approximation: a different k (measured 1.1e-3), still no work done
+        ct = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = ch(1e-4; full = false))
+        @test rel(ct.k, c.k) > 1e-4 && abs(ct.closure - 1) < 1e-5
+        # Coriolis terms only in the listed node classes; listing every class present changes nothing
+        chf = ch(1e-4; cor_classes = [:fluid]); ch0 = ch(0.0)
+        ωs = fs.σ / fs.scales.ω0
+        for i in (1, length(fs.grid.r))
+            cls = fs.grid.types[i]
+            Af = FC.node_matrix(fs.mat[i], fs.grid.r[i], cls, ωs, chf, fs.scales; inertial_terms = true)
+            ref = FC.node_matrix(fs.mat[i], fs.grid.r[i], cls, ωs, cls === :fluid ? c6 : ch0, fs.scales;
+                                 inertial_terms = true)
+            @test Af == ref
+        end
+        @test any(!=(:fluid), fs.grid.types) && any(==(:fluid), fs.grid.types)
+        call = ch(1e-4; cor_classes = unique(fs.grid.types))
+        @test rel(FC.face_solve(fs, 2; cell_rule = :slaved, chain = call).k, c.k) < 1e-12
+        # with the mush (the Coriolis force acts on the mixture, not on the relative melt flow): no work either,
+        # closure error measured 1.25e-3, 1.3e-4, 5.9e-7 at 3000, 1000, 300 m (σ = 5e-5)
+        mstack(ω, a, b) = face_stack(ω, a, b)
+        @test count(==(:mush), mstack(5e-5, 1000, 10000).grid.types) > 30
+        cmu = [FC.face_solve_column(mstack(5e-5, a, 10a); n = 2, cell_rule = :slaved, chain = c6).closure - 1
+               for a in (1000, 300)]
+        @test abs(cmu[2]) < 2e-6 && abs(cmu[1]) / abs(cmu[2]) > 30
+        # fitted group cells (stiff mush, no node slaved): Ω = 0 heats as the spheroidal degrees (measured 4e-14);
+        # rotating, the closure error falls with the cell size (measured -9.2e-5, -1.06e-5 at 3000, 1000 m)
+        f0 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., chain = ch(0.0))
+        f1 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., degrees = [2, 4, 6], forced = [2])
+        @test count(x -> x !== nothing && haskey(x, :nf) && x.nf > 0, f0.sol.cellinfo) > 10
+        @test rel(f0.heating.P_total, f1.heating.P_total) < 1e-10
+        cf = [FC.face_solve_column(stiff_stack(2e-4, a, 10a); n = 2, FIT..., chain = ch(3.5e-4)).closure - 1
+              for a in (3000, 1000)]
+        @test abs(cf[2]) < 5e-5 && abs(cf[1]) / abs(cf[2]) > 4
+        # slaved fluid runs carry the toroidal pairs as fast slots (measured -3.5e-6, -2.0e-6 at 3000, 1000 m)
+        ss = FC.SlaveSpec(:fluid, c6)
+        @test all(in(ss.fast), 19:22)                      # W, T of degrees 3 and 5 after 3 x 6 spheroidal slots
+        cs = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), chain = c6)
+        @test abs(cs.closure - 1) < 1e-5 && rel(cs.k, c.k) < 1e-5
     end
 end

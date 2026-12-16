@@ -63,19 +63,24 @@ end
 block_states(x::AbstractVector, sl, Sd, ϕ::Real, K::Int) =
     [physical_state(view(x, (b-1)*length(sl)+1:b*length(sl)), sl, Sd, ϕ) for b in 1:K]
 
-# heating state of a chain: the physical state of every degree block (S); `scale` divides it (1 / R0 turns a
-# non-dimensional derivative into a physical one)
+# heating state of a chain: the physical spheroidal blocks (S) and the toroidal W of every toroidal degree (T, scaled as
+# V); `scale` divides both (1 / R0 turns a non-dimensional derivative into a physical one)
 function chain_state(x::AbstractVector, cls::Symbol, ch::Chain, Sd, ϕ::Real; scale::Real = 1.0)
     sl = node_slots(cls); K = nblocks(ch)
-    return (S = [v ./ scale for v in block_states(x, sl, Sd, ϕ, K)],)
+    S = [v ./ scale for v in block_states(x, sl, Sd, ϕ, K)]
+    T = ComplexF64[Sd[2] * x[o+1] / scale for o in block_layout(cls, ch).toffs]
+    return (S = S, T = T)
 end
-combine(X, Y, c) = (S = [X.S[b] .+ c .* Y.S[b] for b in eachindex(X.S)],)
+combine(X, Y, c) = (S = [X.S[b] .+ c .* Y.S[b] for b in eachindex(X.S)], T = X.T .+ c .* Y.T)
 
-# channels of a chain heating state (degrees summed: they are orthogonal on the sphere)
+# channels of a chain heating state (spheroidal degrees and toroidal degrees summed: they are orthogonal on the sphere)
 function chain_densities(mt::MaterialAt, r::Real, ch::Chain, ω::Real, X, Xp, porous::Bool)
     out = zeros(4)
     for (b, l) in enumerate(ch.degrees)
         out .+= collect(point_densities(mt, r, l, ω, X.S[b], Xp.S[b], porous))
+    end
+    for (t, l) in enumerate(ch.tdeg)
+        out .+= toroidal_densities(mt, r, l, ω, X.T[t], Xp.T[t])
     end
     return out
 end
@@ -101,7 +106,7 @@ function fitted_cell_heating(fs, sol, i::Int, inf, n, ω::Real; layer_tol::Real 
     ch = as_chain(n); K = nblocks(ch); ls = ch.degrees
     P = fs.pieces[fg.piece[i+1]]
     porous = P.cls === :mush
-    sl = node_slots(P.cls); M = block_layout(P.cls, ch).M
+    sl = node_slots(P.cls); M = block_layout(P.cls, ch).M        # spheroidal and toroidal slots
     d = inf.d; h = inf.h; hp = h * sc.R0
     ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
     za = sol.z[i]; zb = sol.z[i+1]
@@ -112,6 +117,7 @@ function fitted_cell_heating(fs, sol, i::Int, inf, n, ω::Real; layer_tol::Real 
     σa = Pa.Ls * ỹa; σb = Pb.Ls * ỹb
     σm = 0.5 .* (σa .+ σb) .+ (h / 8) .* (Pa.B * σa .- Pb.B * σb)
     mts = (fs.mat[i], material_at(m, rm, P), fs.mat[i+1])
+    # states carry the toroidal W of a rotating chain next to the spheroidal blocks (`chain_state`)
     dens(mt, r, X, Xp) = chain_densities(mt, r, ch, ω, X, Xp, porous)
     form(mt, r, X, Xp, Y, Yp) = chain_form(mt, r, ch, ω, X, Xp, Y, Yp, porous)
     cstate(x, ϕ; scale = 1.0) = chain_state(x, P.cls, ch, sc.Sd, ϕ; scale = scale)
@@ -222,8 +228,32 @@ function simpson_cell_heating(fs, sol, i::Int, n, ω::Real)
             out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2 .*
                     collect(point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous))
         end
+        if ntor(ch) > 0
+            lay = block_layout(P.cls, ch); Az = A * z
+            for (t, l) in enumerate(ch.tdeg)
+                o = lay.toffs[t]
+                W = sc.Sd[2] * z[o+1]; Wp = sc.Sd[2] * Az[o+1] / sc.R0
+                out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2 .* toroidal_densities(mts[q], r, l, ω, W, Wp)
+            end
+        end
     end
     return out
+end
+
+"""
+    toroidal_densities(mt, r, n, ω, W, Wp) -> 4-vector
+
+Dissipation densities of a toroidal field W C_n (per r^2 dr, as `point_densities`): shear ω Im(μ) times the angular
+integral of the strain, 2L |s|^2 + L(L-2) |W/r|^2 / 2 with s = (W' - W/r)/2 and L = n(n+1) (the spheroidal
+normalisation of `shear_integral`, with no volume change), and the drag of the tangential motion
+ρ σ_R ω^2 L |W|^2 / 2; no bulk or Darcy part (the toroidal relative flow is neglected).
+"""
+function toroidal_densities(mt::MaterialAt, r::Real, n::Int, ω::Real, W::Number, Wp::Number)
+    L = n * (n + 1)
+    s = 0.5 * (Wp - W / r)
+    sh = ω * imag(mt.μ) * (2L * abs2(s) + 0.5L * (L - 2) * abs2(W / r))
+    dr = mt.σR > 0 ? 0.5 * mt.ρ * mt.σR * ω^2 * L * abs2(W) : 0.0
+    return [sh, 0.0, 0.0, dr]
 end
 
 """
@@ -290,6 +320,13 @@ function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
             end
             mt.σR > 0 && (Ed[c] += 0.5 * mt.ρ * mt.σR * ω^2 * L * abs2(V) * wgt)
             mt.σRr > 0 && (Ed[c] += 0.5 * mt.ρ * mt.σRr * ω^2 * abs2(U) * wgt)
+        end
+        # toroidal blocks of a rotating chain: displacement differences, as the spheroidal V
+        for (t, l) in enumerate(ch.tdeg)
+            ts = sol.ts[t]
+            Wm = 0.5 * (ts[1, i] + ts[1, i+1]); Wp = (ts[1, i+1] - ts[1, i]) / h
+            dens = toroidal_densities(mt, rm, l, ω, Wm, Wp)
+            Eμ[c] += dens[1] * wgt; Ed[c] += dens[4] * wgt
         end
     end
     P_total = sum(Eμ) + sum(Eκ) + sum(El) + sum(Ed)

@@ -172,7 +172,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     z2 = [emb2[i] === nothing ? y2[offs[i]+1:offs[i+1]] : emb2[i] * y2[offs[i]+1:offs[i+1]] for i in 1:N2]
     ys2, ws2 = face_states(fs2, z2, ch)
     sol2 = (k = k2, y = ys2[1], w = ws2[1], ys = ys2, ws = ws2, z = z2, chain = ch, cellinfo = cellinfo2,
-            nfast = nfast2, rule = cell_rule)
+            nfast = nfast2, rule = cell_rule, ts = toroidal_states(fs2, z2, ch))
     H = face_heating(fs, sol, n); H2 = face_heating(fs2, sol2, n)
     cellP(Hx) = (Hx.shear .+ Hx.bulk .+ Hx.darcy .+ Hx.drag) .* (4π / 3) .* (Hx.r_cells[2:end] .^ 3 .- Hx.r_cells[1:end-1] .^ 3)
     Pc = cellP(H); Pc2 = cellP(H2)                          # heating per cell [W per |U_T|^2]

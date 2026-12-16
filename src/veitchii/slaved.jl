@@ -2,7 +2,7 @@
 # Veitchii).
 #
 # In a mush the pair (P, W) of each spheroidal degree carries the compaction modes (1/|lambda| from mm to 100 m on the
-# benchmark states); in a fluid the pair (V, Y) of each degree carries the
+# benchmark states); in a fluid the pairs (V, Y) of each spheroidal and (W, T) of each toroidal degree carry the
 # viscous shear (drag) layers (tens to hundreds of metres). Both are far faster than the slow spectrum, and away from
 # the faces of a run they follow the slow states x:
 #
@@ -38,7 +38,8 @@ end
 Slots of a node of class `cls` in the chain `ch` that are slaved (`fast`) and kept (`slow`), and the positions in the
 reduced state of its upper half for the recursion (`up`):
 - mush: fast = P and W of every spheroidal degree (the compaction pairs, 2 x 2 blocks uncoupled between degrees);
-- fluid: fast = V and Y of every degree (the viscous shear pairs); slow = U, Phi, X, Psi.
+- fluid: fast = V and Y of every spheroidal degree and W and T of every toroidal degree (the viscous shear pairs,
+  coupled between degrees by the Coriolis force); slow = U, Phi, X, Psi.
 """
 struct SlaveSpec
     cls::Symbol
@@ -53,7 +54,8 @@ function SlaveSpec(cls::Symbol, ch::Chain)
         fast = sort(reduce(vcat, [[o + SP, o + SR] for o in lay.offs]))
     else
         sl = node_slots(:fluid); jV = findfirst(==(SV), sl); jY = findfirst(==(SY), sl)
-        fast = sort(reduce(vcat, [[o + jV, o + jY] for o in lay.offs]))
+        fast = sort(vcat(reduce(vcat, [[o + jV, o + jY] for o in lay.offs]),
+                         reduce(vcat, [[o + 1, o + 2] for o in lay.toffs]; init = Int[])))
     end
     slow = setdiff(1:lay.M, fast)
     upset = Set(lay.upper)
@@ -447,6 +449,7 @@ function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
     # Hermite-Simpson stage value at the midpoint
     xa = sol.z[i][inf.slow]; xb = sol.z[i+1][inf.slow]
     xm = 0.5 .* (xa .+ xb) .+ (h / 8) .* (Bs[1] * xa .- Bs[3] * xb)
+    lay = block_layout(cls, ch)
     out = zeros(4)
     for (q, (xq, r)) in enumerate(((xa, ra), (xm, rm), (xb, rb)))
         xp = Bs[q] * xq
@@ -456,6 +459,11 @@ function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
         wgt = ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2         # Simpson weight of r^2 dr
         for b in 1:K
             out .+= wgt .* collect(point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous))
+        end
+        for (tt, l) in enumerate(ch.tdeg)
+            o = lay.toffs[tt]
+            W = sc.Sd[2] * z[o+1]; Wp = sc.Sd[2] * zp[o+1] / sc.R0
+            out .+= wgt .* toroidal_densities(mts[q], r, l, ω, W, Wp)
         end
     end
     return out

@@ -15,8 +15,7 @@ Face-node specification of the interior `p` at frequency ω > 0 on the grid spac
 """
 function face_spec_at(ω::Float64, p, o)
     μc, κc, κdc, μ_core, κ_core = o.moduli(ω)
-    αB = 1 .- κdc ./ κc                                    # Biot coefficient (face_spec recomputes it per point)
-    return face_spec(ω, p.r, p.ρ, p.η, μc, κc, κdc, αB, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, μ_core, κ_core;
+    return face_spec(ω, p.r, p.ρ, p.η, μc, κc, κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, μ_core, κ_core;
                      o.kw...)
 end
 
@@ -46,19 +45,20 @@ end
 
 
 """
-    forced_response(σ, p, o, n, radii) -> NamedTuple
+    forced_response(σ, p, o, n, radii; chain=nothing) -> NamedTuple
 
-Response of the column on the node radii `radii` to a unit degree-n forcing at frequency σ >= 0 [rad s^-1]: Love number
+Response of the column on the node radii `radii` to a unit degree-n forcing at frequency σ >= 0 [rad s^-1] (with the
+degrees of `chain` in a rotating body, `rotating_chain`): Love number
 `k`, heating profile `prf` and channel profiles `ch` (4 x layers) per unit volume of the interior layers, scaled so that
 their volume integral is the energy closure times the tidal work -pref(n, σ) Im k, and the acceptance diagnostics
 `closure`, `passive`, `finite`. A zero frequency is solved at 1e-14 rad/s and returns Re k only.
 """
-function forced_response(σ::Float64, p, o, n::Int, radii)
+function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static = σ < 1e-18
     ω = static ? 1e-14 : σ
     fs = face_spec_at(ω, p, o)
     radii === nothing || (fs = with_nodes(fs, radii))
-    c = face_solve_column(fs; n=n, cell_rule=o.cell_rule)
+    c = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain)
     k = ComplexF64(c.k)
     Nl = length(p.ρ)
     if static

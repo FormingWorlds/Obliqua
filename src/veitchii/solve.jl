@@ -10,14 +10,14 @@
 #   - gravity is that of the interpolated density (exact enclosed mass).
 
 """
-    face_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
+    face_spec(ω, r, ρ, η, μc, κc, κdc, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
 
 Face-node column at forcing frequency ω (per input layer: boundaries r, density, viscosity, complex moduli at ω, melt
-modulus, porosity, permeability; scalars ηl, core values). `αB` is not used (recomputed as 1 - κd / κs at every point).
+modulus, porosity, permeability; scalars ηl, core values). The Biot coefficient is 1 - κd / κs of the node moduli.
 Keywords: drag rate `σ_R`, initial grid spacing `dr_min` / `dr_max`, `core`, `inertial_terms`, `porosity_thresh`,
 `slip`, `pores`, `visc_fluid`, `fluid_criterion`; `min_cells=1`: least number of
 cells per piece; `drag=:horizontal`: the drag rate
-σ_R acts on the tangential motion V only, as in thin-shell tidal models; `:isotropic` also
+σ_R acts on the tangential motion (spheroidal V and toroidal W) only, as in thin-shell tidal models; `:isotropic` also
 on the radial motion U (a frictional force -σ_R u, as Ogilvie 2009 eq. 7); `radial_inertia=true`: false drops the
 radial acceleration in the fluid (hydrostatic, as the Laplace tidal equations; the drag terms are kept).
 `profile=:limited` (config key `veitchii.profile`): the limited profile (`common.limited_faces`), a step between
@@ -29,7 +29,7 @@ NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundarie
 of every node), `scales`, `M_tot`, core values and type, `inertial_terms`, `slip`, `pores`.
 """
 function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::AbstractVector, μc::AbstractVector,
-                   κc::AbstractVector, κdc::AbstractVector, αB::AbstractVector, κl::AbstractVector, ηl::Real,
+                   κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector, ηl::Real,
                    ϕ::AbstractVector, k::AbstractVector, m_core::Real, ρ_core::Real, μ_core::Number, κ_core::Number;
                    σ_R::Real = 1e-4, dr_min::Integer = 300, dr_max::Integer = 3000, core::String = "liquid",
                    inertial_terms::Bool = true, porosity_thresh::Real = 0.0,
@@ -178,7 +178,8 @@ end
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
 Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node. For a chain (`n` a `Chain`)
-the rows of every degree, block by block; `core_info` is then the vector of the per-degree infos.
+the rows of every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the
+vector of the per-degree infos.
 """
 function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     fg = fs.grid; sc = fs.scales
@@ -199,7 +200,11 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
         MN == 8 && put!(4, SR)
         push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
     end
-    nblocks(ch) == 1 && return Bs[1], infos[1], Bts[1], bts[1]
+    # toroidal blocks: no traction on the mantle side of the core and at the surface (W free)
+    for _ in ch.tdeg
+        push!(Bs, ComplexF64[0 1]); push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
+    end
+    single(ch) && return Bs[1], infos[1], Bts[1], bts[1]
     return blockdiag(Bs), infos, blockdiag(Bts), reduce(vcat, bts)
 end
 
@@ -234,6 +239,17 @@ function face_states(fs, z, n = 2)
     return ys, ws
 end
 
+# physical toroidal states of a chain: ts[t] = 2 x N (W [m], T [Pa], scaled as V and Y)
+function toroidal_states(fs, z, ch::Chain)
+    N = length(fs.grid.r); Sd = fs.scales.Sd
+    ts = [zeros(ComplexF64, 2, N) for _ in ch.tdeg]
+    for i in 1:N, t in eachindex(ch.tdeg)
+        o = block_layout(fs.grid.types[i], ch).toffs[t]
+        ts[t][1, i] = Sd[2] * z[i][o+1]; ts[t][2, i] = Sd[4] * z[i][o+2]
+    end
+    return ts
+end
+
 """
     face_solve(fs, n=2; cell_rule=:trapezoid, core_route=:auto, kwargs...)
 
@@ -257,7 +273,8 @@ P, R; R = W / phi at mush nodes), `w` (melt flux W at the nodes, zero elsewhere)
 `r` (node radii), `types`, `finite`, `r_top`, `nfast` (fast modes per gap of a fitted cell, else 0), `cellinfo`
 (per gap: nothing for a plain cell, else the data the heating needs), `slaving` (per-node slaving data), `rule`, `n`;
 for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, default [n]; block order as given) also
-`chain`, `ks`, `hs`, `ys`, `ws` per degree, and `k`, `h`, `y`, `w` are those of degree n.
+`chain`, `ks`, `hs`, `ys`, `ws` per degree, `ts` (toroidal W and T per toroidal degree, 2 x N), and `k`, `h`, `y`,
+`w` are those of degree n.
 """
 function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
                     degrees = nothing, forced = nothing, chain = nothing, timer = nothing, elimination::Symbol = :auto,
@@ -296,8 +313,9 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     ks = [ys[b][5, N] - (l in ch.forced ? 1 : 0) for (b, l) in enumerate(ch.degrees)]
     hs = [fs.mat[N].g * ys[b][1, N] for b in eachindex(ch.degrees)]
     bn = something(findfirst(==(n), ch.degrees), 1)
+    ts = toroidal_states(fs, z, ch)
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
             finite = all(isfinite, z[N]), r_top = fg.r[N], core = core_info, nfast = nfast, cellinfo = cellinfo,
-            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, slaving = sdiag)
+            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag)
 end

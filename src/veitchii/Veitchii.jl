@@ -13,7 +13,8 @@
 #   material.jl   interior profile at any radius, class pieces (fluid, mush, solid), material at a point
 #   grid.jl       face grid of the pieces
 #   cells.jl      cell equations (trapezoid, Hermite-Simpson), scales, interface links
-#   chain.jl      node matrices of a chain of uncoupled degrees (block diagonal)
+#   chain.jl      node matrices and links of a chain of degrees
+#   coriolis.jl   rotating chains: toroidal blocks and the Coriolis coupling
 #   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off
 #   sweep.jl      block recursion (Henyey) over the nodes
 #   solve.jl      face_spec, core and surface rows, face_solve
@@ -37,13 +38,14 @@ module Veitchii
     using LinearAlgebra
     using Printf
 
-    export face_spec, face_solve, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
+    export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
 
     include("equations.jl")
     include("material.jl")
     include("grid.jl")
     include("cells.jl")
     include("chain.jl")
+    include("coriolis.jl")
     include("fitted.jl")
     include("sweep.jl")
     include("solve.jl")
