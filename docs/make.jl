@@ -36,6 +36,8 @@ format = Documenter.HTML(
         "assets/os-tabs.js",
         "assets/results.css",
         "assets/results.js",
+        "assets/theory_tree.css",
+        "assets/theory_tree.js",
     ]
 )
 

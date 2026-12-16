@@ -12,17 +12,14 @@
 """
     face_spec(ω, r, ρ, η, μc, κc, κdc, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
 
-Face-node column at forcing frequency ω (per input layer: boundaries r, density, viscosity, complex moduli at ω, melt
-modulus, porosity, permeability; scalars ηl, core values). The Biot coefficient is 1 - κd / κs of the node moduli.
-Keywords: drag rate `σ_R`, initial grid spacing `dr_min` / `dr_max`, `core`, `inertial_terms`, `porosity_thresh`,
-`slip`, `pores`, `visc_fluid`, `fluid_criterion`; `min_cells=1`: least number of
-cells per piece; `drag=:horizontal`: the drag rate
-σ_R acts on the tangential motion (spheroidal V and toroidal W) only, as in thin-shell tidal models; `:isotropic` also
-on the radial motion U (a frictional force -σ_R u, as Ogilvie 2009 eq. 7); `radial_inertia=true`: false drops the
-radial acceleration in the fluid (hydrostatic, as the Laplace tidal equations; the drag terms are kept).
-`profile=:limited` (config key `veitchii.profile`): the limited profile (`common.limited_faces`), a step between
-uniform layers at their face and a smooth front continuous; `:layers` constant per layer (as `fluid1d_relax`);
-`:interpolated` linear between all centres (not a config value: the smooth profile of the discretisation tests).
+Face-node column at forcing frequency ω. Per input layer: boundaries r, density, viscosity, complex moduli at ω, melt
+modulus, porosity, permeability; then the melt viscosity ηl and the core values. The Biot coefficient is
+1 - κd / κs of the node moduli.
+
+Keywords that select a physical limit (`drag`, `radial_inertia`, `porosity_thresh`, `σ_R`, `core`, `inertial_terms`)
+are explained in the docs, Reference > Model overview. The others set the grid (`dr_min`, `dr_max`, `min_cells`), the
+interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`, `fluid_criterion`) and the material profile
+(`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant per layer, `:interpolated` for tests).
 
 # Returns
 NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundaries), `grid` (FaceGrid), `mat` (material
