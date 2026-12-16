@@ -110,7 +110,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_OB,  "table_rtol_k",    1e-3,        nothing,       "",           "tables",                            "Table tolerance on the sums of Im k PROTEUS forms"),
     ConfigKey(SEC_OB,  "table_rtol_h",    1e-2,        nothing,       "",           "tables",                            "Table tolerance on the heating distribution"),
     ConfigKey(SEC_OB,  "table_dx0",       0.5,         nothing,       "",           "tables",                            "Initial table spacing in ln(sigma)"),
-    ConfigKey(SEC_OB,  "table_prior",     true,        BOOLS,         "",           "tables",                            "Start from the previous call's table (same output folder)"),
+    ConfigKey(SEC_OB,  "table_prior",     false,       BOOLS,         "",           "tables",                            "Start from the previous call's table (same output folder), results then depend on earlier calls"),
     # rheology
     ConfigKey(SEC_OB,  "material_mu",     REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the shear modulus"),
     ConfigKey(SEC_OB,  "material_k",      REQUIRED,    MATERIALS,     "",           "moduli",                            "Rheology of the bulk (two-phase models: drained) modulus"),

@@ -68,7 +68,8 @@ end
 """
     PRIORS
 
-Frequency table of the latest call per (output folder, model, degree), the prior of the next call's table.
+Frequency table of the latest call per (output folder, model, degree), the prior of the next call's table with `table_prior` (off by default: the
+result then depends on the earlier calls).
 """
 const PRIORS = Dict{Tuple{String,String,Int},Any}()
 const PRIORS_LOCK = ReentrantLock()

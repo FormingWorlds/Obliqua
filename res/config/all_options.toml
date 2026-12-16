@@ -61,7 +61,7 @@ version = "1.0"                 # Version of this configuration file
         table_rtol_k = 1e-3     # Table tolerance on the sums of Im k that PROTEUS forms
         table_rtol_h = 1e-2     # Table tolerance on the heating distribution
         table_dx0   = 0.5       # Initial table spacing in ln(sigma)
-        table_prior = true      # Start from the previous call's table (same output folder)
+        table_prior = false     # Start from the previous call's table (same output folder), results then depend on earlier calls
         
         material_mu = "andrade" # Rheology of the complex shear modulus ("elastic", "maxwell", "andrade", "burgers", "sundberg-cooper", "voigt", "newton")
         material_k  = "andrade" # Rheology of the complex bulk modulus (same options)
