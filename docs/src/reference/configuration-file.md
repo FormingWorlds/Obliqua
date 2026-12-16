@@ -238,6 +238,8 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `profile` | str | Optional, default `"limited"`. Material between the layer centres: `"limited"` is a limited profile (`common.limited_faces`), in which a step between uniform layers stays at their face and a smooth front moves continuously with the layer values; `"layers"` keeps the values constant per layer. |
 | `grid_tol` | float | Optional, default `1e-3`. Tolerance of the adapted grid on Im k and the heating. |
 | `grid_edges` | bool | Optional, default `true`. Keep the interior layer edges as grid nodes. |
+| `coriolis` | str | Optional, default `"none"`. Coriolis force of the spin (`axial`): `"none"`, `"full"`, or `"traditional"` (the tangential part only). With the force on, each mode (n, m) couples the spheroidal degrees of the parity of n and the toroidal degrees of the other parity up to `n_max`, and the response depends on m and on the sign of the forcing frequency. |
+| `n_max` | int | Optional, default `12`. Highest degree coupled by the Coriolis force; at least every degree in `n`. The cost of a solve grows faster than the square of the number of degrees. |
 
 ```@raw html
 </div>

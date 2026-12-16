@@ -323,7 +323,7 @@ spectrum_path(model, c, spec) = model == "veitchii" || tables_on(model, c, spec)
 """
     solve_spectrum_segment!(out, s, spec, p, b, mod, c)
 
-Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc) in one call (`solve_spectrum!`), with
+Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc, axial) in one call (`solve_spectrum!`), with
 frequency tables when `tables_on`: Love numbers into `out.kT` (no load Love number), heating per unit forcing into
 `out.prf`, and the channels (shear, bulk, Darcy, drag) into the one-cell maps `out.mμ`, `out.mκ`, `out.ml`, `out.md`.
 The cap on the Love numbers (cap_LN) and the energy rescaling (enforce_ec) are applied per mode inside `solve_spectrum!`.
@@ -337,7 +337,8 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     Nσ, Nl = length(σ_range), s.i_end - s.i_start + 1
 
     # response function for this model
-    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range) :
+    rot = s.model == "veitchii" && c.veitchii.coriolis !== :none && get(spec, :axial, 0.0) != 0
+    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0) :
            s.model == "fluid1d-relax" ? fluid1d_relax_response(s, p, b, mod, c) :
            throw(ArgumentError("solve_spectrum_segment!: no table response for $(s.model)"))
     
@@ -348,7 +349,8 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     i0, i1 = s.i_start, s.i_end
     # solve the spectrum
     so = (tables = tables_on(s.model, c, spec), rtol_k = c.table_rtol_k, rtol_h = c.table_rtol_h, dx0 = c.table_dx0,
-          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model)
+          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model,
+          rot = rot)
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
 
@@ -366,12 +368,13 @@ end
 
 
 """
-    veitchii_response(p, b, mod, c, σ_range) -> resp(n, σ)
+    veitchii_response(p, b, mod, c, σ_range; axial=0.0) -> resp(n, σ; m, g)
 
 Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the grid adapted for this call (from the
-previous call's grid).
+previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
+rotating chain of (n, m) up to `c.veitchii.n_max`, spinning at g * axial (`solve_spectrum!` passes g = -1 for σ < 0).
 """
-function veitchii_response(p, b, mod, c, σ_range)
+function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     function moduli(ω)
         m = moduli_at(ω, p, c, mod)
         return m.μc, m.κc, m.κdc, m.μ_core, m.κ_core
@@ -392,8 +395,12 @@ function veitchii_response(p, b, mod, c, σ_range)
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)
 
+    # Coriolis coupling: the chain of degrees of one forced mode
+    full = v.coriolis === :full
+    chain(n, m, g) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, v.n_max; Ω = g * axial, full = full)
+
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call
-    return (n, σ) -> Veitchii.forced_response(σ, pv, ov, n, radii)
+    return (n, σ; m = -1, g = 1) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g))
 end
 
 

@@ -7,9 +7,10 @@ CollapsedDocStrings = true
 # Whole column - Veitchii
 
 Veitchii computes the tidal response of the whole interior, solid, mush and fluid layers from the core to the surface,
-in one radial column for every mode of the tidal spectrum. It solves the equations of [Solid-Phase - fluid1d_relax](@ref):
+in one radial column for every mode of the tidal spectrum. It solves the equations of [Whole column - fluid1d-relax](@ref):
 a viscoelastic solid, a two-phase (Biot) mush with Darcy flow and the melt flux $W = \phi R$ as state, a fluid with
-Rayleigh drag on the tangential motion, self-gravity, and a liquid or solid core. It differs in how the column is
+Rayleigh drag on the tangential motion, self-gravity, a liquid or solid core, and optionally the Coriolis force of the
+spin (see [Rotation](#Rotation)). It differs in how the column is
 discretised and how the spectrum is evaluated:
 
 - **Material at any radius.** The interior profile is a limited profile through the layer centres
@@ -55,11 +56,32 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | :--- | :--- | :--- |
 | `grid_tol` | `1e-3` | Tolerance of the adapted grid on Im k and on the heating. |
 | `grid_edges` | `true` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
+| `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
+| `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`. |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
 `visc_l`, the solid keys `dr_min` and `dr_max` (the grid before adaptation), `core`, `inertial_terms` and
 `porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`.
+
+## Rotation
+
+With `coriolis = "full"` the momentum equation carries the Coriolis force 2 i σ ρ Ω ẑ × u of the spin Ω (`axial`), on
+the whole mixture (the relative melt flow of a mush feels no Coriolis force). At fixed order m the force couples the
+forced degree n to the spheroidal degrees of its parity and the toroidal degrees of the other parity (for m = n = 2:
+S2, T3, S4, T5, ...), up to `n_max`. Every node then carries the states of all these degrees: one spheroidal block per
+spheroidal degree and a toroidal block (displacement W, traction T) per toroidal degree. The toroidal interfaces follow
+the slip condition of the spheroidal ones (with `slip = "freeslip"`, T = 0 on both sides of a fluid face), and T = 0 on
+the mantle side of the core and at the surface. `"traditional"` keeps the tangential part of the force only.
+
+The response then depends on m and on the sign of σ, so there is one frequency table per (n, m, sign of σ). A mode at
+σ < 0 is solved at |σ| with the spin reversed and conjugated, k(σ; Ω) = conj k(-σ; -Ω); for m = 0 the response is even
+in Ω and both signs share one table. Static modes (σ = 0) feel no Coriolis force and are solved without it. The Coriolis
+force does no work, so the heating still equals the tidal work of the forced degree, and the toroidal flow adds to the
+shear and drag channels.
+
+Cost per solve on the test stack of the unit tests (1000 m grid, slaved rule), against 0.013 s for the degree alone:
+0.15 s at `n_max = 6`, 0.66 s at 12, 2.6 s at 20. In that stack (2Ω/σ = 20) Im k changes by 2e-5 from `n_max = 8` to 12.
 
 ## Classes and drag
 
@@ -97,7 +119,9 @@ The first call in a Julia session includes about 45 s of compilation.
 
 ## Limits
 
-- No Coriolis force: the response is that of a non-rotating column.
+- With rotation, the grid is still adapted to the non-rotating degree-2 response.
+- With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
+  out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
 - The grid error estimate works with fitted cells (the fast modes propagated exactly) rather than with the slaved
   cells it then solves on.
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it

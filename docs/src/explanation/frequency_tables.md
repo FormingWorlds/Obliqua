@@ -16,6 +16,10 @@ Without rotation the response depends on |σ| only, through k(-σ) = conj k(σ):
 |σ| covers every order and sign. A zero frequency (the m = 0, s = 0 mode, and m Ω = s n at synchronous rotation) is
 solved on its own, at the relaxed limit, and gives Re k only.
 
+With the Coriolis force of Veitchii (`veitchii.coriolis`) the response also depends on the order m and on the sign of σ:
+one table per (n, m, sign of σ), a mode at σ < 0 solved at |σ| with the spin reversed, k(σ; Ω) = conj k(-σ; -Ω), and
+one table for both signs at m = 0, where the response is even in Ω.
+
 #### Sampling
 
 The starting samples are the targets nearest to a grid of spacing `table_dx0` in ln σ. In every interval between

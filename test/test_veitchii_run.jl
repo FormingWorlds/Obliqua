@@ -110,6 +110,33 @@ using Obliqua
         @test maximum(abs.(real.(k2) .- real.(k)) ./ abs.(real.(k))) < 1e-4
     end
 
+    @testset "rotation: Coriolis force through run_tides" begin
+        # synchronous spin (2Ω/σ up to 2) on this solid and mush interior: a small change (measured 9.0e-6 in the
+        # power, up to 1.0e-4 in Im k), the heating still the tidal work of every mode
+        out = mktempdir()
+        cfg(cor; o = mktempdir()) = (c = config("veitchii"; spectrum = :all, out = o,
+                                                veitchii = Dict{String,Any}("coriolis" => cor, "n_max" => 6));
+                                     c["orbit"]["obliqua"]["enforce_ec"] = true; c)
+        _, blk0, nmk, σ, k0 = run(cfg("none"))
+        prf, blk, _, _, k = run(cfg("full"; o = out))
+        live = abs.(σ) .> 1e-18
+        @test 1e-7 < abs(blk / blk0 - 1) < 1e-3
+        @test isapprox(sum(prf .* rho .* dv), blk; rtol = 1e-8)
+        @test all(sign.(σ[live]) .* imag.(k[live]) .<= 0)
+        @test k[.!live] == k0[.!live]                          # static modes: no Coriolis force
+        # one table per (n, m, sign of σ); m = 0 shares one table for both signs
+        @test sort([q[3:5] for q in keys(Obliqua.PRIORS) if q[1] == out]) == [(2, 0, 1), (2, 2, -1), (2, 2, 1)]
+        # prograde and retrograde m = 2 modes at the same |σ| differ (measured 1.2e-5 in Re k); without rotation
+        # they are conjugates
+        i = findfirst(==((2, 2, -3)), nmk); j = findfirst(==((2, 2, 7)), nmk)
+        @test σ[i] ≈ -σ[j]
+        @test k0[i] ≈ conj(k0[j]) rtol = 1e-12
+        @test abs(real(k[i]) - real(k[j])) > 1e-6
+        # traditional approximation: close to the full force here (measured 2.3e-7 in the power), not identical
+        _, blkt, _, _, kt = run(cfg("traditional"))
+        @test 0 < abs(blkt / blk - 1) < 1e-5 && kt != k
+    end
+
     @testset "fluid1d-relax: tables against direct solves" begin
         # "auto" leaves fluid1d-relax on direct solves (one per distinct mode, full maps): bit-identical to false
         cfg(t) = (c = config("fluid1d-relax"; spectrum = :all); c["orbit"]["obliqua"]["enforce_ec"] = true;

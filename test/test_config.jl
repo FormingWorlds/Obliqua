@@ -176,5 +176,16 @@ using Obliqua
         o["veitchii"] = Dict{String,Any}("grid_tol" => 1e-3, "profile" => "layers")
         c = Obliqua.read_config(cfg)
         @test c.veitchii.grid_tol ≈ 1e-3 && c.veitchii.profile === :layers
+        # Coriolis keys: off by default (n_max then unused), on with n_max at least every forcing degree
+        @test c.veitchii.coriolis === :none && c.veitchii.n_max == 0
+        o["veitchii"]["coriolis"] = "traditional"; o["veitchii"]["n_max"] = 6
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6
+        for bad in (1, 6.5, "6")
+            o["veitchii"]["n_max"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
+        @test_throws ArgumentError Obliqua.read_config(cfg)
     end
 end

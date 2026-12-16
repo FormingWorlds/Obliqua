@@ -296,7 +296,7 @@ module Obliqua
         # every frequency (segments.jl, driver.jl)
         _, _, _, is_seg, segments = get_layers(p.r, labels; min_frac=c.min_frac)
         is_seg, segments, models = assign_segments(is_seg, segments, c)
-        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc))
+        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial))
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
         # S5: total Love number from the segments, then the passivity check (segments.jl)

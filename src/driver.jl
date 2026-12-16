@@ -68,9 +68,10 @@ end
 """
     PRIORS
 
-Frequency table of the latest call per (output folder, model, degree), the prior of the next call's table.
+Frequency table of the latest call per (output folder, model, degree, order, spin sign), the prior of the next call's
+table (order -1 and sign 1 without rotation).
 """
-const PRIORS = Dict{Tuple{String,String,Int},Any}()
+const PRIORS = Dict{Tuple{String,String,Int,Int,Int},Any}()
 const PRIORS_LOCK = ReentrantLock()
 
 
@@ -122,12 +123,34 @@ end
 
 
 """
+    spectrum_groups(nmk, σ_range, rot) -> Vector{Tuple{Tuple{Int,Int,Int},Vector{Int}}}
+
+Modes that share one set of solves, keyed (n, m, g). Without rotation the response depends on n and |σ| only: one
+group per degree (m = -1, g = 1), using k(-σ) = conj k(σ). With rotation it also depends on m and on the sign of σ:
+by the mirror symmetry k(σ; Ω) = conj k(-σ; -Ω) a mode at σ < 0 is solved at |σ| with the spin reversed (g = -1);
+for m = 0 the response is even in Ω, so both signs share g = 1.
+"""
+function spectrum_groups(nmk, σ_range, rot::Bool)
+    keys_ = Tuple{Int,Int,Int}[]
+    groups = Dict{Tuple{Int,Int,Int},Vector{Int}}()
+    for i in eachindex(nmk)
+        n, m, _ = nmk[i]
+        key = rot ? (n, m, m == 0 || σ_range[i] >= 0 ? 1 : -1) : (n, -1, 1)
+        haskey(groups, key) || (push!(keys_, key); groups[key] = Int[])
+        push!(groups[key], i)
+    end
+    return [(key, groups[key]) for key in keys_]
+end
+
+
+"""
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hansen, ecc, dv, R, o)
 
 Love numbers `k_mode`, heating profiles `prf_mode` (modes x layers) and channel profiles `ch_mode` (modes x 4 x layers)
-per unit forcing of every mode, from `resp(n, σ)`, the response of a model without rotation to a unit degree-n forcing
-at σ >= 0 (fields k, prf, ch, closure, passive, finite). Uses k(-σ) = conj k(σ): one set of solves per degree over the
-distinct |σ|, a zero frequency solved on its own (Re k only).
+per unit forcing of every mode, from `resp(n, σ)`, the response to a unit degree-n forcing at σ >= 0 (fields k, prf,
+ch, closure, passive, finite). Uses k(-σ) = conj k(σ): one set of solves per group of `spectrum_groups` over the
+distinct |σ|, a zero frequency solved on its own (Re k only). With `o.rot` (a rotating body) the response is
+`resp(n, σ; m, g)`, that of order m with the spin times g.
 - `o.tables`: the response is solved at a subset of the frequencies and the rest predicted by rational fits
   (`response.build_table`), with the tolerance (`o.rtol_k`, `o.rtol_h`) set on the sums PROTEUS forms
   (`sum_coefficients`) and, with `o.prior`, the table of the previous call of the same output folder (`o.key`) as
@@ -139,11 +162,12 @@ the tidal work of its (capped) Love number. Model `o.model` names the warnings.
 function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hansen, ecc, dv, R, o)
     capped(k, n) = o.cap_LN ? cap_lovenumber(precc(k), n) : k
 
-    # without rotation the response depends on n and |σ| only (not on m): one pass per degree covers all its modes
-    for n in unique(first.(nmk))
-        modes = [i for i in eachindex(nmk) if nmk[i][1] == n]
+    rot = get(o, :rot, false)
+    for ((n, m, g), modes) in spectrum_groups(nmk, σ_range, rot)
+        # response of the group at σ >= 0
+        rg(σ) = rot ? resp(n, σ; m = m, g = g) : resp(n, σ)
 
-        # static modes (σ = 0: m = 0, s = 0, or m Ω = s n at synchronous rotation)
+        # static modes (σ = 0: m = 0, s = 0, or m Ω = s n at synchronous rotation); the Coriolis force vanishes there
         for i in modes
             abs(σ_range[i]) < 1e-18 && (k_mode[i] = resp(n, 0.0).k)
         end
@@ -155,7 +179,7 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
             # one solve per distinct |σ| (symmetry)
             σu = unique(abs.(σ_range[live]))
             # threaded_collect on the distinct frequencies
-            res = threaded_collect(σ -> resp(n, σ), σu)
+            res = threaded_collect(rg, σu)
             # report the checks on the raw responses
             report_checks(res, σu, o.model)
             # associate each frequency with its index in the results
@@ -188,7 +212,7 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
         # the function to evaluate at each frequency, returning the three things above
         function fx(x)
             σ = exp(x)
-            r = resp(n, σ)
+            r = rg(σ)
             lock(() -> (diag[σ] = r), lk)
             total = sum(r.prf .* dv)        # heating power per unit forcing [W]
             q = zeros(Float64, 5, Nl)
@@ -201,8 +225,8 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
             return (r.k, q, c)
         end
 
-        # the previous call's table of the same output folder, model and degree starts this one (`o.prior`)
-        pkey = (String(o.key), String(o.model), n)
+        # the previous call's table of the same output folder, model and group starts this one (`o.prior`)
+        pkey = (String(o.key), String(o.model), n, m, g)
         prior = o.prior ? lock(() -> get(PRIORS, pkey, nothing), PRIORS_LOCK) : nothing
         
         # the tolerance is set on the sums PROTEUS forms from the Love numbers
@@ -217,8 +241,8 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
         # report the checks on the raw responses at the solved frequencies
         σd = collect(keys(diag))
         report_checks([diag[s] for s in σd], σd, o.model)
-        @info @sprintf("%s (n = %d): %d solves for %d modes (%d distinct |σ|)", o.model, n, table.n_solves,
-                       length(live), table.n_targets)
+        @info @sprintf("%s (n = %d%s): %d solves for %d modes (%d distinct |σ|)", o.model, n,
+                       rot ? @sprintf(", m = %d, spin sign %+d", m, g) : "", table.n_solves, length(live), table.n_targets)
 
         # every forced mode from the table: k, then the heating as c x work x shares
         for i in live

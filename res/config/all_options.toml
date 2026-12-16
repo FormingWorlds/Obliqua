@@ -154,6 +154,8 @@ version = "1.0"                 # Version of this configuration file
             profile     = "limited" # "limited" (limited profile through the layer centres) or "layers" (constant per layer)
             grid_tol    = 1e-3      # Tolerance of the adapted grid on Im k and the heating
             grid_edges  = true      # Keep the interior layer edges as grid nodes
+            coriolis    = "none"    # Coriolis force of the spin: "none", "full", or "traditional" (no radial part)
+            n_max       = 12        # Highest degree coupled by the Coriolis force (with coriolis on)
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak
