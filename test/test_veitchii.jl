@@ -1,6 +1,5 @@
 using Test
 using LinearAlgebra
-using Random
 using Obliqua
 using Obliqua.constants
 
@@ -996,12 +995,14 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     @testset "slaved mush: pore-pressure pairs eliminated inside mush runs" begin
         # constant matrix with a fast 2 x 2 block per degree (eigenvalues +-2.8e3 against a slow spectrum of order 1):
         # the fixed point of the slaving map is the invariant subspace, and every order gains |slow| / |fast| ~ 1.4e-3
-        # in the slow eigenvalues of the reduced matrix (measured 8.5e-7, 2.2e-9, 1.9e-12 for orders 0, 1, 2)
-        Random.seed!(42)
+        # in the slow eigenvalues of the reduced matrix (measured 9.9e-7, 1.4e-9, 1.7e-12 for orders 0, 1, 2)
         ch = FC.Chain([2, 4], [2])
         ss = FC.SlaveSpec(:mush, ch); slow, fast = ss.slow, ss.fast
         @test fast == [4, 8, 12, 16] && slow == setdiff(1:16, fast)
-        A = randn(ComplexF64, 16, 16)
+        # irregular but deterministic entries of unit variance (Weyl sequences, as in test_profile_coupling.jl); many
+        # constant pairs give a near-singular matrix (k a mod 1 is linear in k between wraps), (√2, √3) gives |λ| >= 0.6
+        weyl(n, a) = mod.((1:n) .* a, 1.0)
+        A = reshape(sqrt(6) .* complex.(weyl(256, sqrt(2)) .- 0.5, weyl(256, sqrt(3)) .- 0.5), 16, 16)
         A[fast, fast] .= 0
         for b in 0:1
             A[fast[2b+1:2b+2], fast[2b+1:2b+2]] .= [0.3 4e3; 2e3 -0.2]
