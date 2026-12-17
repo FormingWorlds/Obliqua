@@ -5,21 +5,20 @@ An eccentric orbit forces the body at many frequencies σ = mΩ - s n: the Hanse
 response of the interior, the Love number k(σ) and the radial distribution of the heating. With tables on, a model
 solves the spectrum of a segment at a subset of the forcing frequencies and interpolates the rest
 (`response.build_table`, called from `solve_spectrum!` in `src/driver.jl`). The key `tables` of `[orbit.obliqua]`
-switches them: `"auto"` (default) for Veitchii only (blocked for now, so no tables), `true` for every model with
+switches them: `"auto"` (default) for Veitchii only (see [Whole column - Veitchii](@ref)), `true` for every model with
 a table response (Veitchii and fluid1d-relax so far), `false` for none. A model with tables on returns radial channel
 profiles, not angular maps.
 Every sample is one of the requested frequencies, so the modes that were solved are exact.
-
-```@raw html
-<!-- Restore with the Veitchii code:
-`"auto"` (default) for Veitchii only (see [Whole column - Veitchii](@ref)) -->
-```
 
 #### One table per degree
 
 Without rotation the response depends on |σ| only, through k(-σ) = conj k(σ): one table per degree over the distinct
 |σ| covers every order and sign. A zero frequency (the m = 0, s = 0 mode, and m Ω = s n at synchronous rotation) is
 solved on its own, at the relaxed limit, and gives Re k only.
+
+With the Coriolis force of Veitchii (`veitchii.coriolis`) the response also depends on the order m and on the sign of σ:
+one table per (n, m, sign of σ), a mode at σ < 0 solved at |σ| with the spin reversed, k(σ; Ω) = conj k(-σ; -Ω), and
+one table for both signs at m = 0, where the response is even in Ω.
 
 #### Sampling
 

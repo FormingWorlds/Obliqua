@@ -57,6 +57,38 @@ using LinearAlgebra: BLAS
         end
     end
 
+    @testset "solve_spectrum!: groups of a rotating body" begin
+        # grouping: per degree without rotation; per (n, m, sign of σ) with it, m = 0 sharing one group
+        nmk = [(2, 0, -1), (2, 0, 1), (2, 2, 1), (2, 2, 3), (3, 2, 1)]
+        σ = [1e-6, -1e-6, 2e-6, -2e-6, 3e-6]
+        @test Obliqua.spectrum_groups(nmk, σ, false) == [((2, -1, 1), [1, 2, 3, 4]), ((3, -1, 1), [5])]
+        @test Obliqua.spectrum_groups(nmk, σ, true) ==
+              [((2, 0, 1), [1, 2]), ((2, 2, 1), [3]), ((2, 2, -1), [4]), ((3, 2, 1), [5])]
+        @test isempty(Obliqua.spectrum_groups(Tuple{Int,Int,Int}[], Float64[], true))
+        # a response odd in the spin: σ < 0 takes the conjugate of the response with the spin reversed (g = -1), and
+        # the static mode is solved without rotation
+        calls = Tuple{Int,Int,Int}[]; lk = ReentrantLock()     # the driver may call resp from several threads
+        function resp(n, σ; m = -1, g = 0)
+            lock(() -> push!(calls, (n, m, g)), lk)
+            kr = ComplexF64(0.3 + 0.01 * m * g, σ == 0 ? 0.0 : -1e-3 * (1 + 0.1 * g))
+            return (k = kr, prf = [1.0, 1.0], ch = fill(0.5, 4, 2), closure = 1.0, passive = true, finite = true)
+        end
+        nmk = [(2, 2, 1), (2, 2, 3), (2, 2, 2), (2, 0, 1), (2, 0, -1)]
+        σ = [1e-6, -1e-6, 0.0, 1e-6, -1e-6]
+        k, prf, ch = zeros(ComplexF64, 5), zeros(5, 2), zeros(5, 4, 2)
+        o = (tables = false, enforce_ec = true, cap_LN = false, key = "test_driver", model = "veitchii", rot = true)
+        Obliqua.solve_spectrum!(k, prf, ch, resp, nmk, σ, ones(5), 0.1, [1.0, 1.0], 6e6, o)
+        @test k[1] ≈ 0.32 - 1.1e-3im && k[2] ≈ conj(0.28 - 0.9e-3im)
+        @test k[3] ≈ 0.3 && (2, -1, 0) in calls                  # static: the non-rotating response
+        @test k[4] ≈ 0.3 - 1.1e-3im && k[5] ≈ conj(k[4])         # m = 0: one group, g = 1
+        @test all(sign.(σ) .* imag.(k) .<= 0)
+        # discrimination: without rotation the two m = 2 modes are conjugates of one response
+        k0 = zeros(ComplexF64, 5)
+        Obliqua.solve_spectrum!(k0, zeros(5, 2), zeros(5, 4, 2), (n, σ) -> resp(n, σ), nmk, σ, ones(5), 0.1,
+                                [1.0, 1.0], 6e6, merge(o, (rot = false,)))
+        @test k0[2] ≈ conj(k0[1]) && abs(k[2] - k0[2]) > 1e-3
+    end
+
     @testset "threaded loop" begin
         # every index visited once, results independent of the number of threads
         x = zeros(100)

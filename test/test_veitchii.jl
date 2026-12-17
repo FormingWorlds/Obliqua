@@ -1,0 +1,1151 @@
+using Test
+using LinearAlgebra
+using Obliqua
+using Obliqua.constants
+
+# Tests of the Veitchii column (src/veitchii/: material as a function of radius, nodes on cell faces, block recursion
+# for any node size), against
+#   1. the layer interpolation of the centre-node column (same values at the same radii) and the exact enclosed mass;
+#   2. class boundaries located on the continuous profile (fluid base, porosity threshold) and the grid built on them
+#      (a node on every knot, a double node at every interface);
+#   3. the exact homogeneous sphere: second order with trapezoidal cells, fourth order with Hermite-Simpson cells;
+#   4. a solid | mush | fluid stack: interface conditions, energy theorem, passivity, and agreement with the
+#      centre-node solver of fluid1d_relax (column_spec / column_solve) on fine grids;
+#   5. the slaved mush (pore-pressure pairs eliminated inside mush runs) against the fitted cells.
+
+const FC = Obliqua.Veitchii                  # face-node column
+const CC = Obliqua.fluid1d_relax             # centre-node column (Paper I)
+const CMNF = Obliqua.Veitchii.common
+
+# reference: the layer interpolation of the centre-node column model, against which the face material is checked
+function ref_interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
+                            μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
+                            ϕ::AbstractVector, k::AbstractVector)
+    Nl = length(ρ)
+    rc0 = 0.5 .* (r[1:end-1] .+ r[2:end])
+    rcs = 0.5 .* (rs[1:end-1] .+ rs[2:end])
+    # input layer of each new layer (the one containing its centre)
+    parent = [clamp(searchsortedfirst(r, x) - 1, 1, Nl) for x in rcs]
+
+    # bracketing centres (a, b) and weight w of each sub-layer centre; flat outside [rc0[1], rc0[end]]
+    a = similar(parent); b = similar(parent); w = zeros(Float64, length(rcs))
+
+    # find the bracketing layers for each sub-layer centre
+    for (s, x) in enumerate(rcs)
+        j = clamp(searchsortedlast(rc0, x), 1, Nl)
+        if x <= rc0[1] || Nl == 1
+            a[s] = b[s] = 1
+        elseif x >= rc0[end]
+            a[s] = b[s] = Nl
+        else
+            a[s] = j; b[s] = j + 1; w[s] = (x - rc0[j]) / (rc0[j+1] - rc0[j])
+        end
+    end
+
+    # linear interpolation of the input values to the sub-layer centres, with flat extrapolation beyond the first and last centre
+    lin(v) = [(1 - w[s]) * v[a[s]] + w[s] * v[b[s]] for s in eachindex(rcs)]
+    # log interpolation where both ends are positive, linear otherwise (a zero stays a zero at its centre)
+    lg(x, y, t) = t == 0 ? x : t == 1 ? y : (x > 0 && y > 0) ? exp((1 - t) * log(x) + t * log(y)) : (1 - t) * x + t * y
+    lgv(v) = [lg(v[a[s]], v[b[s]], w[s]) for s in eachindex(rcs)]
+    # complex parts in log of the magnitude where both ends share a sign, so the moduli at -ω stay the conjugates
+    lgs(x, y, t) = (x < 0 && y < 0) ? -lg(-x, -y, t) : lg(x, y, t)
+    lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
+              for s in eachindex(rcs)]
+    return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = lin(ϕ),
+            k = lgv(k), parent = parent)
+end
+
+maxwellf(μ, η, ω) = μ * (1im * ω * η) / (μ + 1im * ω * η)
+Gc_face() = Float64(Obliqua.constants.G)
+orderf(h, e) = [log(e[i+1] / e[i]) / log(h[i+1] / h[i]) for i in 1:length(h)-1]
+# spherical Bessel function j_n(x) in the direct form (overflows at large |Im x|)
+sbj(n, x) = sqrt(π / (2x)) * CMNF.besselj(n + 0.5, x)
+
+"""Homogeneous Maxwell sphere through face_spec: 10 uniform input layers, solid inertial core of the same material."""
+function sphere_face(dr, ω; R = 6000e3, rc = 3000e3, ρ = 4000.0, μ0 = 5e10, η = 1e20, K = 1e11)
+    Nl = 10
+    r = collect(range(rc, R, length = Nl + 1))
+    μ = maxwellf(μ0, η, ω)
+    return FC.face_spec(ω, r, fill(ρ, Nl), fill(η, Nl), fill(ComplexF64(μ), Nl), fill(ComplexF64(K), Nl),
+                        fill(ComplexF64(K), Nl), fill(1e9, Nl), 1.0, zeros(Nl), zeros(Nl),
+                        4π / 3 * rc^3 * ρ, ρ, μ, K; core = "inertial", dr_min = round(Int, dr),
+                        dr_max = round(Int, dr) + 1, profile = :interpolated)   # knots at the centres: cells of dr
+end
+
+"""Exact k of the homogeneous sphere of `sphere_face` (Obliqua's I_C of the solid inertial sphere at R)."""
+function sphere_face_exact(fs; n = 2)
+    Y8 = [1, 2, 5, 6, 3, 7, 4, 8]; Y6 = [1, 2, 4, 5, 3, 6]
+    sc = fs.scales; mt = fs.mat[end]; R = fs.grid.r[end]
+    Ic = CMNF.get_Ic(fs.σ / sc.ω0, R / sc.R0, mt.ρ / sc.ρ0, mt.g / sc.g0, mt.μ / sc.μ0, mt.Ks / sc.μ0, "inertial", n;
+                     G0 = sc.G0, Y = Y6)
+    std_of = [findfirst(==(s), Y8) for s in 1:8]
+    Yp = [sc.Sd[std_of[s]] for s in (1, 2, 3, 5, 6, 7)] .* Ic
+    c = Yp[4:6, :] \ ComplexF64[0, 0, (2n + 1) / R]
+    return sum(Yp[3, :] .* c) - 1
+end
+
+"""
+Layered test interior (30 input layers, 3000 to 6000 km): viscosity falling log-linearly from 1e21 to 1e-2 Pa s (fluid
+above the visc_fluid crossing), porosity rising linearly from 0 at 4400 km to 0.3 at the surface (mush where it
+exceeds the threshold), permeability 1e-8 (phi / 0.3)^2 m^2, drained modulus falling with porosity. Returns the input
+arrays of column_spec / face_spec at frequency ω.
+"""
+function stack_inputs(ω; Nl = 30)
+    r = collect(range(3000e3, 6000e3, length = Nl + 1)); rc = 0.5 .* (r[1:end-1] .+ r[2:end])
+    x = (rc .- 3000e3) ./ 3000e3
+    ρ = 4500.0 .- 1000.0 .* x
+    η = 10 .^ (21 .- 23 .* x)
+    ϕ = clamp.((rc .- 4400e3) ./ 1600e3 .* 0.3, 0.0, 0.3)
+    k = 1e-8 .* (ϕ ./ 0.3) .^ 2
+    μ = ComplexF64[maxwellf(5e10 * (1 - ϕ[j] / 0.35), η[j], ω) for j in 1:Nl]
+    κc = fill(ComplexF64(1e11), Nl)
+    κdc = ComplexF64.(1e11 .* (1 .- ϕ ./ 0.35))
+    αB = 1 .- κdc ./ κc
+    κl = fill(1e10, Nl)
+    ρ_core = 10000.0
+    return (r = r, ρ = ρ, η = η, μ = μ, κc = κc, κdc = κdc, αB = αB, κl = κl, ηl = 1.0, ϕ = ϕ, k = k,
+            m_core = 4π / 3 * r[1]^3 * ρ_core, ρ_core = ρ_core, μ_core = 0.1 + 0im, κ_core = 5e11 + 0im)
+end
+
+stack_kw(dmin, dmax) = (σ_R = 1e-4, dr_min = dmin, dr_max = dmax, core = "liquid", porosity_thresh = 0.02,
+                        slip = :freeslip, pores = :open, visc_fluid = 1e8, fluid_criterion = :viscosity)
+
+# the discretisation tests use the smooth interpolated profile; against the centre-node solver, constant layers
+face_kw(dmin, dmax; profile = :interpolated) = merge(stack_kw(dmin, dmax), (profile = profile,))
+
+face_stack(ω, dmin, dmax; profile = :interpolated) = (s = stack_inputs(ω);
+    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                 s.κ_core; face_kw(dmin, dmax; profile = profile)...))
+"""The stack with the permeability lowered 1e4 times: mush boundary layers far thinner than the cells."""
+stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
+    FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k .* kf, s.m_core, s.ρ_core, s.μ_core,
+                 s.κ_core; face_kw(dmin, dmax)...))
+# slaved rule with no node slaved: every mush cell between full nodes takes the fitted group route
+const FIT = (cell_rule = :slaved, slave_tol = 0.0)
+centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
+    CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                   s.κ_core; stack_kw(dmin, dmax)...))
+
+
+@testset "column_face" begin
+
+    @testset "profile at any radius: interpolation of the centre-node column, exact enclosed mass" begin
+        s = stack_inputs(1e-5)
+        p = FC.layer_profile(s.r, s.ρ, s.η, s.ϕ, s.k, s.κl, s.m_core)
+        m = FC.ColumnMaterial(p, 1e-5, s.μ, s.κc, s.κdc, 1.0, 1e-4, 0.02, 1e8, :viscosity)
+        # cell centres of a grid that is not aligned with the layers, including the flat ends below the first and
+        # above the last layer centre
+        rs = collect(range(s.r[1], s.r[end], length = 977))
+        ref = ref_interpolate_layers(rs, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ϕ, s.k)
+        xc = 0.5 .* (rs[1:end-1] .+ rs[2:end])
+        v = [FC.values_at(m, x) for x in xc]
+        @test maximum(abs.(getfield.(v, :ρ) .- ref.ρ) ./ ref.ρ) < 1e-14
+        @test maximum(abs.(getfield.(v, :η) .- ref.η) ./ ref.η) < 1e-12
+        @test maximum(abs.(getfield.(v, :μc) .- ref.μc) ./ abs.(ref.μc)) < 1e-12
+        @test maximum(abs.(getfield.(v, :ϕ) .- ref.ϕ)) < 1e-15
+        # enclosed mass of the piecewise-linear density against an independent fine midpoint sum (second order:
+        # 2e5 shells give about 1e-11), and gravity G M / r^2 at the surface
+        xs = collect(range(s.r[1], s.r[end], length = 200_001))
+        Mref = s.m_core + sum(4π * FC.density_at(p, 0.5 * (xs[i] + xs[i+1])) * (0.5 * (xs[i] + xs[i+1]))^2 *
+                              (xs[i+1] - xs[i]) for i in 1:length(xs)-1)
+        @test abs(FC.enclosed_mass(p, s.r[end]) / Mref - 1) < 1e-9
+        # the exact mass is not that of the stepped (layer-constant) density: the two differ by far more than the
+        # tolerance, so the test discriminates
+        Mstep = s.m_core + sum(4π / 3 * s.ρ[j] * (s.r[j+1]^3 - s.r[j]^3) for j in eachindex(s.ρ))
+        @test abs(Mstep / Mref - 1) > 1e-5
+        @test FC.gravity_at_r(p, s.r[end]) ≈ Gc_face() * FC.enclosed_mass(p, s.r[end]) / s.r[end]^2 rtol = 1e-14
+        # mass is continuous and increasing across the knots
+        for x in p.knots[2:end-1]
+            @test FC.enclosed_mass(p, x * (1 + 1e-12)) > FC.enclosed_mass(p, x * (1 - 1e-12))
+            @test abs(FC.enclosed_mass(p, x * (1 + 1e-12)) - FC.enclosed_mass(p, x * (1 - 1e-12))) /
+                  FC.enclosed_mass(p, x) < 1e-9
+        end
+    end
+
+    @testset "class boundaries on the continuous profile, nodes on knots and interfaces" begin
+        fs = face_stack(1e-5, 3000, 30000)
+        s = stack_inputs(1e-5)
+        rc = 0.5 .* (s.r[1:end-1] .+ s.r[2:end])
+        # fluid base: log10 eta is linear between centres, so the crossing of 1e8 Pa s is exact
+        j = findlast(>=(1e8), s.η)
+        t = (log(1e8) - log(s.η[j])) / (log(s.η[j+1]) - log(s.η[j]))
+        @test fs.info.r_fluid ≈ rc[j] + t * (rc[j+1] - rc[j]) rtol = 1e-11
+        # porosity threshold crossing: linear porosity
+        q = findlast(<(0.02), s.ϕ)
+        tq = (0.02 - s.ϕ[q]) / (s.ϕ[q+1] - s.ϕ[q])
+        @test length(fs.info.r_pore) == 1
+        @test fs.info.r_pore[1] ≈ rc[q] + tq * (rc[q+1] - rc[q]) rtol = 1e-11
+        # classes: solid below the threshold, mush up to the fluid base, fluid above
+        cls = [P.cls for P in fs.pieces]
+        @test first(cls) === :solid && last(cls) === :fluid
+        @test issorted(indexin(cls, [:solid, :mush, :fluid]))
+        # every knot and every class boundary is a node; the two interfaces carry two nodes each
+        g = fs.grid
+        for x in vcat(rc, fs.info.r_fluid, fs.info.r_pore)
+            @test minimum(abs.(g.r .- x)) < 1e-6
+        end
+        @test count(g.link) == 2
+        @test all(g.r[i] == g.r[i+1] for i in findall(g.link))
+        @test all(diff(g.r) .>= 0) && g.r[1] == s.r[1] && g.r[end] == s.r[end]
+        # node types on either side of each link
+        @test [(g.types[i], g.types[i+1]) for i in findall(g.link)] == [(:solid, :mush), (:mush, :fluid)]
+        # mush nodes have porosity at or above the threshold; the node at the threshold crossing sits on it
+        @test all(fs.mat[i].ϕ >= 0.02 * (1 - 1e-12) for i in eachindex(g.r) if g.types[i] === :mush)
+        # the solid node of the threshold interface carries the treatment of its own piece (undrained modulus, no
+        # porosity), i.e. the limit from below, not the treatment re-evaluated at the crossing (where phi equals the
+        # threshold to round-off). The grain modulus there would differ by far more than the tolerance.
+        il = findfirst(g.link)
+        Pbelow = fs.pieces[g.piece[il]]
+        @test Pbelow.cls === :solid && Pbelow.undrained
+        below = FC.material_at(fs.material, g.r[il] * (1 - 1e-9), Pbelow)
+        @test abs(fs.mat[il].Ks - below.Ks) / abs(below.Ks) < 1e-6
+        @test fs.mat[il].ϕ == 0.0 && iszero(fs.mat[il].α)
+        @test abs(fs.mat[il].Ks - 1e11) / 1e11 > 1e-3
+        # node count: the exponential grid of the centre-node solver plus about one node per breakpoint
+        cs = centre_stack(1e-5, 3000, 30000)
+        @test length(cs.types) < length(g.r) <= length(cs.types) + length(rc) + 6
+        # argument checks: drag law and slip conditions
+        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
+                                                s.m_core, s.ρ_core, s.μ_core, s.κ_core; drag = :vertical)
+        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
+                                                s.m_core, s.ρ_core, s.μ_core, s.κ_core; σ_R = -1.0)
+    end
+
+    @testset "limited profile: steps stay at faces, fronts move continuously" begin
+        # solid | mush | melt column with uniform classes (5000 and 5600 km on layer faces), in 100 km layers and in
+        # the same layers split into halves. Measured (fitted cells, 1000/10000 m): k agrees to 1.6e-10; interpolated
+        # across the faces it changes by 0.94 (output_files/veitchii_r1)
+        ω = 1e-5; Rs = 6000e3; rC = 3000e3
+        function steps_inputs(dr)
+            r = collect(range(rC, Rs, step = dr)); x = 0.5 .* (r[1:end-1] .+ r[2:end]); N = length(x)
+            ph = [xi < 5000e3 ? 0.0 : xi < 5600e3 ? 0.2 : 1.0 for xi in x]
+            η = [xi < 5000e3 ? 1e20 : xi < 5600e3 ? 1e15 : 100.0 for xi in x]
+            μ = ComplexF64[maxwellf(p >= 1 ? 1e10 : 5e10 * (1 - p)^2, η[j], ω) for (j, p) in enumerate(ph)]
+            κdc = ComplexF64[p >= 1 ? 0 : 1e11 * (1 - p)^3 for p in ph]
+            κc = fill(ComplexF64(1e11), N)
+            return (r = r, ρ = 4000 .- 1000 .* ph, η = η, μ = μ, κc = κc, κdc = κdc, αB = 1 .- κdc ./ κc,
+                    κl = fill(1e10, N), ϕ = ph, k = [0 < p < 1 ? 1e-9 * p^2 : 0.0 for p in ph])
+        end
+        fspec(s, pr; ω = ω) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, 1.0, s.ϕ, s.k,
+                                           4π / 3 * rC^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im; σ_R = 1e-4,
+                                           dr_min = 1000, dr_max = 10000, porosity_thresh = 1e-5, visc_fluid = 1e8,
+                                           profile = pr)
+        spec(dr, pr) = fspec(steps_inputs(dr), pr)
+        kk(dr, pr) = FC.face_solve_column(spec(dr, pr); n = 2, cell_rule = :slaved).k
+        k1, k2 = kk(100e3, :limited), kk(50e3, :limited)
+        @test abs(k2 - k1) / abs(k1) < 1e-8
+        @test imag(k1) < 0
+        # classes uniform in their layers: constant layers give the same column
+        @test abs(kk(100e3, :layers) - k1) / abs(k1) < 1e-8
+
+        # the class boundaries are the input faces, each side a node with its own layer's material: the mush node
+        # below the fluid face keeps the mush porosity, not the melt's
+        fs = spec(100e3, :limited)
+        g = fs.grid
+        @test fs.material.p.lim
+        @test fs.info.r_fluid ≈ 5600e3 rtol = 1e-11
+        links = findall(g.link)
+        @test [g.r[i] for i in links] ≈ [5000e3, 5600e3] rtol = 1e-12
+        @test [(g.types[i], g.types[i+1]) for i in links] == [(:solid, :mush), (:mush, :fluid)]
+        @test fs.mat[links[2]].ϕ == 0.2 && fs.mat[links[2]+1].ϕ == 0.0
+        @test fs.mat[links[1]+1].ϕ == 0.2
+
+        # enclosed mass: exact for the stepped density (constant within each class here)
+        s = steps_inputs(100e3)
+        p = fs.material.p
+        Mex = 4π / 3 * rC^3 * 1e4 + sum(4π / 3 * s.ρ[j] * (s.r[j+1]^3 - s.r[j]^3) for j in eachindex(s.ρ))
+        @test FC.enclosed_mass(p, Rs) ≈ Mex rtol = 1e-12
+        # discrimination: a profile interpolated across the steps moves mass across the faces
+        pint = FC.layer_profile(s.r, s.ρ, s.η, s.ϕ, s.k, s.κl, 4π / 3 * rC^3 * 1e4)
+        @test abs(FC.enclosed_mass(pint, Rs) / Mex - 1) > 1e-9
+        @test issubset(s.r, p.knots)
+
+        # inside a linear run the profile is the linear interpolant: porosity halfway between two mush centres
+        sm = merge(s, (ϕ = [0.1 + 0.001 * j for j in eachindex(s.ϕ)] .* (s.ϕ .== 0.2) .+ s.ϕ .* (s.ϕ .!= 0.2),))
+        ms = FC.ColumnMaterial(FC.layer_profile(sm.r, sm.ρ, sm.η, sm.ϕ, sm.k, sm.κl, 1e23; lim = true), ω, s.μ, s.κc,
+                               s.κdc, 1.0, 1e-4, 1e-5, 1e8, :viscosity)
+        j = findfirst(==(0.2), s.ϕ) + 2
+        @test FC.values_at(ms, s.r[j+1]).ϕ ≈ 0.5 * (sm.ϕ[j] + sm.ϕ[j+1]) rtol = 1e-14
+        # at the melt face each side keeps its own layer (`below`: the top mush layer continues its trend). Density
+        # and viscosity are uniform up to the face, so the joint closure keeps the step; porosity alone would close
+        # θ = (2 dL / Δ)^2 = 8.4e-6 of the gap
+        jt = findlast(==(0.2), s.ϕ)
+        Lt = sm.ϕ[jt] + 0.0005; θt = (2 * 0.001 / (1 - sm.ϕ[jt]))^2
+        @test FC.values_at(ms, 5600e3).ϕ == 1.0
+        @test FC.values_at(ms, 5600e3; below = true).ϕ ≈ Lt rtol = 1e-12
+        @test ms.p.θ[jt] == 0
+        Lϕ, Rϕ = CMNF.limited_faces(ms.p.rc, ms.p.rb, sm.ϕ, false)
+        @test Lϕ[jt] ≈ Lt + θt * (1 - Lt) rtol = 1e-12
+        @test abs(Lϕ[jt] - Lt) > 2e-6
+        @test Rϕ[jt] == 1.0
+
+        # viscosity front (mush below, melt above, 100 km wide) rising through 50 km layers: the fluid base follows
+        # the front; constant layers leave it on a face 10-20 km away (output_files/front_fix)
+        rF = collect(3000e3:50e3:6000e3); xF = 0.5 .* (rF[1:end-1] .+ rF[2:end]); NF = length(xF)
+        function front(rf)
+            v = clamp.(0.5 .+ (xF .- rf) ./ 100e3, 0, 1)
+            η = 10 .^ (14 .- 12 .* v); ϕ = 0.3 .+ 0.7 .* v
+            μ = ComplexF64[maxwellf(1e10 * (1 - 0.9p), e, 1e-4) for (e, p) in zip(η, ϕ)]
+            κdc = ComplexF64[p >= 0.99 ? 0 : 1e11 * (1 - p)^3 for p in ϕ]; κc = fill(ComplexF64(1e11), NF)
+            return (r = rF, ρ = fill(3500.0, NF), η = η, μ = μ, κc = κc, κdc = κdc, αB = 1 .- κdc ./ κc,
+                    κl = fill(1e10, NF), ϕ = ϕ, k = [p < 0.99 ? 1e-9 * p^2 : 0.0 for p in ϕ])
+        end
+        rfs = (5630e3, 5640e3, 5660e3, 5670e3)
+        @test all(abs(fspec(front(rf), :limited; ω = 1e-4).info.r_fluid - rf) < 5e3 for rf in rfs)
+        @test all(abs(fspec(front(rf), :layers; ω = 1e-4).info.r_fluid - rf) > 9e3 for rf in rfs)
+
+        # a step of the profile inside one class is a node pair joined by a link, each node with its own side: front
+        # at 5615 km, permeability and drained modulus of the front layer step to the melt's zero at the 5650 km face
+        # inside the fluid (a log profile keeps its step at a zero). A shared node gives the cell below the upper
+        # value, a first-order error that tripled the adapted grid at this front
+        ff = fspec(front(5615e3), :limited; ω = 1e-4); gf = ff.grid
+        same = [i for i in findall(gf.link) if gf.types[i] === gf.types[i+1]]
+        @test any(gf.r[i] ≈ 5650e3 && gf.types[i] === :fluid for i in same)
+        for i in same
+            x = gf.r[i]; Plo, Phi = ff.pieces[gf.piece[i]], ff.pieces[gf.piece[i+1]]
+            @test FC.stepped(FC.values_at(ff.material, x; below = true), FC.values_at(ff.material, x))
+            @test ff.mat[i].Kd != ff.mat[i+1].Kd
+            # each node continues its own piece (1 m inside it)
+            @test ff.mat[i].Kd ≈ FC.material_at(ff.material, x - 1.0, Plo).Kd rtol = 1e-5
+            @test ff.mat[i+1].Kd ≈ FC.material_at(ff.material, x + 1.0, Phi).Kd rtol = 1e-5
+        end
+        # uniform classes: the steps are class boundaries, no extra links
+        @test count(spec(100e3, :limited).grid.link) == 2
+        na, _ = FC.adapt_nodes(w -> fspec(front(5615e3), :limited; ω = w), [1e-4]; tol = 1e-4, passes = 3,
+                               keep = rF[2:end-1], cell_rule = :slaved)
+        ni, _ = FC.adapt_nodes(w -> fspec(front(5615e3), :interpolated; ω = w), [1e-4]; tol = 1e-4, passes = 3,
+                               keep = rF[2:end-1], cell_rule = :slaved)
+        @test length(na) < 1.3 * length(ni)
+
+        @test_throws ArgumentError spec(100e3, :classes)
+        @test_throws ArgumentError FC.layer_profile(s.r, s.ρ, s.η, s.ϕ, s.k, s.κl, 1e23; step = [true])
+    end
+
+    @testset "homogeneous sphere: second order (trapezoidal), fourth order (Hermite-Simpson)" begin
+        ω = 1e-5
+        kex = sphere_face_exact(sphere_face(10e3, ω))
+        hs = [300e3, 100e3, 30e3]
+        et = [abs(FC.face_solve(sphere_face(h, ω), 2).k - kex) / abs(kex) for h in hs]
+        es = [abs(FC.face_solve(sphere_face(h, ω), 2; cell_rule = :simpson).k - kex) / abs(kex) for h in hs]
+        @test all(1.9 .< orderf(hs, et) .< 2.1)
+        @test all(3.7 .< orderf(hs, es) .< 4.2)
+        @test es[1] < 1e-7
+        # nodes on the faces remove the half-cell extrapolations of the centre-node solver: at 100 km cells the
+        # trapezoidal error is far below that solver's 3.05e-4
+        @test et[2] < 3e-5
+    end
+
+    @testset "solid | mush | fluid stack: interfaces, energy theorem, passivity" begin
+        for ω in (1e-7, 1e-5, 1e-3)
+            fs = face_stack(ω, 300, 3000)
+            sol = FC.face_solve(fs, 2)
+            s = FC.face_solve_column(fs; n = 2)
+            @test sol.finite
+            @test abs(s.closure - 1) < 2e-3
+            @test s.passive
+            g = fs.grid; y = sol.y; w = sol.w
+            for i in findall(g.link)
+                lo, hi = g.types[i], g.types[i+1]
+                scaleU = maximum(abs.(y[1, :]))
+                if (lo, hi) == (:solid, :mush)
+                    @test abs(w[i+1]) < 1e-10 * maximum(abs.(w))                 # closed pores above the solid
+                    @test abs(y[1, i] - y[1, i+1]) < 1e-10 * scaleU               # welded matrix
+                elseif (lo, hi) == (:mush, :fluid)
+                    @test abs(y[1, i] + w[i] - y[1, i+1]) < 1e-10 * scaleU        # U- + W- = U+ (open pores)
+                    @test abs(y[7, i] + y[3, i+1]) < 1e-10 * maximum(abs.(y[3, :])) # P- + X+ = 0
+                    @test abs(y[4, i]) < 1e-10 * maximum(abs.(y[4, :]))           # free slip, mush side
+                    @test abs(y[4, i+1]) < 1e-10 * maximum(abs.(y[4, :]))         # free slip, fluid side
+                end
+            end
+        end
+    end
+
+    @testset "face nodes against the centre-node solver" begin
+        # same continuous problem: the centre-node solver on a fine grid against the face-node solver on a grid ten
+        # times coarser (measured 5e-7 and 2e-6 at the two frequencies)
+        for ω in (1e-6, 1e-4)
+            kf = FC.face_solve(face_stack(ω, 300, 3000; profile = :layers), 2).k
+            kc = CC.column_solve(centre_stack(ω, 30, 300), 2).k
+            @test abs(kf - kc) / abs(kc) < 2e-5
+            @test sign(imag(kf)) == sign(imag(kc)) == -1
+        end
+    end
+
+    @testset "layered stack without mush (solid and fluid): fourth order with Hermite-Simpson cells" begin
+        # porosity threshold above every porosity: no mush; 30 input layers, so the material has 30 kinks, all on
+        # nodes. Measured at 1e-4 rad/s: Hermite-Simpson changes by 7e-9 from 3000/30000 m (272 nodes) to 300/3000 m
+        # (2576 nodes); the trapezoidal rule by 6e-5, converging at second order
+        ω = 1e-4
+        s = stack_inputs(ω)
+        spec(a, b) = FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                                  s.μ_core, s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...)
+        fss = [spec(a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
+        @test all(fs -> !any(==(:mush), fs.grid.types), fss)
+        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
+        et = abs(kt[1] - kt[3]) / abs(kt[3]); es = abs(ks[1] - ks[3]) / abs(ks[3])
+        @test es < 3e-8
+        @test et > 1e-5
+        @test et > 1000 * es
+        # trapezoidal: second order (successive differences fall by about (dr ratio)^2 = 9 to 11)
+        @test 5 < abs(kt[1] - kt[2]) / abs(kt[2] - kt[3]) < 20
+        # both rules converge to the same k
+        @test abs(kt[3] - ks[3]) / abs(ks[3]) < 1e-6
+    end
+
+    @testset "solid | mush | fluid stack with resolved poroelastic layers: fourth order" begin
+        # at 1e-9 rad/s the pressure-diffusion length in the mush exceeds the cells, so the mush has no unresolved
+        # fast mode and the Hermite-Simpson cells keep their order across the solid | mush | fluid interfaces
+        ω = 1e-9
+        fss = [face_stack(ω, a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
+        @test all(fs -> count(==(:mush), fs.grid.types) > 10, fss)
+        ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
+        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        es = abs(ks[1] - ks[3]) / abs(ks[3]); et = abs(kt[1] - kt[3]) / abs(kt[3])
+        @test es < 1e-7
+        @test et > 100 * es
+        @test abs(kt[3] - ks[3]) / abs(ks[3]) < 1e-5
+    end
+
+    @testset "fast/slow split of a stiff node matrix" begin
+        fs = stiff_stack(1e-4, 3000, 30000)
+        sc = fs.scales; ωs = fs.σ / sc.ω0
+        im = findfirst(==(:mush), fs.grid.types)
+        A = FC.node_matrix(fs.mat[im], fs.grid.r[im], :mush, ωs, 2, sc; inertial_terms = true)
+        sp = FC.schur_point(A); vals = sp.vals
+        S, _ = FC.split_point(sp, zeros(ComplexF64, 8, 8), 2)
+        @test abs(vals[2]) / abs(vals[3]) > 100                         # a separated fast pair
+        @test opnorm(S.Π * S.Π - S.Π) < 1e-7 * opnorm(S.Π)
+        @test opnorm(S.Π * A - A * S.Π) < 1e-12 * opnorm(A)
+        @test opnorm(S.L * S.R - I) < 1e-12
+        @test norm(A * S.R - S.R * Diagonal(S.λ)) < 1e-12 * opnorm(A)
+        # one decaying each way, and the poroelastic pair lives in P and W: those slots leave the slow coordinates
+        @test count(real.(S.λ) .< 0) == 1
+        @test sort(FC.dropped_slots(S.R, S.L, 1, 1, 8)) == [4, 8]
+    end
+
+    @testset "block kernels: hand loops (M <= 8) and LAPACK (M > 8) solve the same systems" begin
+        for M in (8, 20)                                # one size on each side of SMALL_BLOCK
+            A = [1 / (a + b + 0.5) + (a == b ? 2.0 : 0.0) + 1im * sin(a - 2b) for a in 1:M, b in 1:M]
+            x = ComplexF64[cos(a) + 1im * a / M for a in 1:M]
+            W = copy(A); piv = zeros(Int, M)
+            @test FC.lu_small!(W, piv, M)
+            @test norm(FC.lu_solve!(copy(x), W, piv, M) - A \ x) < 1e-12 * norm(A \ x)
+            @test norm(FC.lu_solve_t!(copy(x), W, piv, M) - transpose(A) \ x) < 1e-12 * norm(A \ x)
+            Xr = hcat(x, conj.(x), x .* (1:M))                     # several right-hand sides at once
+            @test norm(FC.lu_solve!(copy(Xr), W, piv, M) - A \ Xr) < 1e-12 * norm(A \ Xr)
+            @test norm(FC.lu_solve_t!(copy(Xr), W, piv, M) - transpose(A) \ Xr) < 1e-12 * norm(A \ Xr)
+            # padded buffers as in the recursion workspace: only the leading M x M block is used
+            X = zeros(ComplexF64, M + 3, M + 3); X[1:M, 1:M] .= A
+            Q = zeros(ComplexF64, M + 3, M + 3); Q[1:M, 1:2] .= hcat(x, conj.(x))
+            FC.solve_block!(X, Q, M, 2)
+            @test norm(Q[1:M, 1:2] - A \ hcat(x, conj.(x))) < 1e-12 * norm(A \ x)
+            # a singular matrix is refused
+            Ws = copy(A); Ws[:, 2] .= 0
+            @test !FC.lu_small!(Ws, piv, M)
+        end
+    end
+
+    @testset "continued split: same projector and derivative as the Schur form" begin
+        # smooth family A(x) = V(x) diag(λ(x)) V(x)^-1 with a fast pair +-1e4 and six slow eigenvalues of order one,
+        # so that A' is known exactly
+        M = 8
+        V0 = Matrix{ComplexF64}(I, M, M) .+ 0.3 .* [sin(1.0 + 3a + 7b) + 1im * cos(2.0 + 5a - b) for a in 1:M, b in 1:M]
+        V1 = 0.2 .* [cos(0.5 + a * b) + 0.5im * sin(a - 2b) for a in 1:M, b in 1:M]
+        slow = ComplexF64[3.0, -2.0, 1 + 1im, -1 + 0.5im, 0.5, -0.3 - 0.2im]
+        λf(x) = ComplexF64[1e4 * (1 + 0.1x) + 50im, -1e4 * (1 + 0.1x) + 30im]
+        Df(x) = Diagonal(vcat(λf(x), slow .* (1 + 0.2x)))
+        Dp(x) = Diagonal(vcat(ComplexF64[1e3, -1e3], slow .* 0.2))
+        Vf(x) = V0 .+ x .* V1
+        Af(x) = Vf(x) * Df(x) / Vf(x)
+        Apf(x) = (V1 * Df(x) + Vf(x) * Dp(x) - Af(x) * V1) / Vf(x)
+        x0, x1 = 0.3, 0.32
+        S0, _ = FC.split_point(FC.schur_point(Af(x0)), Apf(x0), 2)
+        sp1 = FC.schur_point(Af(x1))
+        S1, Πp1 = FC.split_point(sp1, Apf(x1), 2)
+        pr = FC.refine_pairs(Af(x1), S0.λ, S0.R, S0.L)
+        @test pr !== nothing
+        λ1, R1, L1 = pr
+        # the same two eigenvalues (sorted by real part) to rounding of a matrix of norm 1e4
+        @test maximum(abs.(sort(λ1, by = real) .- sort(λf(x1), by = real))) < 1e-9 * 1e4
+        St = FC.pairs_split(λ1, R1, L1)
+        @test opnorm(L1 * R1 - I) < 1e-12
+        @test opnorm(St.Π - S1.Π) < 1e-10 * opnorm(S1.Π)
+        @test opnorm(St.F - S1.F) < 1e-10 * opnorm(S1.F)
+        Πpt = FC.projector_derivative_pairs(Af(x1), Apf(x1), St)
+        @test opnorm(Πpt - Πp1) < 1e-9 * opnorm(Πp1)
+        # the derivative of a projector has no fast-fast and no slow-slow block: Π Π' Π = 0
+        @test opnorm(St.Π * Πpt * St.Π) < 1e-9 * opnorm(Πpt)
+        # the bound is never below the slow spectral radius and, with 2^3 powers, within a modest factor of it
+        pb = FC.slow_power(Af(x1), St); Yb = similar(pb.X)
+        foreach(_ -> FC.tighten!(pb, Yb), 1:3)
+        g = pb.b
+        ρs = maximum(abs.(slow .* (1 + 0.2x1)))
+        @test ρs <= g < 10 * ρs
+        @test abs(sp1.vals[3]) <= g
+        # a start whose eigenvalue is far off (three times the true one) is refused, not silently moved
+        @test FC.refine_pairs(Af(x1), 3 .* S0.λ, S0.R, S0.L) === nothing
+        # Hermite midpoint derivative: exact for a quartic, fourth order for a quintic
+        Cs = [randn_c for randn_c in (V0, V1, V0 * V1, V1 * V1, V0 .- V1, V1 * V0)]
+        poly(x, deg) = sum(Cs[k+1] .* x^k for k in 0:deg)
+        dpoly(x, deg) = sum(k .* Cs[k+1] .* x^(k - 1) for k in 1:deg)
+        h = 0.1
+        Hm = FC.hermite_mid_derivative(poly(0.0, 4), dpoly(0.0, 4), poly(h, 4), dpoly(h, 4), h)
+        @test opnorm(Hm - dpoly(h / 2, 4)) < 1e-12 * opnorm(dpoly(h / 2, 4))
+        e5(h) = opnorm(FC.hermite_mid_derivative(poly(0.0, 5), dpoly(0.0, 5), poly(h, 5), dpoly(h, 5), h) -
+                       dpoly(h / 2, 5))
+        @test 14 < e5(0.1) / e5(0.05) < 18                                # error ratio 2^4
+    end
+
+    @testset "fitted group cell: exact for constant coefficients" begin
+        fs = stiff_stack(1e-4, 3000, 30000)
+        sc = fs.scales; ωs = fs.σ / sc.ω0; g = fs.grid
+        i = findfirst(j -> g.types[j] === :mush && g.types[j+1] === :mush && !g.link[j], 1:length(g.r)-1)
+        A0 = FC.node_matrix(fs.mat[i], g.r[i], :mush, ωs, 2, sc; inertial_terms = true)
+        M = size(A0, 1)
+        d = FC.cell_frame(A0); Ã = FC.to_frame(A0, d)
+        sp = FC.schur_point(Ã)
+        # a cell in which the weaker fast mode decays by exp(-60), past the group threshold exp(-40)
+        H = 60 / minimum(abs.(real.(sp.vals[1:2])))
+        ca = FC.fast_candidates(sp.vals, H; tau = 2.0, gap = 4.0, M = M)
+        @test !isempty(ca) && ca[1] == (2, 1)
+        S, Πp = FC.split_point(sp, zeros(ComplexF64, M, M), 2)
+        @test FC.group_cell(S, S, S, H, 2.0)
+        @test !FC.group_cell(S, S, S, 30 / minimum(abs.(real.(sp.vals[1:2]))), 2.0)   # decay exp(-30) only
+        upper = FC.block_layout(:mush, FC.Chain(2)).upper
+        kept = setdiff(1:M, FC.dropped_slots(hcat(S.G.Ru, S.G.Rd), vcat(S.G.Lu, S.G.Ld), 1, 1, M; upper = upper))
+        Pa = FC.point_fit(Ã, S, Πp, kept; maxcond = 1e8)
+        Pm = FC.point_fit(Ã, S, Πp, kept; maxcond = 1e8, full = false)
+        Cu, Du, Cl, Dl = FC.fitted_rows_group(Pa, Pm, Pa, kept, H, M; upper = upper, colscale = 1 ./ d)
+        # exact states by the matrix exponential, centred so that neither end overflows
+        z = ComplexF64[1 + 0.3j + 0.1im * j^2 for j in 1:M]
+        ya = exp(-A0 * (H / 2)) * z; yb = exp(A0 * (H / 2)) * z
+        rel(C, D) = maximum(abs.(C * ya + D * yb) ./ (vec(sum(abs.(C), dims = 2)) .* norm(ya, Inf) .+
+                                                   vec(sum(abs.(D), dims = 2)) .* norm(yb, Inf)))
+        rf = max(rel(Cu, Du), rel(Cl, Dl))
+        C, D = FC.simpson_cell(A0, A0, A0, H)
+        rs = rel(C, D)
+        # the fused solver rows are the dense cell's rows, split into upper and lower
+        Su = FC.simpson_rows(A0, A0, A0, H, upper, similar(A0), similar(A0)); lo = setdiff(1:M, upper)
+        @test opnorm(Su[1] - C[upper, :]) + opnorm(Su[2] - D[upper, :]) + opnorm(Su[3] - C[lo, :]) +
+              opnorm(Su[4] - D[lo, :]) < 1e-12 * opnorm(C)
+        @test rf < 1e-9
+        @test rs > 1e3 * rf
+        # the fast states above (~e^30) hide the slow rows; a purely slow exact state (slow eigenvectors propagated
+        # analytically) checks them alone. Rows that froze the slow state across the cell would miss by its change.
+        E = eigen(A0); sl = findall(x -> abs(x) * H < 1, E.values)
+        cs = ComplexF64[1 + 0.3j + 0.1im * j^2 for j in eachindex(sl)]
+        Vs = E.vectors[:, sl]
+        ya = Vs * (exp.(-E.values[sl] * H / 2) .* cs); yb = Vs * (exp.(E.values[sl] * H / 2) .* cs)
+        @test length(sl) == M - 2 && norm(ya - yb) > 1e-4 * norm(yb)   # the slow state changes over the cell
+        rsl = max(rel(Cu, Du), rel(Cl, Dl))
+        @test rsl < 1e-12
+        yb = ya                                                        # frozen slow state: y_b = y_a (rel reads ya, yb)
+        @test max(rel(Cu, Du), rel(Cl, Dl)) > 1e3 * rsl
+        # without fast modes no cell is fitted and the slaved rule is plain Hermite-Simpson (to rounding: the two
+        # stages form h from differently scaled radii; measured 3e-15)
+        fsph = sphere_face(100e3, 1e-5)
+        sF = FC.face_solve(fsph, 2; FIT...)
+        @test all(==(0), sF.nfast)
+        @test abs(sF.k - FC.face_solve(fsph, 2; cell_rule = :simpson).k) < 1e-13 * abs(sF.k)
+    end
+
+    @testset "fitted group cell: layer coupling of a turning fast subspace" begin
+        # A(x) = T A0 T^-1 with T = exp((x - xm) K): the fast pair (+-1e4) turns with x (Π' = [K, Π]), and the exact
+        # solutions are known in closed form, y = T(x) v exp(μ (x - xm)) with (A0 - K) v = μ v
+        M = 8
+        V0 = Matrix{ComplexF64}(I, M, M) .+ 0.3 .* [sin(1.0 + a + 2b) + 0.4im * cos(a * b) for a in 1:M, b in 1:M]
+        A0 = V0 * Diagonal(ComplexF64[1e4 + 50im, -1e4 + 30im, 3.0, -2.0, 1 + 1im, -1 + 0.5im, 0.5, -0.3 - 0.2im]) / V0
+        K0 = [cos(0.7a - 1.3b) + 0.2im * sin(a + b) for a in 1:M, b in 1:M]
+        H = 60 / 1e4; xm = 0.4; xs = (xm - H / 2, xm, xm + H / 2)
+        upper = FC.block_layout(:mush, FC.Chain(2)).upper
+        # largest residual of the rows on the slow exact states, per row relative to its own scale; and of the rows on
+        # the fast states relative to the state (a far-node row of a layer sees exp(-60) of it, not O(1))
+        function residuals(K; drop = false)
+            T(x) = exp((x - xm) .* K)
+            Af(x) = T(x) * A0 / T(x)
+            d = FC.cell_frame(Af(xm)); fr(X) = FC.to_frame(X, d)
+            sp = [FC.split_point(FC.schur_point(fr(Af(x))), fr(K * Af(x) - Af(x) * K), 2) for x in xs]
+            S = first.(sp); Πp = drop ? [zeros(ComplexF64, M, M) for _ in 1:3] : last.(sp)
+            G = S[2].G
+            kept = setdiff(1:M, FC.dropped_slots(hcat(G.Ru, G.Rd), vcat(G.Lu, G.Ld), 1, 1, M; upper = upper))
+            P = [FC.point_fit(fr(Af(x)), S[q], Πp[q], kept; maxcond = 1e8, full = q != 2) for (q, x) in enumerate(xs)]
+            R = FC.fitted_rows_group(P..., kept, H, M; upper = upper, colscale = 1 ./ d)
+            E = eigen(A0 - K)
+            rs = 0.0; rf = 0.0
+            for j in 1:M
+                ya = T(xs[1]) * E.vectors[:, j] * exp(-E.values[j] * H / 2)
+                yb = T(xs[3]) * E.vectors[:, j] * exp(E.values[j] * H / 2)
+                for (C, D) in ((R[1], R[2]), (R[3], R[4]))
+                    res = abs.(C * ya + D * yb)
+                    if abs(E.values[j]) * H < 1
+                        rs = max(rs, maximum(res ./ (vec(sum(abs.(C), dims = 2)) .* norm(ya, Inf) .+
+                                                     vec(sum(abs.(D), dims = 2)) .* norm(yb, Inf))))
+                    else
+                        rf = max(rf, maximum(res ./ (vec(sum(abs.(C) .+ abs.(D), dims = 2)) .* max(norm(ya, Inf), norm(yb, Inf)))))
+                    end
+                end
+            end
+            return rs, rf, minimum(FC.separation(S[q], last(sp[q])) for q in 1:3)
+        end
+        r0 = residuals(zeros(ComplexF64, M, M))
+        r1 = residuals(K0); r1d = residuals(K0; drop = true)
+        r10 = residuals(10 .* K0)
+        # without turning the cell is exact, the fast rows to exp(-60)
+        @test r0[1] < 1e-11 && r0[2] < 1e-12
+        # the layer coupling (Kmap, Dev) removes the first-order error of a turning subspace: dropping Π' leaves it
+        @test r1[1] < 1e-6 && r1d[1] > 1e4 * r1[1]
+        # what is left is second order in |Π'| / |λ_fast|, independent of h, and bounded through the `sep` gate:
+        # ten times the turning rate gives about 10^2 times the residual (measured 3.3e-8 and 1.9e-6)
+        @test 20 < r10[1] / r1[1] < 200
+        @test r1[3] > 1e3 > r10[3]               # the faster turning fails the default separation gate
+        # the fast rows (zero layer amplitude at the far node) neglect the coupling between the upward and downward
+        # groups: first order in |Π'| / |λ_fast|, about 0.19 / separation (measured 3.6e-5 and 3.4e-4)
+        @test r1[2] < 1e-4 && 5 < r10[2] / r1[2] < 20
+    end
+
+    @testset "fitted cells through thin boundary layers: order, energy closure" begin
+        # permeability lowered 1e4 times: the poroelastic layers are far thinner than the cells. Every mush layer that
+        # decays by more than exp(-80) per cell is fitted (tau = 80, the smallest tau at which the group test is the
+        # candidate test); plain Hermite-Simpson converges about first order there
+        ω = 1e-4
+        fss = [stiff_stack(ω, a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
+        sf = [FC.face_solve_column(fs; n = 2, FIT..., tau = 80.0) for fs in fss]
+        ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
+        kf = getfield.(sf, :k)
+        @test all(s -> count(>(0), s.sol.nfast) > 10, sf)
+        @test all(s -> all(i -> s.sol.nfast[i] == 0 || s.sol.types[i+1] === :mush, eachindex(s.sol.nfast)), sf)
+        @test abs(kf[1] - kf[3]) / abs(kf[3]) < 2e-8
+        @test abs(kf[2] - kf[3]) / abs(kf[3]) < 1e-9
+        @test abs(ks[2] - ks[3]) / abs(ks[3]) > 1e-9                    # plain Hermite-Simpson is not converged
+        @test abs(ks[2] - ks[3]) > 5 * abs(kf[2] - kf[3])
+        @test all(s -> abs(s.closure - 1) < 2e-5, sf)
+        @test all(s -> s.passive, sf)
+        # continued splits (default) against Schur forms at every point: the same cells, k within the truncation
+        # error of the Hermite midpoint derivative; most fitted cells take the continued route
+        fs = fss[2]
+        kS = FC.face_solve(fs, 2; FIT..., tau = 80.0, fit_track = false)
+        kH = sf[2].sol
+        @test kS.nfast == kH.nfast
+        @test count(c -> c !== nothing && c.route === :tracked, kH.cellinfo) > count(>(0), kH.nfast) ÷ 2
+        @test all(c -> c === nothing || c.route === :schur, kS.cellinfo)
+        @test abs(kH.k - kS.k) / abs(kS.k) < abs(kf[2] - kf[3]) / abs(kf[3]) + 1e-12
+    end
+
+    @testset "chains of degrees: uncoupled blocks reproduce the single-degree solves" begin
+        @test_throws ArgumentError FC.Chain([2, 2], [2])
+        @test_throws ArgumentError FC.Chain([2, 4], [3])
+        lay = FC.block_layout(:mush, FC.Chain([2, 4], [2]))
+        @test lay.M == 16 && lay.upper == [1, 2, 3, 4, 9, 10, 11, 12]
+        fs = stiff_stack(1e-4, 3000, 30000)
+        rel(a, b) = abs(a - b) / abs(b)
+        # trapezoid identical; Hermite-Simpson differs by rounding of the larger blocks amplified by the conditioning
+        # of the unfitted mush cells at 3 km; the slaved rule with fitted cells sits in between. The chains use the same block
+        # elimination as the single degrees (:henyey); the pivoted sweep of chains is compared on its own below.
+        for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-10), (FIT, 1e-11))
+            s2 = FC.face_solve_column(fs; n = 2, rule...)
+            s4 = FC.face_solve_column(fs; n = 4, rule...)
+            c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4], elimination = :henyey)
+            # the default (pivoted) sweep of the chain: same solution to rounding (measured 4e-10 in the heating)
+            cp = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
+            @test rel(cp.sol.ks[1], c.sol.ks[1]) < 1e-9 && rel(cp.sol.ks[2], c.sol.ks[2]) < 1e-9
+            @test rel(cp.heating.P_total, c.heating.P_total) < 1e-8
+            @test rel(c.sol.ks[1], s2.k) < tol
+            @test rel(c.sol.ks[2], s4.k) < tol
+            @test rel(c.heating.P_total, s2.heating.P_total + s4.heating.P_total) < 10tol
+            @test count(>(0), c.sol.nfast) == count(>(0), s2.sol.nfast)
+            # an unforced degree responds with exactly nothing, whatever the block order
+            c1 = FC.face_solve(fs, 2; rule..., degrees = [4, 2], forced = [2], elimination = :henyey)
+            @test rel(c1.k, s2.k) < tol
+            @test abs(c1.ks[1]) < 1e-14
+        end
+        # the fitted cells of the chain carry the pressure pairs of both degrees (nearly equal eigenvalues)
+        c = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2])
+        fitted = filter(x -> x !== nothing, c.cellinfo)
+        @test !isempty(fitted) && all(x -> x.nf == 4, fitted)
+    end
+
+    @testset "dropped slots and group bases for clustered fast modes" begin
+        fs = stiff_stack(1e-4, 3000, 30000)
+        sc = fs.scales; ωs = fs.σ / sc.ω0
+        im = findfirst(==(:mush), fs.grid.types)
+        ch = FC.Chain([2, 4], [2])
+        A = FC.node_matrix(fs.mat[im], fs.grid.r[im], :mush, ωs, ch, sc; inertial_terms = true)
+        d = FC.cell_frame(A); Ã = FC.to_frame(A, d)
+        S, _ = FC.split_point(FC.schur_point(Ã), zeros(ComplexF64, 16, 16), 4)
+        G = S.G
+        # the four pressure modes of the two degrees: magnitudes equal to 1.2e-6 relative (measured)
+        @test G.nu == 2
+        λs = sort(abs.(S.λ))
+        @test (λs[end] - λs[1]) / λs[end] < 1e-4
+        # group bases are biorthonormal and invariant, and together give the fast projector I - Π
+        Rf = hcat(G.Ru, G.Rd); Lf = vcat(G.Lu, G.Ld)
+        @test opnorm(Lf * Rf - I) < 1e-10
+        @test opnorm(Ã * G.Ru - G.Ru * G.Λu) < 1e-10 * opnorm(Ã) * opnorm(G.Ru)
+        @test opnorm(Rf * Lf - (I - S.Π)) < 1e-9 * opnorm(I - S.Π)
+        # greedy dropped slots (forced by maxcomb = 0) find the P and W slots of both blocks, as the exhaustive search
+        Dg = FC.dropped_slots(Rf, Lf, 2, 2, 16; upper = FC.block_layout(:mush, ch).upper, maxcomb = 0)
+        De = FC.dropped_slots(Rf, Lf, 2, 2, 16; upper = FC.block_layout(:mush, ch).upper)
+        @test Dg == sort(De) == [4, 8, 12, 16]
+        # large chain (M = 82, 9 + 16 fast modes): the Int64 product of the two subset counts wraps to a negative
+        # number, which passed the maxcomb test and materialised ~1e19 subsets; counted exactly, the greedy rule runs
+        Mb, nd, nu = 82, 9, 16
+        @test binomial(41, nd) * binomial(41, nu) < 0 < 5000 < binomial(big(41), nd) * binomial(big(41), nu)
+        Rb = [sin(0.7a + 1.3b) + 1im * cos(0.4a - b) for a in 1:Mb, b in 1:nd+nu]
+        Lb = [cos(1.1a - 0.3b) - 1im * sin(a + 0.9b) for a in 1:nd+nu, b in 1:Mb]
+        Db = FC.dropped_slots(Rb, Lb, nu, nd, Mb)
+        @test Db == sort(FC.dropped_slots(Rb, Lb, nu, nd, Mb; maxcomb = 0))
+        @test allunique(Db) && count(<=(41), Db) == nd && count(>(41), Db) == nu
+        # for distinct eigenvalues the group form equals the pairs: F_u = R_u Λ_u^-1 L_u from either
+        A1r = FC.node_matrix(fs.mat[im], fs.grid.r[im], :mush, ωs, 2, sc; inertial_terms = true)
+        A1 = FC.to_frame(A1r, FC.cell_frame(A1r))
+        S1, _ = FC.split_point(FC.schur_point(A1), zeros(ComplexF64, 8, 8), 2)
+        Gp = FC.pair_groups(S1.λ, S1.R, S1.L)
+        Fu(g) = g.Ru * (g.Λu \ g.Lu)
+        @test opnorm(Fu(S1.G) - Fu(Gp)) < 1e-10 * opnorm(Fu(Gp))
+    end
+
+    @testset "continued groups: same split and derivative as the Schur form, chains on the continued route" begin
+        fs = stiff_stack(1e-4, 3000, 30000)
+        sc = fs.scales; ωs = fs.σ / sc.ω0; g = fs.grid
+        ch = FC.Chain([2, 4], [2])
+        i = findfirst(j -> g.types[j] === :mush && g.types[j+1] === :mush && !g.link[j], 1:length(g.r)-1)
+        A0 = FC.node_matrix(fs.mat[i], g.r[i], :mush, ωs, ch, sc; inertial_terms = true)
+        A1 = FC.node_matrix(fs.mat[i+1], g.r[i+1], :mush, ωs, ch, sc; inertial_terms = true)
+        d = FC.cell_frame(A0); Ã0 = FC.to_frame(A0, d); Ã1 = FC.to_frame(A1, d)
+        Ap = (Ã1 .- Ã0) ./ ((g.r[i+1] - g.r[i]) / sc.R0)          # any derivative serves to compare the two forms
+        S0, _ = FC.split_point(FC.schur_point(Ã0), Ap, 4)
+        S1, Πp1 = FC.split_point(FC.schur_point(Ã1), Ap, 4)
+        @test FC.clustered(S0)
+        St = FC.refine_groups(Ã1, S0.G)
+        @test St !== nothing
+        @test opnorm(St.Π - S1.Π) < 1e-10 * opnorm(S1.Π)
+        @test opnorm(FC.fast_apply(St, Matrix{ComplexF64}(I, size(St.Π)...)) - S1.F) < 1e-10 * opnorm(S1.F)
+        Πpg = FC.projector_derivative_groups(Ã1, Ap, St.G)
+        @test opnorm(Πpg - Πp1) < 1e-8 * opnorm(Πp1)
+        # a group whose mean would move by more than half is refused
+        Gbad = merge(S0.G, (Λu = 3 .* S0.G.Λu,))
+        @test FC.refine_groups(Ã1, Gbad) === nothing
+        # for one degree the block derivative is the pair one
+        B0 = FC.to_frame(FC.node_matrix(fs.mat[i+1], g.r[i+1], :mush, ωs, 2, sc; inertial_terms = true), d[1:8])
+        Sp, _ = FC.split_point(FC.schur_point(B0), zeros(ComplexF64, 8, 8), 2)
+        Bp = Ap[1:8, 1:8]
+        @test opnorm(FC.projector_derivative_groups(B0, Bp, Sp.G) - FC.projector_derivative_pairs(B0, Bp, Sp)) <
+              1e-9 * opnorm(FC.projector_derivative_pairs(B0, Bp, Sp))
+        # chains: the fitted cells take the continued route and agree with Schur forms at every point
+        cT = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2, 4])
+        cS = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2, 4], fit_track = false)
+        ci = filter(x -> x !== nothing, cT.cellinfo)
+        @test count(x -> x.route === :tracked, ci) > length(ci) ÷ 2
+        @test cT.nfast == cS.nfast
+        @test maximum(abs.(cT.ks .- cS.ks) ./ abs.(cS.ks)) < 1e-10
+    end
+
+    @testset "slow matrix of clustered fast modes from the group bases" begin
+        fs = stiff_stack(1e-4, 3000, 30000)
+        sc = fs.scales; ωs = fs.σ / sc.ω0; g = fs.grid
+        i = findfirst(j -> g.types[j] === :mush && g.types[j+1] === :mush && !g.link[j], 1:length(g.r)-1)
+        B0r = FC.node_matrix(fs.mat[i+1], g.r[i+1], :mush, ωs, 2, sc; inertial_terms = true)
+        d = FC.cell_frame(B0r); B0 = FC.to_frame(B0r, d)
+        Bp = (B0 .- FC.to_frame(FC.node_matrix(fs.mat[i], g.r[i], :mush, ωs, 2, sc; inertial_terms = true), d)) ./
+             ((g.r[i+1] - g.r[i]) / sc.R0)
+        # two identical, uncoupled degree-2 blocks: the fast eigenvalues come in equal pairs (the pressure layers of
+        # the degrees of a chain, which agree to 1e-6 and closer)
+        Z8 = zeros(ComplexF64, 8, 8)
+        A2 = [B0 Z8; Z8 B0]; Ap2 = [Bp Z8; Z8 Bp]
+        Sp, Πpp = FC.split_point(FC.schur_point(B0), Bp, 2)
+        S2, Πp2 = FC.split_point(FC.schur_point(A2), Ap2, 4)
+        @test FC.clustered(S2)
+        # the eigenvector back-substitution divides by differences of the diagonal: an exact repeat gives Inf or NaN
+        @test !all(isfinite, FC.eigvecs_triu(ComplexF64[2 1 0.5; 0 2 0.3; 0 0 -1]))
+        # the slow matrix of the doubled block is the single-block one twice (kept slots U V Phi X Y Psi per block,
+        # measured 4e-17), and it does not read the eigenvectors: with them replaced by NaN (the failure seen in
+        # 20-mode clusters, where the cell then fell back to plain rows) B, Dev and Kmap are unchanged
+        k1 = [1, 2, 3, 5, 6, 7]; k2 = vcat(k1, k1 .+ 8)
+        P1 = FC.point_fit(B0, Sp, Πpp, k1; maxcond = 1e8)
+        P2 = FC.point_fit(A2, S2, Πp2, k2; maxcond = 1e8)
+        Z6 = zeros(ComplexF64, 6, 6)
+        @test opnorm(P2.B - [P1.B Z6; Z6 P1.B]) < 1e-12 * opnorm(P1.B)
+        # point_fit forms everything from rank-nf corrections of Π = I - R L: against the dense definitions
+        # B = G^-1 E0' (Π A Π - Π Π' + Π' F Π' Π) E0, L_s = G^-1 E0' Π, Dev = I - F Π' Π, Kmap = G^-1 E0' Π'
+        Π2 = S2.Π; Gk = Π2[k2, k2]
+        Bd = Gk \ (Π2 * A2 * Π2 - Π2 * Πp2 + Πp2 * S2.F * Πp2 * Π2)[k2, k2]
+        @test opnorm(P2.B - Bd) < 1e-11 * opnorm(Bd)
+        @test opnorm(P2.Ls - Gk \ Π2[k2, :]) < 1e-11 * opnorm(P2.Ls)
+        @test opnorm(P2.Dev - (I - S2.F * Πp2 * Π2)) < 1e-12
+        @test opnorm(P2.Kmap - Gk \ Πp2[k2, :]) < 1e-11 * opnorm(P2.Kmap)
+        # a kept set whose G is singular (all four fast slots kept, slow slots dropped) is refused
+        @test FC.point_fit(A2, S2, Πp2, [4, 8, 12, 16, 1, 2, 3, 5, 6, 7, 9, 10]; maxcond = 1e8) === nothing
+        Snan = FC.FastSplit(S2.λ, fill(NaN + 0im, size(S2.R)), fill(NaN + 0im, size(S2.L)), S2.Π, S2.F, S2.G)
+        Pn = FC.point_fit(A2, Snan, Πp2, k2; maxcond = 1e8)
+        @test Pn !== nothing && all(isfinite, Pn.B) && all(isfinite, Pn.Dev)
+        @test Pn.B == P2.B && Pn.Dev == P2.Dev && Pn.Kmap == P2.Kmap
+        # blocks B and 3B: each group holds two modes with eigenvalues λ and 3λ. Its basis mixed by a non-unitary X
+        # (same subspaces, Λ_u = X^-1 Λ_u X no longer diagonal, as for the degree-coupled groups of a rotating chain):
+        # F Π' from the groups equals F Π' of the split, the per-mode form R (L ./ λ) Π' used before does not
+        A3 = [B0 Z8; Z8 3 .* B0]; Ap3 = [Bp Z8; Z8 3 .* Bp]
+        S3, Πp3 = FC.split_point(FC.schur_point(A3), Ap3, 4)
+        X = ComplexF64[1 0.7; 0.2 1.3]
+        G = S3.G
+        @test G.nu == 2
+        Gx = merge(G, (Ru = G.Ru * X, Lu = X \ G.Lu, Λu = X \ G.Λu * X))
+        Sx = FC.group_split(Gx)
+        ref = S3.F * Πp3
+        Rg, Lg = FC.fast_factors(Sx, Πp3)
+        @test opnorm(Rg * Lg - ref) < 1e-10 * opnorm(ref)
+        @test opnorm(Sx.R * ((Sx.L ./ Sx.λ) * Πp3) - ref) > 0.1 * opnorm(ref)
+        # for distinct eigenvalues (pairs) the group form is the per-mode one (measured 2e-16)
+        Rp, Lp = FC.fast_factors(Sp, Πpp)
+        @test opnorm(Rp * Lp - Sp.R * ((Sp.L ./ Sp.λ) * Πpp)) < 1e-12 * opnorm(Sp.F * Πpp)
+        # projector derivative from the groups (one factorisation per group, refinement per mode) against the
+        # Sylvester form of the Schur split, for a cluster of equal pairs and for a spread group (λ and 3λ, where the
+        # refinement does not contract); measured 8e-10 and 1.3e-9
+        @test opnorm(FC.projector_derivative_groups(A2, Ap2, S2.G) - Πp2) < 1e-8 * opnorm(Πp2)
+        @test opnorm(FC.projector_derivative_groups(A3, Ap3, S3.G) - Πp3) < 1e-8 * opnorm(Πp3)
+        # the shifted solve against a direct one: a shift next to the factorised one (refinement) and the two
+        # eigenvalues of the spread group (half and 1.5 times the factorised shift), both orientations
+        μ = tr(G.Λu) / 2
+        Kf = μ .* (G.Ru * G.Lu) .- A3 + μ * I; piv = zeros(Int, 16)
+        @test FC.lu_small!(Kf, piv, 16)
+        b = ComplexF64[sin(1.3j) + 1im * cos(0.7j) for j in 1:16]
+        for t in (μ * (1 + 1e-7), G.Λu[1, 1], G.Λu[2, 2]), tr in (false, true)
+            Kt = t .* (I + G.Ru * G.Lu) .- A3
+            xr = tr ? transpose(Kt) \ b : Kt \ b
+            @test norm(FC.shifted_solve(A3, G.Ru, G.Lu, t, b, Kf, piv, tr) - xr) < 1e-12 * norm(xr)
+        end
+    end
+
+    @testset "power bound of the spectral radius (gate and slow bound)" begin
+        # non-normal bidiagonal matrix: eigenvalues 4 to 9, infinity norm 58; bounds 58, 57.4, 56.3, 39.2, 21.4, 14.2,
+        # 11.3 for 0 to 6 squarings (measured)
+        Ab = ComplexF64[(a == b ? 3.0 + a : 0.0) + (b == a + 1 ? 50.0 : 0.0) for a in 1:6, b in 1:6]
+        ρ = maximum(abs, eigvals(Ab))
+        p = FC.PowerBound(Ab); Y = similar(Ab); bs = [p.b]
+        for _ in 1:6
+            FC.tighten!(p, Y); push!(bs, p.b)
+        end
+        # never below the spectral radius, never growing, and much tighter than the norm after a few squarings
+        @test all(>=(ρ * (1 - 1e-12)), bs) && issorted(bs; rev = true)
+        @test bs[1] ≈ 58 && bs[end] < 0.5 * bs[1]
+        # independent three-squaring bound: ||A^8||^(1/8)
+        @test bs[4] ≈ opnorm(Ab^8, Inf)^(1 / 8) rtol = 1e-12
+        # lazy test: the outcome of the full three-squaring bound, with fewer squarings when the target is loose
+        q = FC.PowerBound(Ab); @test FC.bound_below!(q, 2 * bs[1], Y) && q.s == 0
+        q = FC.PowerBound(Ab); @test FC.bound_below!(q, bs[4] * (1 + 1e-9), Y) && q.s == 3
+        q = FC.PowerBound(Ab); @test !FC.bound_below!(q, 0.99 * bs[4], Y) && q.s == 3
+        # a zero matrix has the bound zero
+        @test FC.PowerBound(zeros(ComplexF64, 3, 3)).b == 0
+    end
+    @testset "goal-oriented error estimate and adapted node spacing" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        fs = stiff_stack(1e-4, 3000, 30000)
+        # the same radii give the same grid and the same solution
+        f1 = FC.with_nodes(fs, fs.grid.r)
+        @test f1.grid.r == fs.grid.r && f1.grid.link == fs.grid.link
+        @test FC.face_solve(f1, 2; cell_rule = :slaved).k == FC.face_solve(fs, 2; cell_rule = :slaved).k
+        # the halved grid keeps every node and link and adds one node per cell
+        g2, parent = FC.halved_grid(fs)
+        ncell = count(!, fs.grid.link)
+        @test length(g2.r) == length(fs.grid.r) + ncell && count(g2.link) == count(fs.grid.link)
+        @test all(x -> x in g2.r, fs.grid.r) && length(parent) == length(g2.r) - 1
+        est = FC.face_error_estimate(fs)
+        # the cell shares add up to k - k2 (the problem is linear), and the banded solve on the halved grid equals the
+        # block recursion there to rounding
+        @test abs(est.total - (est.k - est.k2)) < 1e-12 * abs(est.k)
+        @test rel(est.k2, FC.face_solve(est.fs2, 2; cell_rule = :slaved).k) < 1e-11
+        @test abs(sum(est.hshare) - (est.P - est.P2)) < 1e-10 * abs(est.P)
+        # k - k2 predicts the error of k and of Im k against a fine grid (ratio within a factor 2)
+        ref = FC.face_solve_column(stiff_stack(1e-4, 30, 300); n = 2, cell_rule = :slaved)
+        @test 0.5 < abs(est.k - est.k2) / abs(est.k - ref.k) < 2
+        @test 0.5 < abs(imag(est.k - est.k2)) / abs(imag(est.k - ref.k)) < 2
+        # an adapted grid meets the tolerance in Im k and the total heating with far fewer nodes than the fixed grid
+        # (solid | mush | fluid stack at 1e-5 rad/s, against the fixed 1000/10000 m grid)
+        mk(a, b) = face_stack(1e-5, a, b)
+        reff = FC.face_solve_column(mk(30, 300); n = 2, cell_rule = :slaved)
+        for tol in (1e-5, 1e-6)
+            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
+            sa = FC.face_solve_column(FC.with_nodes(mk(3000, 30000), radii); n = 2, cell_rule = :slaved)
+            @test abs(imag(sa.k - reff.k)) / abs(imag(reff.k)) < tol
+            @test abs(sa.heating.P_total - reff.heating.P_total) / reff.heating.P_total < tol
+            @test length(radii) < length(mk(1000, 10000).grid.r) ÷ 2
+        end
+        @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :other)
+        @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :layers)
+        # heating per interior layer: the layers add up to the total for any edges, and with the edges kept as nodes
+        # no cell straddles one (the layer heating is then the sum of its cells, no volume split)
+        st = FC.face_solve_column(mk(3000, 30000); n = 2, cell_rule = :slaved)
+        edges = collect(range(st.sol.r[1], st.sol.r[end], length = 13))
+        Ll = FC.layer_heating(st.heating, edges)
+        @test abs(sum(Ll) - st.heating.P_total) < 1e-12 * st.heating.P_total
+        @test all(>=(0), Ll)
+        radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 2, keep = edges[2:end-1],
+                                  goal = (:imk, :heat, :layers), edges = edges, layer_tol = 1e-4)
+        fk = FC.with_nodes(mk(3000, 30000), radii)
+        @test all(e -> any(x -> abs(x - e) <= 1.0, fk.grid.r), edges)
+        sk = FC.face_solve_column(fk; n = 2, cell_rule = :slaved)
+        Lk = FC.layer_heating(sk.heating, edges); Lr = FC.layer_heating(reff.heating, edges)
+        @test maximum(abs.(Lk .- Lr)) < 1e-5 * reff.heating.P_total
+    end
+
+    @testset "inertial liquid core: scaled Bessel functions at large imaginary argument" begin
+        # 1 / j_n and j_{n+1} / j_n from exponentially scaled Bessel functions: equal to the direct formula where
+        # that does not overflow (measured 6e-16), equal to the modified-Bessel ratio for x = i y, and 1 / j_n -> 0
+        # where j_n overflows (|Im x| > ~700: degrees >= 6 of a self-gravitating core at tidal frequencies)
+        md = 0.0
+        for n in (2, 6, 12, 20), x in (3.0 + 0.5im, 0.2 + 40im, 1.0 + 300im, 5.0 + 650im)
+            inv, rat = CMNF.sbessel_inv_ratio(n, x)
+            jn = sbj(n, x); jn1 = sbj(n + 1, x)
+            md = max(md, abs(inv - 1 / jn) * abs(jn), abs(rat - jn1 / jn) / abs(jn1 / jn))
+        end
+        @test md < 1e-13
+        for n in (6, 20), y in (800.0, 2500.0)
+            inv, rat = CMNF.sbessel_inv_ratio(n, complex(0.0, y))
+            @test rat ≈ 1im * CMNF.besselix(n + 1.5, y) / CMNF.besselix(n + 0.5, y) rtol = 1e-12
+            @test isfinite(inv) && abs(inv) < 1e-300
+        end
+        # whole solves on the test stack at low frequency: a liquid core is solved as "inertial-liquid" where that is
+        # finite (the default route), and that tends to the static liquid core (forced interface route) as σ -> 0
+        rel = Float64[]
+        for σ in (1e-5, 3e-6)
+            s = stack_inputs(σ)
+            fs = FC.face_spec(σ, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                              s.μ_core, s.κ_core; merge(face_kw(3000, 30000), (porosity_thresh = 1.0,))...)
+            @test fs.core == "liquid"
+            ki = FC.face_solve(fs, 2; cell_rule = :simpson).k
+            ks = FC.face_solve(fs, 2; cell_rule = :simpson, core_route = :interface).k
+            @test isfinite(ki)
+            push!(rel, abs(ki - ks) / abs(ks))
+        end
+        @test 0 < rel[1] < 2e-4 && rel[2] < rel[1] / 2
+    end
+
+    @testset "small liquid core at high degree: core rows of full rank, block sizes checked" begin
+        # rigid mantle (1e20 Pa) over a static liquid core of radius 0.16 R, 4 km ocean at 1 % of the sea-water density:
+        # the two regular core solutions differ in norm by about (r_C / R)^n, below the rank tolerance of an unscaled
+        # null space from degree 20 on, which then gives the core one row too many (written past the elimination
+        # buffers before the size check); with unit columns 3 rows at every degree
+        R = 6.378e6; H = 4000.0; rc = 1.0e6; Nm = 6; No = 4; Nl = Nm + No; σ = 2e-4
+        M = 9.81 * R^2 / Gc_face(); ρo = 10.22
+        ρi = (M - 4π / 3 * (R^3 - (R - H)^3) * ρo) / (4π / 3 * (R - H)^3)
+        r = vcat(collect(range(rc, R - H, length = Nm + 1)), collect(range(R - H, R, length = No + 1))[2:end])
+        Kv = vcat(fill(ComplexF64(1e20), Nm), fill(ComplexF64(1e16), No))
+        fs = FC.face_spec(σ, r, vcat(fill(ρi, Nm), fill(ρo, No)), vcat(fill(1e30, Nm), fill(1e-6, No)),
+                          vcat(fill(ComplexF64(1e20), Nm), fill(1e-6im * σ, No)), Kv, Kv,
+                          fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * rc^3 * ρi, ρi, ComplexF64(0.0),
+                          ComplexF64(1e20); σ_R = 1e-5, dr_min = 250, dr_max = 200000, core = "liquid",
+                          porosity_thresh = 1.0, visc_fluid = 1e8)
+        for n in (2, 12, 20, 30)
+            B, info = FC.face_core_rows(fs, fs.σ / fs.scales.ω0, n, fs.grid.types[1]; core_route = :interface)
+            @test size(B, 1) == 3
+            Js = info.J ./ transpose(norm.(eachcol(info.J)))
+            @test opnorm(FC.left_null_rows(info.J) * Js) < 1e-12
+            # the unscaled null space loses the rank from degree 20 on (the failure this guards against)
+            @test size(nullspace(permutedims(info.J)), 2) == (n >= 20 ? 4 : 3)
+        end
+        # block rows that are not square raise instead of writing out of bounds
+        ch = FC.Chain(2)
+        A = FC.face_node_matrices(fs, ch)
+        Cu, Du, Cl, Dl, _, _ = FC.face_gap_rows(fs, A, ch; cell_rule = :simpson)
+        B1, _, Bt, bt = FC.face_boundary_rows(fs, ch)
+        N = length(fs.grid.r)
+        z = FC.henyey_solve!(FC.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
+        @test z[N][FC.node_slots(fs.grid.types[N]) .== FC.SΨ][1] * fs.scales.Sd[6] ≈ 5 / fs.grid.r[N] rtol = 1e-10
+        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt,
+                                                        bt)
+        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 4), B1, Cu, Du, Cl, Dl, Bt, bt)
+        @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
+    end
+
+    @testset "isotropic drag: frictional dissipation of a fluid shell (Ogilvie 2009 eqs. 35 to 39)" begin
+        # homogeneous incompressible fluid shell over a rigid core of radius α R of the same density, friction γ, no
+        # rotation, σ << (GM/R^3)^(1/2) (surface at the equilibrium tide h = 5/2): Q = -Im k / (ε^2 σ/Ω) =
+        # (15/4)(γ/Ω) D / (1 - α^5)^2, D the volume integral of |u|^2 / |A|^2 of the frictional solution: the whole
+        # velocity (1 - α^5)(1/2 + α^5/3) with drag = :isotropic, the tangential part
+        # 6 [(1 - α^5)/20 + (α^5/3) ln(1/α) + α^10 (α^-5 - 1)/45] with drag = :horizontal (0.6835 of the whole at
+        # α = 0.5). Measured at 10 km cells: -1.5e-3 (horizontal), -3.0e-4 (isotropic)
+        α = 0.5; ρ = 5000.0; R = 6.371e6; Nl = 20
+        Ωd = sqrt(4π / 3 * Gc_face() * ρ); Ω = 0.05 * Ωd; γ = 1e-2 * Ω; σ = 0.5 * Ω
+        a5 = α^5
+        Dfull = (1 - a5) * (1 / 2 + a5 / 3)
+        Dhor = 6 * ((1 - a5) / 20 + a5 / 3 * log(1 / α) + a5^2 * (1 / a5 - 1) / 45)
+        Qa(D) = 15 / 4 * (γ / Ω) * D / (1 - a5)^2
+        shell(drag, dr) = FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), fill(ρ, Nl), fill(1e3, Nl),
+            fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(1e16), Nl), fill(ComplexF64(1e16), Nl),
+            fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρ, ρ,
+            ComplexF64(1e20), ComplexF64(1e20); σ_R = γ, dr_min = dr, dr_max = dr + 1, core = "solid",
+            porosity_thresh = 1.0, visc_fluid = 1e8, drag = drag)
+        Q(fs) = -imag(FC.face_solve(fs, 2; cell_rule = :simpson).k) / (Ω / Ωd)^2 / (σ / Ω)
+        fh = shell(:horizontal, 10000); fi = shell(:isotropic, 10000)
+        @test Q(fh) ≈ Qa(Dhor) rtol = 5e-3
+        @test Q(fi) ≈ Qa(Dfull) rtol = 5e-3
+        # discrimination: the two drag geometries differ by 32 %, far above the tolerance
+        @test abs(Qa(Dhor) / Qa(Dfull) - 1) > 0.3
+        @test abs(Q(fi) / Q(fh) - Qa(Dfull) / Qa(Dhor)) < 0.01
+        # the heating profile includes the radial drag: closure within 1e-2 (without the radial term the closure
+        # would be off by 32 %)
+        for ch in (FC.Chain(2),)
+            @test abs(FC.face_solve_column(fi; n = 2, cell_rule = :simpson, chain = ch).closure - 1) < 1e-2
+            @test abs(FC.face_solve_column(fh; n = 2, cell_rule = :simpson, chain = ch).closure - 1) < 1e-2
+        end
+        @test fi.material.drag === :isotropic && fh.material.drag === :horizontal
+        @test all(mt -> mt.σRr == mt.σR, fi.mat) && all(mt -> mt.σRr == 0, fh.mat)
+        @test_throws ArgumentError shell(:radial, 10000)
+    end
+
+    @testset "slaved mush: pore-pressure pairs eliminated inside mush runs" begin
+        # constant matrix with a fast 2 x 2 block per degree (eigenvalues +-2.8e3 against a slow spectrum of order 1):
+        # the fixed point of the slaving map is the invariant subspace, and every order gains |slow| / |fast| ~ 1.4e-3
+        # in the slow eigenvalues of the reduced matrix (measured 9.9e-7, 1.4e-9, 1.7e-12 for orders 0, 1, 2)
+        ch = FC.Chain([2, 4], [2])
+        ss = FC.SlaveSpec(:mush, ch); slow, fast = ss.slow, ss.fast
+        @test fast == [4, 8, 12, 16] && slow == setdiff(1:16, fast)
+        # irregular but deterministic entries of unit variance (Weyl sequences, as in test_profile_coupling.jl); many
+        # constant pairs give a near-singular matrix (k a mod 1 is linear in k between wraps), (√2, √3) gives |λ| >= 0.6
+        weyl(n, a) = mod.((1:n) .* a, 1.0)
+        A = reshape(sqrt(6) .* complex.(weyl(256, sqrt(2)) .- 0.5, weyl(256, sqrt(3)) .- 0.5), 16, 16)
+        A[fast, fast] .= 0
+        for b in 0:1
+            A[fast[2b+1:2b+2], fast[2b+1:2b+2]] .= [0.3 4e3; 2e3 -0.2]
+        end
+        λA = eigvals(A)
+        λs = λA[sortperm(abs.(λA))[1:12]]
+        eigerr(B) = maximum(minimum(abs.(eigvals(B) .- l)) / abs(l) for l in λs)
+        # fixed-point steps of the production map (no derivative for a constant matrix) and its reduced matrix
+        p = FC.GPoint(A, ss); Z = zeros(ComplexF64, length(fast), length(slow))
+        Hs = accumulate((H, _) -> FC.gstep(p, H, Z), 1:2; init = p.H0)
+        errs = [eigerr(FC.greduced(p, ss, H)) for H in (p.H0, Hs...)]
+        @test 1e-7 < errs[1] < 1e-5
+        @test errs[2] < 1e-2 * errs[1] && errs[3] < 1e-10
+        H0 = p.H0
+        @test H0 ≈ -(A[fast, fast] \ A[fast, slow])
+        E = FC.embedding(H0, slow, fast)
+        @test E[slow, :] == Matrix{ComplexF64}(I, 12, 12) && E[fast, :] == H0
+        @test_throws ArgumentError FC.face_solve(stiff_stack(1e-4, 3000, 30000), 2; cell_rule = :slaving)
+        @test_throws ArgumentError FC.face_solve(stiff_stack(1e-4, 3000, 30000), 2; cell_rule = :fitted)
+
+        # stiff stack (compaction layers far thinner than the cells): the slaved runs against fitted group cells at
+        # tau = 80 on every mush cell (no node slaved; converged through the layers, test above)
+        fs = stiff_stack(1e-4, 1000, 10000)
+        cF = FC.face_solve_column(fs; n = 2, FIT..., tau = 80.0)
+        cS = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush,))
+        nm = count(==(:mush), fs.grid.types)
+        @test count(cS.sol.slaving.slaved) >= nm - 2
+        @test all(i -> !cS.sol.slaving.slaved[i] || fs.grid.types[i] === :mush, eachindex(fs.grid.r))
+        @test abs(cS.k - cF.k) / abs(cF.k) < 1e-10
+        @test abs(imag(cS.k) - imag(cF.k)) / abs(imag(cF.k)) < 1e-9
+        @test abs(cS.heating.P_total / cF.heating.P_total - 1) < 1e-9
+        @test abs(cS.closure - cF.closure) < 1e-9 && cS.passive
+        # plain Hermite-Simpson cells on the same grid miss k by far more (not converged through the layers)
+        kH = FC.face_solve(fs, 2; cell_rule = :simpson).k
+        @test abs(kH - cF.k) > 100 * abs(cS.k - cF.k)
+        # the two ends of the slaved run are decoupled cells; no fitted cell is left in the run
+        @test count(>(0), cS.sol.nfast) == 0
+        @test count(c -> c !== nothing && haskey(c, :decoupled), cS.sol.cellinfo) == 2
+        # the layer neglected at the far node of an end cell decays by exp(-end_decay) or more: raising the threshold
+        # to 30 keeps the same cells and gives the same k (measured identical)
+        c30 = FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:mush,), end_decay = 30.0)
+        @test count(c30.slaving.slaved) == count(cS.sol.slaving.slaved)
+        @test abs(c30.k - cS.k) < 1e-13 * abs(cS.k)
+        # slave_tol = 0 releases every node, and every mush cell with a fast set is a fitted group cell
+        c0 = FC.face_solve(fs, 2; FIT..., slave_classes = (:mush,))
+        @test !any(c0.slaving.slaved)
+        @test count(>(0), c0.nfast) > nm ÷ 2
+        @test all(i -> c0.nfast[i] == 0 || fs.grid.types[i+1] === :mush, eachindex(c0.nfast))
+
+        # slaved fluid runs as well (optional): the viscous shear pairs of the fluid eliminated; the fluid heating
+        # then takes Simpson's rule on the slaved states instead of the midpoint rule, so k and the heating agree with
+        # the fitted rule within its discretisation error (measured: 420 of 539 fluid nodes slaved, k 4.9e-11, heating
+        # 3.2e-8, closure -1.32e-6 against -1.29e-6)
+        cB = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid))
+        nfl = count(i -> cB.sol.slaving.slaved[i] && fs.grid.types[i] === :fluid, eachindex(fs.grid.r))
+        @test nfl > count(==(:fluid), fs.grid.types) ÷ 2
+        @test abs(cB.k - cF.k) / abs(cF.k) < 1e-9
+        @test abs(cB.heating.P_total / cF.heating.P_total - 1) < 1e-6
+        @test abs(cB.closure - cF.closure) < 1e-6 && cB.passive
+        @test count(c -> c !== nothing && haskey(c, :decoupled) && c.cls === :fluid, cB.sol.cellinfo) >= 1
+        @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:solid,))
+    end
+
+    @testset "rotating chains: Coriolis coupling, energy closure, mirror symmetry" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # the stack without mush (threshold 1, drained = undrained modulus) and with it
+        fstack(ω, a, b) = (s = stack_inputs(ω);
+            FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                         s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...))
+        ch(Ω; nmax = 6, kw...) = FC.rotating_chain(2, 2, nmax; Ω = Ω, kw...)
+        c6 = ch(1e-4)
+        @test c6.degrees == [2, 4, 6] && c6.tdeg == [3, 5]
+        @test FC.block_layout(:fluid, c6).M == 3 * 6 + 2 * 2
+        @test FC.block_layout(:mush, c6).toffs == [24, 26]
+        @test_throws ArgumentError FC.Chain([2], [2]; tdeg = [1], m = 2)
+        @test_throws ArgumentError FC.rotating_chain(4, 2, 3; Ω = 1e-4)
+        fs = fstack(1e-5, 1000, 10000)
+        s0 = FC.face_solve_column(fs; n = 2, cell_rule = :slaved)
+        # Ω = 0: the toroidal blocks and the other degrees decouple (measured 1.7e-12 in k, 3e-11 in the heating)
+        c0 = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = FC.rotating_chain(2, 2, 5; Ω = 0.0))
+        @test rel(c0.k, s0.k) < 1e-10 && rel(c0.heating.P_total, s0.heating.P_total) < 1e-9
+        @test abs(c0.sol.ks[2]) < 1e-14 && all(iszero, c0.sol.ts[1])
+        # 2Ω/σ = 20: the Coriolis force does no work, so the heating equals the tidal work; the closure error falls
+        # at fourth order with the cell size (measured -3.5e-5, -4.1e-6, -4.0e-7 at 3000, 1000, 300 m)
+        clo = [FC.face_solve_column(fstack(1e-5, a, 10a); n = 2, cell_rule = :slaved, chain = c6).closure - 1
+               for a in (3000, 1000, 300)]
+        @test abs(clo[3]) < 1e-6 && abs(clo[1]) / abs(clo[3]) > 30
+        c = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c6)
+        @test rel(c.k, s0.k) > 1e-3 && c.passive                   # rotation matters here (measured 2.2e-3)
+        @test maximum(abs, c.sol.ts[1][1, :]) > 1e-3 * maximum(abs, c.sol.y[2, :])   # toroidal flow excited
+        # a coupling block with the wrong sign breaks the anti-Hermitian form: closure off by order one (measured 0.51)
+        FC.CORIOLIS_TV_SIGN[] = -1.0
+        cbad = try
+            FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c6)
+        finally
+            FC.CORIOLIS_TV_SIGN[] = 1.0
+        end
+        @test abs(cbad.closure - 1) > 0.1
+        # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω)
+        cm = FC.face_solve(fstack(-1e-5, 1000, 10000), 2; cell_rule = :slaved, chain = ch(-1e-4))
+        @test rel(cm.k, conj(c.k)) < 1e-10
+        # the Simpson rule gives the same k (both fourth order, no slaved node in this stack)
+        @test rel(FC.face_solve(fs, 2; cell_rule = :simpson, chain = c6).k, c.k) < 1e-8
+        # truncation: n_max 8 against 12 (measured 2.1e-5 in Im k)
+        c8 = FC.face_solve(fs, 2; cell_rule = :slaved, chain = ch(1e-4; nmax = 8))
+        c12 = FC.face_solve(fs, 2; cell_rule = :slaved, chain = ch(1e-4; nmax = 12))
+        @test rel(imag(c8.k), imag(c12.k)) < 1e-4
+        # traditional approximation: a different k (measured 1.1e-3), still no work done
+        ct = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = ch(1e-4; full = false))
+        @test rel(ct.k, c.k) > 1e-4 && abs(ct.closure - 1) < 1e-5
+        # Coriolis terms only in the listed node classes; listing every class present changes nothing
+        chf = ch(1e-4; cor_classes = [:fluid]); ch0 = ch(0.0)
+        ωs = fs.σ / fs.scales.ω0
+        for i in (1, length(fs.grid.r))
+            cls = fs.grid.types[i]
+            Af = FC.node_matrix(fs.mat[i], fs.grid.r[i], cls, ωs, chf, fs.scales; inertial_terms = true)
+            ref = FC.node_matrix(fs.mat[i], fs.grid.r[i], cls, ωs, cls === :fluid ? c6 : ch0, fs.scales;
+                                 inertial_terms = true)
+            @test Af == ref
+        end
+        @test any(!=(:fluid), fs.grid.types) && any(==(:fluid), fs.grid.types)
+        call = ch(1e-4; cor_classes = unique(fs.grid.types))
+        @test rel(FC.face_solve(fs, 2; cell_rule = :slaved, chain = call).k, c.k) < 1e-12
+        # with the mush (the Coriolis force acts on the mixture, not on the relative melt flow): no work either,
+        # closure error measured 1.25e-3, 1.3e-4, 5.9e-7 at 3000, 1000, 300 m (σ = 5e-5)
+        mstack(ω, a, b) = face_stack(ω, a, b)
+        @test count(==(:mush), mstack(5e-5, 1000, 10000).grid.types) > 30
+        cmu = [FC.face_solve_column(mstack(5e-5, a, 10a); n = 2, cell_rule = :slaved, chain = c6).closure - 1
+               for a in (1000, 300)]
+        @test abs(cmu[2]) < 2e-6 && abs(cmu[1]) / abs(cmu[2]) > 30
+        # fitted group cells (stiff mush, no node slaved): Ω = 0 heats as the spheroidal degrees (measured 4e-14);
+        # rotating, the closure error falls with the cell size (measured -9.2e-5, -1.06e-5 at 3000, 1000 m)
+        f0 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., chain = ch(0.0))
+        f1 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., degrees = [2, 4, 6], forced = [2])
+        @test count(x -> x !== nothing && haskey(x, :nf) && x.nf > 0, f0.sol.cellinfo) > 10
+        @test rel(f0.heating.P_total, f1.heating.P_total) < 1e-10
+        cf = [FC.face_solve_column(stiff_stack(2e-4, a, 10a); n = 2, FIT..., chain = ch(3.5e-4)).closure - 1
+              for a in (3000, 1000)]
+        @test abs(cf[2]) < 5e-5 && abs(cf[1]) / abs(cf[2]) > 4
+        # slaved fluid runs carry the toroidal pairs as fast slots (measured -3.5e-6, -2.0e-6 at 3000, 1000 m)
+        ss = FC.SlaveSpec(:fluid, c6)
+        @test all(in(ss.fast), 19:22)                      # W, T of degrees 3 and 5 after 3 x 6 spheroidal slots
+        cs = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), chain = c6)
+        @test abs(cs.closure - 1) < 1e-5 && rel(cs.k, c.k) < 1e-5
+    end
+end

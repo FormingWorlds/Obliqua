@@ -80,6 +80,7 @@ const PORES        = ("open", "closed")
 const DRAG_LAWS    = ("uniform",)
 const PROFILES     = ("limited", "layers")
 const TABLES       = ("auto", true, false)
+const CORIOLIS     = ("none", "full", "traditional")
 
 const CONFIG_KEYS = ConfigKey[
     ###       section, name,              default,     allowed,       unit,         used by,                             description
@@ -151,6 +152,8 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "profile",         "limited",   PROFILES,      "",           "veitchii",                          "Limited profile through the layer centres, or constant per layer"),
     ConfigKey(SEC_VE,  "grid_tol",        1e-3,        nothing,       "",           "veitchii",                          "Tolerance of the adapted grid on Im k and the heating"),
     ConfigKey(SEC_VE,  "grid_edges",      true,        BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
+    ConfigKey(SEC_VE,  "coriolis",        "none",      CORIOLIS,      "",           "veitchii",                          "Coriolis force of the spin: none, full, or traditional (no radial part)"),
+    ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -187,13 +190,6 @@ end
 # Blocked options. Add an entry to block an option, remove it to release the option.
 const EXPERIMENTAL = ExperimentalOption[
     ###                section, name,           values,        message
-    ExperimentalOption(SEC_OB,  "module_solid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_OB,  "module_mushy", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_OB,  "module_fluid", ("veitchii",), "the Veitchii model is not available yet; use \"fluid1d-relax\" for a whole-column model"),
-    ExperimentalOption(SEC_FL,  "drag_law",     nothing,       "drag profiles are used by the Veitchii model only, which is not available yet; remove this key (sigma_R sets the drag rate)"),
-    ExperimentalOption(SEC_VE,  "profile",      nothing,       "the material profile of the Veitchii model is not available yet; remove this key"),
-    ExperimentalOption(SEC_VE,  "grid_tol",     nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
-    ExperimentalOption(SEC_VE,  "grid_edges",   nothing,       "the adapted grid of the Veitchii model is not available yet; remove this key"),
 ]
 
 
@@ -250,13 +246,13 @@ needed(k::ConfigKey, ctx) = k.default isa Required && k.default.when !== nothing
 
 
 """
-    check_experimental(cfg)
+    check_experimental(cfg, list = EXPERIMENTAL)
 
-Throw one `ArgumentError` with the message of every option of `EXPERIMENTAL` that `cfg` sets.
+Throw one `ArgumentError` with the message of every option of `list` that `cfg` sets.
 """
-function check_experimental(cfg::AbstractDict)
+function check_experimental(cfg::AbstractDict, list = EXPERIMENTAL)
     errs = String[]
-    for e in EXPERIMENTAL
+    for e in list
         t = config_table(cfg, e.section)
         (t === nothing || !haskey(t, e.name)) && continue
         v = t[e.name]
@@ -360,6 +356,23 @@ end
 
 
 """
+    veitchii_config(ve, n) -> NamedTuple
+
+Veitchii options from the getter `ve` of its table; with the Coriolis force on, `n_max` must be an integer at least
+every forcing degree `n`.
+"""
+function veitchii_config(ve, n)
+    cor = Symbol(ve("coriolis")); nm = ve("n_max")
+    if cor !== :none
+        nm isa Real && isinteger(nm) && nm >= maximum(n) ||
+            throw(ArgumentError("Config: `$SEC_VE.n_max` = $(repr(nm)) must be an integer >= every degree in n = $n"))
+    end
+    return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
+            coriolis = cor, n_max = cor === :none ? 0 : Int(nm))
+end
+
+
+"""
     read_config(cfg) -> NamedTuple
 
 Convert the keys of earlier versions (`legacy_interfaces`), check `cfg` (`check_config`) and return the configuration values used by `run_tides`, with the defaults of
@@ -426,7 +439,7 @@ function read_config(cfg::Dict)
         module_mushy = nothing_if_none(ob("module_mushy")), b_width = mu("b_width"), t_width = mu("t_width"),
         # Veitchii (whole column); the drag law has one value so far ("uniform", the drag rate sigma_R)
         drag_law = fl("drag_law"),
-        veitchii = (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges"))),
+        veitchii = veitchii_config(ve, ob("n")),
         # frequency tables (segments.jl: tables_on)
         tables = ob("tables") == "auto" ? :auto : true_if_true(ob("tables")), table_rtol_k = Float64(ob("table_rtol_k")),
         table_rtol_h = Float64(ob("table_rtol_h")), table_dx0 = Float64(ob("table_dx0")),
