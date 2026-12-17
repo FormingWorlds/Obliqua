@@ -4,6 +4,7 @@ using StaticArrays
 using AssociatedLegendrePolynomials
 using Obliqua
 using Obliqua.solid1d
+using Obliqua.constants: prec, precc
 
 @testset "solid1d Module Tests" begin
 
@@ -48,19 +49,27 @@ using Obliqua.solid1d
         res = 45.0 # Large resolution step for lightweight test performance
         n, m = 2, 0
         
-        solid1d.define_spherical_grid(res, n, m)
+        grid = solid1d.define_spherical_grid(res, n, m)
         
-        @test solid1d.res == 45.0
-        @test length(solid1d.clats) == length(0:45:180)
-        @test length(solid1d.lons) == length(0:45:360-0.001)
+        @test grid.res == 45.0
+        @test length(grid.clats) == length(0:45:180)
+        @test length(grid.lons) == length(0:45:360-0.001)
         
         # Verify internal structural allocations match dimensional tensors
-        nlats = length(solid1d.clats)
-        nlons = length(solid1d.lons)
-        @test size(solid1d.Y) == (1, nlats, nlons)
-        @test size(solid1d.dYdθ) == (1, nlats, nlons)
-        @test size(solid1d.Z) == (1, nlats, nlons)
-        @test size(solid1d.X) == (1, nlats, nlons)
+        nlats = length(grid.clats)
+        nlons = length(grid.lons)
+        @test size(grid.Y) == (1, nlats, nlons)
+        @test size(grid.dYdθ) == (1, nlats, nlons)
+        @test size(grid.Z) == (1, nlats, nlons)
+
+        # grids of different orders are independent values (no module state): building the m = 2 grid leaves the
+        # m = 0 grid unchanged, which lets frequencies of different m run on separate threads
+        Y0 = copy(grid.Y)
+        grid2 = solid1d.define_spherical_grid(res, 2, 2)
+        @test grid.Y == Y0
+        @test maximum(abs.(grid2.Y .- grid.Y)) > 0.1    # Y_22 and Y_20 differ at O(1)
+        @test !isdefined(solid1d, :Y)
+        @test size(grid.X) == (1, nlats, nlons)
     end
 
     @testset "5. Precision Casts (convert_params_to_prec)" begin
@@ -131,11 +140,11 @@ using Obliqua.solid1d
 
     @testset "8. Tensors and Volumetric Heating Profiles" begin
         # Setup spherical grids for structural evaluations
-        solid1d.define_spherical_grid(90.0, 2, 0)
+        grid = solid1d.define_spherical_grid(90.0, 2, 0)
         
         # Mocking values for a single point boundary calculation
-        nlats = length(solid1d.clats)
-        nlons = length(solid1d.lons)
+        nlats = length(grid.clats)
+        nlons = length(grid.lons)
         ϵ_mock = zeros(ComplexF64, nlats, nlons, 6)
         ϵ_view = view(ϵ_mock, :, :, :)
         
@@ -143,7 +152,7 @@ using Obliqua.solid1d
         y_mock[1:4] .= [0.01, 0.005, 1e5, 2e5]
         y_view = view(y_mock, :)
         
-        solid1d.compute_strain_ten!(ϵ_view, y_view, 2, 2000.0, 3000.0, 2.5, complex(1e10), complex(5e10))
+        solid1d.compute_strain_ten!(ϵ_view, y_view, 2, 2000.0, 3000.0, 2.5, complex(1e10), complex(5e10), grid)
         @test any(ϵ_mock .!= 0.0)
         
         # Comprehensive Integration Test: heating profile distribution
@@ -154,7 +163,7 @@ using Obliqua.solid1d
         μ = [complex(1e10, 1e8), complex(2e10, 1e8)]
         κ = [complex(5e10, 1e8), complex(6e10, 1e8)]
         
-        shear_out, comp_out = solid1d.get_heating_profile(y_profile, r, ρ, g, μ, κ, 2, 1e-4)
+        shear_out, comp_out = solid1d.get_heating_profile(y_profile, r, ρ, g, μ, κ, 2, 1e-4; grid=grid)
         
         # Verify Shear Outputs
         @test length(shear_out[1]) == 2 # Eμ_tot length matches nlayers

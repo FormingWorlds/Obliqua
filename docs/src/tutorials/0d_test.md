@@ -79,9 +79,6 @@ version = "1.0"
 
         min_frac    = 0.05
         visc_l      = 1e2
-        visc_lus    = 1e3
-        visc_s      = 1e22
-        visc_sus    = 1e21
         n           = [2]
         m           = [0, 2]
         spectrum    = "full"        # Specify the use of the full spectrum 
@@ -98,6 +95,18 @@ version = "1.0"
         module_solid = "solid0d"    # Set the tidal model to use for the solid layer
         module_mushy = "none"       
         module_fluid = "fluid0d"    # Set the tidal model to use for the fluid layer
+
+        [[orbit.obliqua.interfaces]]        # layers more viscous than 1e21 Pa s are solid
+            lower    = "solid"
+            upper    = "mush"
+            variable = "viscosity"
+            value    = 1e21
+
+        [[orbit.obliqua.interfaces]]        # layers less viscous than 1e3 Pa s are fluid
+            lower    = "mush"
+            upper    = "fluid"
+            variable = "viscosity"
+            value    = 1e3
 
         [orbit.obliqua.solid]
             ncalc       = 100

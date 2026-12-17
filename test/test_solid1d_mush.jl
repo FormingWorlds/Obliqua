@@ -66,13 +66,18 @@ using Obliqua.constants
         n = 2
         m = 2
         
-        solid1d_mush.define_spherical_grid(res_deg, n, m)
+        grid = solid1d_mush.define_spherical_grid(res_deg, n, m)
         
-        @test solid1d_mush.res == res_deg
-        @test length(solid1d_mush.clats) == length(0.0:res_deg:180.0)
-        @test length(solid1d_mush.lons) == length(0.0:res_deg:360.0-0.001)
-        @test size(solid1d_mush.Y, 2) == length(solid1d_mush.clats)
-        @test size(solid1d_mush.Y, 3) == length(solid1d_mush.lons)
+        @test grid.res == res_deg
+        @test length(grid.clats) == length(0.0:res_deg:180.0)
+        @test length(grid.lons) == length(0.0:res_deg:360.0-0.001)
+        @test size(grid.Y, 2) == length(grid.clats)
+        @test size(grid.Y, 3) == length(grid.lons)
+        # an independent value per call (no module state), so different m can be solved on separate threads
+        Y2 = copy(grid.Y)
+        grid0 = solid1d_mush.define_spherical_grid(res_deg, 2, 0)
+        @test grid.Y == Y2 && maximum(abs.(grid0.Y .- grid.Y)) > 0.1
+        @test !isdefined(solid1d_mush, :Y)
     end
 
     # -------------------------------------------------------------------------
@@ -179,9 +184,9 @@ using Obliqua.constants
     # -------------------------------------------------------------------------
     @testset "Physical Properties Evaluators" begin
         # Setup grid configuration dynamically
-        solid1d_mush.define_spherical_grid(45.0, 2, 2)
-        n_lats = length(solid1d_mush.clats)
-        n_lons = length(solid1d_mush.lons)
+        grid = solid1d_mush.define_spherical_grid(45.0, 2, 2)
+        n_lats = length(grid.clats)
+        n_lons = length(grid.lons)
         
         # Allocations
         ϵ = zeros(ComplexF64, n_lats, n_lons, 6)
@@ -196,16 +201,16 @@ using Obliqua.constants
         y_dummy = view(ones(ComplexF64, 8), :)
         
         # Evaluate Strain Tensor
-        solid1d_mush.compute_strain_ten!(ϵ_view, y_dummy, 2, 15.0, 3000.0, 1.5, 1e10+0im, 2e10+0im, 1e-3, 1000.0, 2e9, 1e10+0im, 0.5+0im, 1.0, 0.1, 1e-12)
+        solid1d_mush.compute_strain_ten!(ϵ_view, y_dummy, 2, 15.0, 3000.0, 1.5, 1e10+0im, 2e10+0im, 1e-3, 1000.0, 2e9, 1e10+0im, 0.5+0im, 1.0, 0.1, 1e-12, grid)
         @test any(ϵ .!= 0.0)
         
         # Evaluate the melt flux vector: radial component y8 = W, tangential from Darcy's law (common.darcy_w9)
-        solid1d_mush.compute_darcy_flux!(dis_view, y_dummy, 2, 15.0, 1e-3, 0.1, 1.0, 1e-12, 1.5, 1000.0)
+        solid1d_mush.compute_darcy_flux!(dis_view, y_dummy, 2, 15.0, 1e-3, 0.1, 1.0, 1e-12, 1.5, 1000.0, grid)
         @test any(dis_rel .!= 0.0)
-        @test dis_rel[:, :, 1] ≈ solid1d_mush.Y[1, :, :] .* y_dummy[8]
+        @test dis_rel[:, :, 1] ≈ grid.Y[1, :, :] .* y_dummy[8]
         
         # Evaluate Fluid Pore Pressure
-        solid1d_mush.compute_pore_pressure!(p_view, y_dummy, 2)
+        solid1d_mush.compute_pore_pressure!(p_view, y_dummy, 2, grid)
         @test any(p .!= 0.0)
     end
 end

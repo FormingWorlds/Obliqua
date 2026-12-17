@@ -1,6 +1,7 @@
 using Test
 using LinearAlgebra
 using Obliqua
+using Obliqua.constants
 using Obliqua.solid0d
 
 

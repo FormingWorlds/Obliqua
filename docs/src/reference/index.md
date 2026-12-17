@@ -20,9 +20,9 @@ the response.
 
 #### 2. How a material responds
 
-- [Rheology](@ref) — Maxwell, Andrade, and the purely elastic limit: the
-  three ways `Obliqua` lets shear and bulk moduli become
-  frequency-dependent (and dissipative).
+- [Rheology](@ref) — Maxwell, Andrade, Burgers, Sundberg-Cooper, Voigt,
+  Newton and the purely elastic limit: how `Obliqua` lets shear and
+  bulk moduli become frequency-dependent (and dissipative).
 
 #### 3. The solid interior
 

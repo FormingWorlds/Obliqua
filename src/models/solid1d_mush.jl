@@ -2,8 +2,8 @@
 
 module solid1d_mush
     
-    include("constants.jl")
-    include("common.jl")
+    include("../constants.jl")
+    include("../common.jl")
     using .constants
     using .common
 
@@ -12,16 +12,6 @@ module solid1d_mush
     using AssociatedLegendrePolynomials    
     using StaticArrays
 
-
-    clats = 0.0
-    lons  = 0.0
-    Y     = 0.0
-    dYdθ  = 0.0
-    dYdϕ  = 0.0
-    Z     = 0.0
-    X     = 0.0
-    res   = 20.0
-    
 
     """
         Ynm(n, m, theta, phi)
@@ -54,14 +44,12 @@ module solid1d_mush
     - `n::Int`                           : Tidal degree.
     - `m::Int`                           : Tidal order.
 
-    # Notes
-    The grid is internal to solid1d_mush, but can be accessed with 
-
-        solid1d_mush.clats[:] # colatitude grid
-        solid1d_mush.lons[:]  # longitude grid
+    # Returns
+    - `grid::NamedTuple`                 : `res`, colatitudes `clats`, longitudes `lons` (row) and the harmonic `Y` with
+                                           its derivatives `dYdθ`, `dYdϕ` and the combinations `Z`, `X` (1 x lat x lon),
+                                           passed to the strain, flux and heating functions (no module state, thread-safe).
     """
     function define_spherical_grid(res::Float64, n::Int, m::Int)
-        solid1d_mush.res = res
 
         # θ and φ grids
         lons = deg2rad.(collect(0:res:360-0.001))'
@@ -70,11 +58,11 @@ module solid1d_mush
         clats[end] -= 1e-6
 
         # allocate arrays
-        solid1d_mush.Y    = zeros(ComplexF64, 1, length(clats), length(lons))
-        solid1d_mush.dYdθ = similar(solid1d_mush.Y)
-        solid1d_mush.dYdϕ = similar(solid1d_mush.Y)
-        solid1d_mush.Z    = similar(solid1d_mush.Y)
-        solid1d_mush.X    = similar(solid1d_mush.Y)
+        Y    = zeros(ComplexF64, 1, length(clats), length(lons))
+        dYdθ = similar(Y)
+        dYdϕ = similar(Y)
+        Z    = similar(Y)
+        X    = similar(Y)
 
         sinθ = sin.(clats)
         cosθ = cos.(clats)
@@ -87,7 +75,7 @@ module solid1d_mush
         i = 1
 
         # Y
-        solid1d_mush.Y[i,:,:] = Ynm(n,m,clats,lons)
+        Y[i,:,:] = Ynm(n,m,clats,lons)
 
         # ∂Y/∂θ
         Pn = Plm.(n, m, cosθ)
@@ -98,27 +86,25 @@ module solid1d_mush
             # m == n -> P_{n-1}^m = 0
             dPdθ = (n .* cosθ .* Pn) ./ (sinθ)
         end
-        solid1d_mush.dYdθ[i,:,:] .= dPdθ .* exp.(1im .* m .* lons)
+        dYdθ[i,:,:] .= dPdθ .* exp.(1im .* m .* lons)
 
         # ∂Y/∂ϕ
-        solid1d_mush.dYdϕ[i,:,:] .= 1im * m .* solid1d_mush.Y[i,:,:]
+        dYdϕ[i,:,:] .= 1im * m .* Y[i,:,:]
 
         # Z = 2 ((1/sinθ) ∂²Y/∂θ∂ϕ - cotθ cscθ ∂Y/∂ϕ)
-        solid1d_mush.Z[i,:,:] .= 2 .* (1im * m ./ sinθ .* solid1d_mush.dYdθ[i,:,:] .- cotθ .* cscθ .* solid1d_mush.dYdϕ[i,:,:])
+        Z[i,:,:] .= 2 .* (1im * m ./ sinθ .* dYdθ[i,:,:] .- cotθ .* cscθ .* dYdϕ[i,:,:])
 
         # X = -2 (cotθ ∂Y/∂θ + csc²θ ∂²Y/∂ϕ²) - n(n+1)) Y
-        solid1d_mush.X[i,:,:] .= -2 .* (cotθ .* solid1d_mush.dYdθ[i,:,:] .- cscθ.^2 .* m^2 .* solid1d_mush.Y[i,:,:]) .- n*(n+1) .* solid1d_mush.Y[i,:,:]
+        X[i,:,:] .= -2 .* (cotθ .* dYdθ[i,:,:] .- cscθ.^2 .* m^2 .* Y[i,:,:]) .- n*(n+1) .* Y[i,:,:]
 
         # Normalize
-        solid1d_mush.Y[i,:,:]    .*= norm
-        solid1d_mush.dYdθ[i,:,:] .*= norm
-        solid1d_mush.dYdϕ[i,:,:] .*= norm
-        solid1d_mush.Z[i,:,:]    .*= norm
-        solid1d_mush.X[i,:,:]    .*= norm
+        Y[i,:,:]    .*= norm
+        dYdθ[i,:,:] .*= norm
+        dYdϕ[i,:,:] .*= norm
+        Z[i,:,:]    .*= norm
+        X[i,:,:]    .*= norm
 
-        # save grids
-        solid1d_mush.clats = clats
-        solid1d_mush.lons  = lons
+        return (res = res, clats = clats, lons = lons, Y = Y, dYdθ = dYdθ, dYdϕ = dYdϕ, Z = Z, X = X)
     end
 
 
@@ -616,15 +602,16 @@ module solid1d_mush
     - `ηlr::Float64`                    : Liquid viscosity at radius rr.
     - `ϕr::Float64`                     : Porosity at radius rr.
     - `kr::Float64`                     : Permeability at radius rr.
+    - `grid::NamedTuple`                : Angular grid from `define_spherical_grid`.
     """
-    function compute_strain_ten!(ϵ::SubArray, y::SubArray, n::Int, rr::Float64, ρr::Float64, gr::Float64, μr::ComplexF64, Ksr::ComplexF64, ω::Float64, ρlr::Float64, Klr::Float64, Kdr::ComplexF64, αr::ComplexF64, ηlr::Float64, ϕr::Float64, kr::Float64)
+    function compute_strain_ten!(ϵ::SubArray, y::SubArray, n::Int, rr::Float64, ρr::Float64, gr::Float64, μr::ComplexF64, Ksr::ComplexF64, ω::Float64, ρlr::Float64, Klr::Float64, Kdr::ComplexF64, αr::ComplexF64, ηlr::Float64, ϕr::Float64, kr::Float64, grid)
         i = 1
 
-        @views Y    = solid1d_mush.Y[i,:,:]
-        @views dYdθ = solid1d_mush.dYdθ[i,:,:]
-        @views dYdϕ = solid1d_mush.dYdϕ[i,:,:]
-        @views Z    = solid1d_mush.Z[i,:,:]
-        @views X    = solid1d_mush.X[i,:,:]
+        @views Y    = grid.Y[i,:,:]
+        @views dYdθ = grid.dYdθ[i,:,:]
+        @views dYdϕ = grid.dYdϕ[i,:,:]
+        @views Z    = grid.Z[i,:,:]
+        @views X    = grid.X[i,:,:]
 
         y1 = y[1]
         y2 = y[2]
@@ -640,7 +627,7 @@ module solid1d_mush
         ϵ[:,:,2] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y + 0.5y2*X)                      # e_
         ϵ[:,:,3] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y - 0.5y2*X)                      # e_
         ϵ[:,:,4] = 0.5/μr * y4 * dYdθ                                           # e_rθ
-        ϵ[:,:,5] = 0.5/μr * y4 * dYdϕ .* 1.0 ./ sin.(clats)                     # e_rϕ
+        ϵ[:,:,5] = 0.5/μr * y4 * dYdϕ .* 1.0 ./ sin.(grid.clats)                     # e_rϕ
         ϵ[:,:,6] = 0.5 * y2/rr * Z                                              # e_        
     end
 
@@ -662,13 +649,14 @@ module solid1d_mush
     - `k::Float64`                      : Permeability at radius r.
     - `g::Float64`                      : Gravity at radius r.
     - `ρl::Float64`                     : Liquid density at radius r.
+    - `grid::NamedTuple`                : Angular grid from `define_spherical_grid`.
     """
-    function compute_darcy_flux!(w::SubArray, y::SubArray, n::Int, r::Float64, ω::Float64, ϕ::Float64, ηl::Float64, k::Float64, g::Float64, ρl::Float64)
+    function compute_darcy_flux!(w::SubArray, y::SubArray, n::Int, r::Float64, ω::Float64, ϕ::Float64, ηl::Float64, k::Float64, g::Float64, ρl::Float64, grid)
         i = 1
 
-        @views Y    = solid1d_mush.Y[i,:,:]
-        @views dYdθ = solid1d_mush.dYdθ[i,:,:]
-        @views dYdϕ = solid1d_mush.dYdϕ[i,:,:]
+        @views Y    = grid.Y[i,:,:]
+        @views dYdθ = grid.dYdθ[i,:,:]
+        @views dYdϕ = grid.dYdϕ[i,:,:]
         
         y1 = y[1]
         y5 = y[5]
@@ -678,7 +666,7 @@ module solid1d_mush
         
         w[:,:,1] = Y * y8 
         w[:,:,2] = dYdθ * w9
-        w[:,:,3] = dYdϕ * w9 ./ sin.(clats)
+        w[:,:,3] = dYdϕ * w9 ./ sin.(grid.clats)
     end
 
 
@@ -691,13 +679,14 @@ module solid1d_mush
     - `p::SubArray`                     : 4D array to store the pore pressure at a particular radial level, with dimensions corresponding to latitude and longitude.
     - `y::SubArray`                     : 1D array of the solution vector y at a particular radial level, with 8 components.
     - `n::Int`                          : Tidal degree.
+    - `grid::NamedTuple`                : Angular grid from `define_spherical_grid`.
     """
-    function compute_pore_pressure!(p::SubArray, y::SubArray, n::Int)
+    function compute_pore_pressure!(p::SubArray, y::SubArray, n::Int, grid)
         i = 1
 
-        @views Y    = solid1d_mush.Y[i,:,:]
-        @views dYdθ = solid1d_mush.dYdθ[i,:,:]
-        @views dYdϕ = solid1d_mush.dYdϕ[i,:,:]
+        @views Y    = grid.Y[i,:,:]
+        @views dYdθ = grid.dYdθ[i,:,:]
+        @views dYdϕ = grid.dYdϕ[i,:,:]
         
         y7 = y[7]
         
@@ -734,6 +723,7 @@ module solid1d_mush
     - `n::Int`                           : Tidal degree.
 
     # Keyword Arguments
+    - `grid::NamedTuple`                 : Angular grid from `define_spherical_grid` (required).
     - `lay::Int=nothing`                 : If specified, compute the heating profile for only the layer corresponding to this index. Otherwise, compute for all layers.
 
     # Returns
@@ -744,7 +734,7 @@ module solid1d_mush
     - `El_tot::Array{Float64,1}`         : 1D array of total power dissipated in each primary layer due to Darcy flow, in W.
     - `El_vol::Array{Float64,2}`         : 2D array of angular averaged volumetric heating profiles in W/m^3 for dissipation due to Darcy flow, with dimensions corresponding to the secondary layer and primary layer indices.
     """
-    function get_heating_profile(y::Array{ComplexF64}, r::Matrix, ρ::AbstractVector, g::Matrix, μ::AbstractVector, Ks::AbstractVector, ω::prec, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int; lay::Union{Int,Nothing}=nothing)
+    function get_heating_profile(y::Array{ComplexF64}, r::Matrix, ρ::AbstractVector, g::Matrix, μ::AbstractVector, Ks::AbstractVector, ω::prec, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int; grid, lay::Union{Int,Nothing}=nothing)
         
         # convert to Float64 or ComplexF64 for heating calculations
         r = Float64.(r)
@@ -761,10 +751,10 @@ module solid1d_mush
         ϕ = Float64.(ϕ)
         k = Float64.(k)
 
-        dres = deg2rad(solid1d_mush.res)
+        dres = deg2rad(grid.res)
 
-        @views clats = solid1d_mush.clats[:]
-        @views lons = solid1d_mush.lons[:]
+        @views clats = grid.clats[:]
+        @views lons  = grid.lons[:]
 
         nsublay = size(r)[1]
         nlay = size(r)[2]
@@ -781,7 +771,7 @@ module solid1d_mush
 
         # # Retrieve stain tensor 
         x = 1
-        @views Y    = solid1d_mush.Y[x,:,:]
+        @views Y    = grid.Y[x,:,:]
 
         for i in 1:nlay # Loop of layers
             ρr = ρ[i]
@@ -802,11 +792,11 @@ module solid1d_mush
                 rr = r[j,i]
                 gr = g[j,i]
 
-                compute_strain_ten!(@view(ϵ[:,:,:,j,i]), yrr, n, rr, ρr, gr, μr, Ksr, ω, ρlr, Klr, Kdr, αr, ηlr, ϕr, kr)
+                compute_strain_ten!(@view(ϵ[:,:,:,j,i]), yrr, n, rr, ρr, gr, μr, Ksr, ω, ρlr, Klr, Kdr, αr, ηlr, ϕr, kr, grid)
                 
                 if ϕ[i] > 0 
-                    compute_darcy_flux!(@view(d_disp[:,:,:,j,i]), yrr, n, rr, ω, ϕr, ηlr, kr, gr, ρlr)
-                    compute_pore_pressure!(@view(p[:,:,j,i]), yrr, n)
+                    compute_darcy_flux!(@view(d_disp[:,:,:,j,i]), yrr, n, rr, ω, ϕr, ηlr, kr, gr, ρlr, grid)
+                    compute_pore_pressure!(@view(p[:,:,j,i]), yrr, n, grid)
                 end
 
                 p[:,:,j,i] .= y7 * Y    # pore pressure

@@ -132,7 +132,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         @test cm([1.0], "maxwell"; Δ=-1.0)[1] ≈ cm([1.0], "maxwell")[1]
     end
 
-    # Six solid layers (η above visc_sus, so one solid segment). τ_M = η / μ = 1.7e5 s and, with Δ = 0.5 and
+    # Six solid layers (η above the solid | mush interface, so one solid segment). τ_M = η / μ = 1.7e5 s and, with Δ = 0.5 and
     # ηK_ratio = 0.1, τ_K = 8.3e3 s for shear and bulk: at the (2,2,1) frequency of 1e-4 rad/s both elements are active,
     # and swapping the two values (same τ_K, Kelvin compliance 0.1 instead of 0.5) moves k2 well outside the tolerance.
     N = 6
@@ -215,6 +215,27 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         @test isapprox(k221(out), kd; rtol = 1e-12)
         @test imag(kd) * sign(σ) < 0                                         # passive
         @test relerr(direct(0.1, 0.5), kd) > 1e-3                            # swap in the drained-frame call
+    end
+
+    @testset "frequency tables across the Kelvin-Voigt peak (fluid1d-relax)" begin
+        # the table fits k(σ) with rational functions: with τ_K inside the forcing range it has to resolve the Debye peak
+        function run_tab(tables)
+            cfg = kv_cfg("fluid1d-relax"; Δ=1.0, r=0.1)
+            o = cfg["orbit"]["obliqua"]
+            o["module_mushy"] = "fluid1d-relax"; o["module_fluid"] = "fluid1d-relax"
+            o["material_mu"] = "burgers"; o["material_k"] = "elastic"; o["enforce_ec"] = true
+            o["s_min"] = "none"; o["s_max"] = "none"
+            o["tables"] = tables; o["table_prior"] = false
+            o["solid"]["dr_min"] = 10000; o["solid"]["dr_max"] = 100000
+            return Obliqua.run_tides(omega, axial, 0.6, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+                                     fill(1e10, N), zeros(N), zeros(N), cfg)
+        end
+        direct, table = run_tab(false), run_tab(true)
+        σ = abs.(direct[4])
+        τK = 1.0 * 0.1 * visc[1] / shear[1]
+        @test minimum(σ[σ .> 0]) * τK < 1 < maximum(σ) * τK                  # the peak lies inside the spectrum
+        @test isapprox(table[2], direct[2]; rtol = 2e-3)                     # total power, table_rtol_k = 1e-3
+        @test maximum(abs.(table[1] .- direct[1])) < 2e-2 * maximum(direct[1])   # heating, table_rtol_h = 1e-2
     end
 
     @testset "Kelvin-Voigt config keys are checked at the config read" begin

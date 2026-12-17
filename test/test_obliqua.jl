@@ -141,7 +141,7 @@ liq(x) = fill(1e9, length(x))
         perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
         bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-        @test_throws String Obliqua.run_tides(
+        @test_throws ArgumentError Obliqua.run_tides(
             omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
@@ -356,7 +356,7 @@ liq(x) = fill(1e9, length(x))
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-mush"
         cfg["orbit"]["obliqua"]["module_fluid"] = "none"
         cfg["orbit"]["obliqua"]["module_mushy"] = "none"
-        cfg["orbit"]["obliqua"]["visc_sus"] = 5e12
+        cfg["orbit"]["obliqua"]["interfaces"][1]["value"] = 5e12
 
         @testset "Andrade Rheology" begin
             cfg["orbit"]["obliqua"]["material_mu"] = "andrade"
@@ -407,7 +407,7 @@ liq(x) = fill(1e9, length(x))
         end
         
         # Cleanup configuration change
-        cfg["orbit"]["obliqua"]["visc_sus"] = 5e13
+        cfg["orbit"]["obliqua"]["interfaces"][1]["value"] = 5e13
     end
 
     # =========================================================================
@@ -417,7 +417,7 @@ liq(x) = fill(1e9, length(x))
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-mush-relax"
         cfg["orbit"]["obliqua"]["module_fluid"] = "none"
         cfg["orbit"]["obliqua"]["module_mushy"] = "none"
-        cfg["orbit"]["obliqua"]["visc_sus"] = 5e12
+        cfg["orbit"]["obliqua"]["interfaces"][1]["value"] = 5e12
 
         @testset "Andrade Rheology" begin
             cfg["orbit"]["obliqua"]["material_mu"] = "andrade"
@@ -468,7 +468,7 @@ liq(x) = fill(1e9, length(x))
         end
 
         # Cleanup configuration change
-        cfg["orbit"]["obliqua"]["visc_sus"] = 5e13
+        cfg["orbit"]["obliqua"]["interfaces"][1]["value"] = 5e13
     end
 
     # =========================================================================

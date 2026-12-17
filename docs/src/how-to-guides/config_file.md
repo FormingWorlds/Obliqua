@@ -74,9 +74,7 @@ Controls the tidal response model.
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
 | `min_frac` | float | Minimum segment fraction of total mantle before it is considered. |
 | `visc_l` | float | Liquid viscosity. |
-| `visc_lus` | float | Liquid-Mush handoff viscosity. |
-| `visc_s` | float | Solid viscosity. |
-| `visc_sus` | float | Solid-Mush handoff viscosity. |
+| `interfaces` | array of tables | Required. Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. the solid-mush and mush-fluid viscosities; see the configuration reference. |
 | `n` | array | Radial dependence exponent in $(r/a)^n$. |
 | `m` | array | Tidal harmonic (e.g., $m=2$ for semidiurnal tides). |
 | `spectrum` | str | Frequency sampling strategy (`"full"`, `"adaptive"`, or `"legacy"`). |
@@ -86,13 +84,13 @@ Controls the tidal response model.
 | `s_min` | int or `"none"` | Minimum Fourier mode. `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `s_max` | int or `"none"` | Maximum Fourier mode. `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `material_mu` | str | Rheology of the complex shear modulus: `"elastic"` (or `"none"`), `"maxwell"`, `"andrade"`, `"burgers"`, `"sundberg-cooper"`, `"voigt"` or `"newton"`. See [Rheology](@ref). |
-| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`) to the drained frame modulus. |
+| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) to the drained frame modulus. |
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
-| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, or `"solid1d-equil-relax"`). |
-| `module_mushy` | str | Mushy layer model (`"none"` or `"interp"`). |
-| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, or `"fluid1d-relax"`). |
+| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
+| `module_mushy` | str | Mushy layer model (`"none"`, `"interp"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
+| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
 
 ```@raw html
 </div>
@@ -113,8 +111,8 @@ Controls the tidal response model.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `ncalc` | int | Number of radial layers (shooting method). |
-| `dr_min` | int | Minimum grid spacing for relaxation solver [m]. |
-| `dr_max` | int | Maximum grid spacing for relaxation solver [m]. |
+| `dr_min` | int | Minimum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_max` | int | Maximum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for CMB boundary condition (`"core"`, `"mantle"`). |
 | `inertial_terms` | bool | Boolean flag to include inertial terms in the motion matrix. |

@@ -6,7 +6,7 @@ CollapsedDocStrings = true
 
 # Configuration
 
-The configuration files follow the conventions used within PROTEUS. The default `all_options.toml` file (`res/config/all_options.toml`) contains all available parameters together with their defaults; the full parameter table is also available on the [Configuration file](@ref) how-to-guide page. This page instead walks through the `[orbit.obliqua]` block topic by topic and links each group of parameters to the reference page that derives the underlying model.
+The configuration files follow the conventions used within PROTEUS. The default `all_options.toml` file (`res/config/all_options.toml`) contains all available parameters together with their defaults; the full parameter table is also available on the [Configuration file](@ref) how-to-guide page. This page instead walks through the `[orbit.obliqua]` block topic by topic and links each group of parameters to the reference page that derives the underlying model. A key without a default is needed only when the configured models, spectrum, materials or core read it (for example `ncalc` only with `solid1d` or `solid1d-mush`); `run_tides` reports every missing needed key and every value outside its allowed set in one error.
 
 ### Globals
 
@@ -64,7 +64,7 @@ Controls the tidal response model.
 | :--- | :--- | :--- |
 | `store_3D` | bool | Store 3D tidal response (displacement, stress, strain) for each layer. Generates large output files; if `false`, radial profiles are stored instead. |
 | `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 Hz); does not affect the Love numbers. |
-| `optimize_scales` | bool | Optimize non-dimensionalization scales for the relaxation method, for numerical stability at low forcing frequencies. Do not combine with BigFloat precision. |
+| `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes keep the default scales. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
 | `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n, rescaling heating to match via `enforce_ec`. |
 
@@ -76,14 +76,12 @@ See [Rheology](@ref) for the underlying model.
 | :--- | :--- | :--- |
 | `min_frac` | float | Minimal segment radius fraction before smoothing [dimensionless]. Thinner segments at the CMB or sandwiched between two segments of the same phase are merged into their neighbours; a liquid layer at the surface is never merged and always stays a fluid segment. |
 | `visc_l` | float | Pure liquid viscosity [Pa s]. |
-| `visc_lus` | float | Liquidus viscosity to use [Pa s]. |
-| `visc_s` | float | Pure solid viscosity [Pa s]. |
-| `visc_sus` | float | Solidus viscosity to use [Pa s]. |
 | `material_mu` | str | Rheology of the complex shear modulus: `"elastic"` (or `"none"`), `"maxwell"`, `"andrade"`, `"burgers"`, `"sundberg-cooper"`, `"voigt"` or `"newton"`. See [Rheology](@ref). |
-| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`) to the drained frame modulus. |
+| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) to the drained frame modulus. |
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
+| `interfaces` | array of tables | Phase interfaces, each with `lower`, `upper` (`"solid"`, `"mush"`, `"fluid"`), `variable` (`"viscosity"`, `"porosity"`, `"permeability"`, `"radius"`) and `value`, e.g. solid \| mush and mush \| fluid at two viscosities. See [Main loop](@ref). Without this key, `visc_sus` and `visc_lus` of earlier versions are used as these two viscosities, with a warning. |
 
 #### Spectral and Forcing Parameters
 
@@ -100,6 +98,11 @@ See [Forcing Frequency](@ref) for the underlying model.
 | `s_min` | int or `"none"` | Minimum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `s_max` | int or `"none"` | Maximum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `hansen_tail_tol` | float | Optional, default `1e-6`. Adaptive spectrum: the automatic mode range is the smallest one that leaves less than this fraction of the total weight $\sum_s (1 + \lvert s \rvert) X_s^2$ outside on each side ($X_s$ the Hansen coefficient of mode $s$). Smaller values give a wider range. Valid for any eccentricity below 1. |
+| `tables` | `"auto"`, bool | Optional, default `"auto"`. Interpolate the response over frequency with rational tables ([Frequency tables](@ref)): `"auto"` for `veitchii` only, `true` for every model with a table response (`veitchii`, `fluid1d-relax`), `false` for none (every distinct frequency solved). Tables need `store_3D = false` and the adaptive or legacy spectrum. |
+| `table_rtol_k` | float | Optional, default `1e-3`. Table tolerance on the sums of Im k that PROTEUS forms. |
+| `table_rtol_h` | float | Optional, default `1e-2`. Table tolerance on the heating distribution. |
+| `table_dx0` | float | Optional, default `0.5`. Initial table spacing in ln σ. |
+| `table_prior` | bool | Optional, default `false`. Start from the previous call's table of the same output folder. Results then depend on earlier calls, so a resumed run does not exactly reproduce an uninterrupted one. |
 
 #### Phase specific Tidal Models
 
@@ -110,6 +113,9 @@ See [Tidal Models](@ref) for all included models.
 | `module_solid` | str | Solid-phase tidal model, see below. |
 | `module_mushy` | str | Mushy-phase tidal model, see below. |
 | `module_fluid` | str | Fluid-phase tidal model, see below. |
+
+Neighbouring phases with the same model are solved as one segment when the model can span phases (`solid1d-mush`,
+`solid1d-mush-relax`, `fluid1d-relax`, `veitchii`).
 
 ```@raw html
 </div>
@@ -132,6 +138,7 @@ See [Solid-Phase](@ref) for the underlying theory.
 * **`"solid1d-mush"`**: Same as `solid1d`, but accounts for a partially molten/porous ("mushy") (interface) layer.
 * **`"solid1d-mush-relax"`**: Same as `solid1d-relax`, but accounts for partially molten/porous ("mushy") regions. Uses the relaxation method instead of shooting.
 * **`"solid1d-equil-relax"`**: Same as `solid1d-relax`, but limited to the fully fluid interior case (equilibrium tide). Automatically selected by the other `solid1d*` models when the forcing frequency is below the inverse Hubble time.
+* **`"fluid1d-relax"`**, **`"veitchii"`**: whole-column models, set on every phase (see below).
 
 ```@raw html
 <p class="class-header"><span class="class-label">models</span> <span class="class-name">[orbit.obliqua.module_mushy]</span></p>
@@ -141,6 +148,8 @@ See [Mush layer - interp](@ref) for the underlying model.
 
 * **`"none"`**: No explicit mushy layer treatment.
 * **`"interp"`**: Tidal dissipation transitions smoothly between solid and fluid regimes using interpolation across the melt fraction range. Accounts for imaginary part of the Lovenumber, but not the real part.
+* **`"solid1d-mush"`**, **`"solid1d-mush-relax"`**: solved together with the solid phase below, which must use the same model; any other model there is an error.
+* **`"fluid1d-relax"`**, **`"veitchii"`**: whole-column models, set on every phase (see below).
 
 ```@raw html
 <p class="class-header"><span class="class-label">models</span> <span class="class-name">[orbit.obliqua.module_fluid]</span></p>
@@ -151,7 +160,12 @@ See [Liquid-Phase](@ref) for the underlying model.
 * **`"none"`**: No fluid-phase tidal model.
 * **`"fluid0d"`**: Bulk fluid approximation. The fluid region is treated as a single effective layer with averaged mechanical properties; fast, but cannot resolve radial structure.
 * **`"fluid1d"`**: Same as `fluid0d`, but allows a user-specified radial heating distribution (see `[orbit.obliqua.fluid].sigma_R_prf`).
-* **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface.
+* **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface. Set it on every phase, or set interfaces that make the whole column one phase.
+
+```@raw html
+<!-- Restore with the Veitchii code:
+* **`"veitchii"`** (experimental, blocked for now): The whole column on face nodes with slaved mush cells, an adapted grid and frequency tables; same equations as `fluid1d-relax`. Set it on every phase. See [Whole column - Veitchii](@ref). -->
+```
 
 ---
 
@@ -168,8 +182,8 @@ See [Liquid-Phase](@ref) for the underlying model.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `ncalc` | int | Number of sublayers for `solid1d` solvers using the shooting method. |
-| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. |
-| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. |
+| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
@@ -200,11 +214,38 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"` (default). See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
-| `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
+| `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`, `veitchii`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
 | `n_sub` | int | Optional, default `1`. `fluid1d-relax`: split every interior layer into this many sub-layers, with the layer values interpolated between the layer centres, so that the fluid interface moves in smaller steps. (Note: `dr_min` and `dr_max` set the solver grid.) |
-| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
-| `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
-| `pores` | str | Optional, default `"open"`. `fluid1d-relax`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
+| `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`, `veitchii`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
+| `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`, `veitchii`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
+| `pores` | str | Optional, default `"open"`. `fluid1d-relax`, `veitchii`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
+| `drag_law` | str | Experimental, blocked for now (see [Veitchii Parameters](@ref)). Optional, default `"uniform"`. `veitchii`: drag profile; `"uniform"` applies `sigma_R` from the top fluid-like layer down to the first layer that is not fluid-like. |
+
+```@raw html
+</div>
+```
+
+---
+
+### Veitchii Parameters
+
+!!! warning "Experimental"
+    The model `"veitchii"`, the keys of this table and `drag_law` are blocked for now: a configuration that sets one
+    of them stops with an `ArgumentError`. The blocked options are listed in `EXPERIMENTAL` (`src/config.jl`).
+
+```@raw html
+<p class="class-header"><span class="class-label">config</span> <span class="class-name">[orbit.obliqua.veitchii]</span></p>
+```
+
+```@raw html
+<div class="attributes-table">
+```
+
+| NAME | TYPE | DESCRIPTION |
+| :--- | :--- | :--- |
+| `profile` | str | Optional, default `"limited"`. Material between the layer centres: `"limited"` is a limited profile (`common.limited_faces`), in which a step between uniform layers stays at their face and a smooth front moves continuously with the layer values; `"layers"` keeps the values constant per layer. |
+| `grid_tol` | float | Optional, default `1e-3`. Tolerance of the adapted grid on Im k and the heating. |
+| `grid_edges` | bool | Optional, default `true`. Keep the interior layer edges as grid nodes. |
 
 ```@raw html
 </div>

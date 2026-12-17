@@ -34,8 +34,25 @@ format = Documenter.HTML(
         "assets/theme-toggle.js",
         "assets/os-tabs.css",
         "assets/os-tabs.js",
+        "assets/results.css",
+        "assets/results.js",
     ]
 )
+
+# Page "Latest results", from the files of the latest test and benchmark runs (set by the docs workflow), else a note that
+# this build has none. Written only when it changes, so that a live preview does not rebuild for it
+include(joinpath(@__DIR__, "results_page.jl"))
+let path = joinpath(@__DIR__, "src", "how-to-guides", "latest_results.md"), file(name) = get(ENV, name, "")
+    page = try
+        results_page(; tests = file("TEST_RESULTS"), bench = file("BENCH_RESULTS"), abba = file("BENCH_ABBA"),
+                     history = file("BENCH_HISTORY"))
+    catch err
+        # a damaged file must not stop the documentation: the page then has no results
+        @warn "Results page built without results" exception = err
+        results_page()
+    end
+    isfile(path) && read(path, String) == page || write(path, page)
+end
 
 # Build the docs
 makedocs(
@@ -56,6 +73,8 @@ makedocs(
             "4 - Stabilise simulations" => "how-to-guides/stabilise_sim.md",
             "5 - Troubleshooting" => "how-to-guides/troubleshooting.md",
             "6 - Testing and profiling" => "how-to-guides/testing.md",
+            "7 - Benchmarking" => "how-to-guides/benchmarking.md",
+            "8 - Latest results" => "how-to-guides/latest_results.md",
         ],
         "Tutorials" => [
             "1 - 0D Test" => "tutorials/0d_test.md",
@@ -88,6 +107,7 @@ makedocs(
             "3 - Iterative process" => "explanation/iter_proc.md",
             "4 - Post-processing" => "explanation/post_proc.md",
             "5 - Stabilization techniques" => "explanation/stabilize.md",
+            "6 - Frequency tables" => "explanation/frequency_tables.md",
         ],
         "Development" => "development.md",
         "Related codes" => "ecosystem.md",

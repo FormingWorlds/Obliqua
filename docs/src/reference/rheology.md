@@ -3,7 +3,7 @@
 
 # Rheology
 
-The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the bulk modulus. The one-phase solvers (`solid1d`, `solid1d-relax`) apply the bulk rheology to the bulk modulus (`solid0d` is incompressible and uses no bulk modulus); the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`) apply it to the drained frame modulus and keep the grain modulus elastic. Obliqua uses the time dependence ``e^{\mathrm{i}\sigma t}``, so ``\mathrm{Im}\,\tilde\mu > 0`` for ``\sigma > 0`` is dissipation. The rheology is chosen separately for shear (`material_mu`) and bulk (`material_k`); for the bulk modulus replace ``\mu`` with ``\kappa`` and ``\eta`` with the bulk viscosity ``\zeta``, with compaction viscosity
+The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the bulk modulus. The one-phase solvers (`solid1d`, `solid1d-relax`) apply the bulk rheology to the bulk modulus (`solid0d` is incompressible and uses no bulk modulus); the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) apply it to the drained frame modulus and keep the grain modulus elastic. Obliqua uses the time dependence ``e^{\mathrm{i}\sigma t}``, so ``\mathrm{Im}\,\tilde\mu > 0`` for ``\sigma > 0`` is dissipation. The rheology is chosen separately for shear (`material_mu`) and bulk (`material_k`); for the bulk modulus replace ``\mu`` with ``\kappa`` and ``\eta`` with the bulk viscosity ``\zeta``, with compaction viscosity
 
 ```math
     \zeta (\phi) \approx \frac{\eta (\phi)}{\phi}.

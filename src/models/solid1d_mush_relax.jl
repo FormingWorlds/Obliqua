@@ -2,8 +2,8 @@
 
 module solid1d_mush_relax
     
-    include("constants.jl")
-    include("common.jl")
+    include("../constants.jl")
+    include("../common.jl")
     using .constants
     using .common
 

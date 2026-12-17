@@ -217,7 +217,10 @@ end
         r = 3.0e6 .+ vcat(0.0, cumsum(dz))
         N = length(r) - 1
         solid, liquid = 1e20, 1e2
-        layers(η) = Obliqua.get_layers(r, η, 5e4, 5e4; min_frac=0.02)
+        # solid above 5e4 Pa s, fluid below (no mush)
+        ifs = [Obliqua.interior.Interface("solid", "mush", "viscosity", 5e4),
+               Obliqua.interior.Interface("mush", "fluid", "viscosity", 5e4)]
+        layers(η) = Obliqua.get_layers(r, Obliqua.interior.classify_layers(r, ifs; η=η); min_frac=0.02)
 
         η = fill(solid, N); η[end] = liquid                                 # thin magma ocean on solid: kept
         @test layers(η)[5] == ["solid", "fluid"]

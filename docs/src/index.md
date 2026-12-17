@@ -97,55 +97,94 @@ The repository structure is laid out below. The main components of the repositor
 ```bash
 Obliqua/
 ├── 📂 src/
+│   ├── 📂 models/
+│   │   ├── 📄 fluid0d.jl
+│   │   ├── 📄 fluid1d_relax.jl
+│   │   ├── 📄 solid0d.jl
+│   │   ├── 📄 solid1d_equil_relax.jl
+│   │   ├── 📄 solid1d_mush_relax.jl
+│   │   ├── 📄 solid1d_mush.jl
+│   │   ├── 📄 solid1d_relax.jl
+│   │   └── 📄 solid1d.jl
+│   ├── 📄 column.jl
 │   ├── 📄 common.jl
+│   ├── 📄 config.jl
 │   ├── 📄 constants.jl
-│   ├── 📄 fluid0d.jl
-│   ├── 📄 fluid1d_relax.jl
-│   ├── 📄 Hansen.jl
+│   ├── 📄 driver.jl
+│   ├── 📄 hansen.jl
 │   ├── 📄 helper.jl
 │   ├── 📄 interior.jl
 │   ├── 📄 load.jl
 │   ├── 📄 Obliqua.jl
+│   ├── 📄 output.jl
 │   ├── 📄 plotting.jl
-│   ├── 📄 solid0d.jl
-│   ├── 📄 solid1d_equil_relax.jl
-│   ├── 📄 solid1d_mush_relax.jl
-│   ├── 📄 solid1d_mush.jl
-│   ├── 📄 solid1d_relax.jl
-│   └── 📄 solid1d.jl
+│   ├── 📄 rational.jl
+│   ├── 📄 response.jl
+│   ├── 📄 rheology.jl
+│   ├── 📄 segments.jl
+│   └── 📄 spectrum.jl
+├── 📂 bench/
+│   ├── 📄 abba.jl
+│   ├── 📄 bench_fluid1d_relax.jl
+│   ├── 📄 bench_hansen.jl
+│   ├── 📄 bench_obliqua.jl
+│   ├── 📄 bench_solid1d.jl
+│   ├── 📄 bench_solid1d_mush.jl
+│   ├── 📄 bench_solid1d_mush_relax.jl
+│   ├── 📄 bench_solid1d_relax.jl
+│   ├── 📄 bench_stages.jl
+│   ├── 📄 fixtures.jl
+│   ├── 📄 harness.jl
+│   ├── 📄 history.jl
+│   ├── 📄 report.jl
+│   ├── 📝 rules.md
+│   └── 📄 runbench.jl
 ├── 📂 examples/
 │   ├── 📝 Project.toml
 │   └── 📄 visualize_output.ipynb
 ├── 📂 docs/
 │   ├── 📂 src/
 │   ├── 📄 make.jl
+│   ├── 📄 results_page.jl
 │   └── 📝 Project.toml
 ├── 📂 out/
 ├── 📂 res/
 │   ├── 📂 config
 │   └── 📂 interior_data
 ├── 📂 test/
+│   ├── 📄 recorder.jl
 │   ├── 📄 runcoverage.jl
 │   ├── 📄 runprofiler.jl
 │   ├── 📄 runtests.jl
+│   ├── 📄 test_clamps.jl
 │   ├── 📄 test_common.jl
+│   ├── 📄 test_config.jl
 │   ├── 📄 test_constants.jl
+│   ├── 📄 test_driver.jl
 │   ├── 📄 test_fluid0d.jl
 │   ├── 📄 test_fluid1d_relax.jl
 │   ├── 📄 test_gassmann.jl
 │   ├── 📄 test_hansen.jl
 │   ├── 📄 test_helper.jl
+│   ├── 📄 test_interfaces.jl
 │   ├── 📄 test_interior.jl
 │   ├── 📄 test_mush_interfaces.jl
 │   ├── 📄 test_obliqua.jl
+│   ├── 📄 test_output.jl
 │   ├── 📄 test_profile_coupling.jl
+│   ├── 📄 test_rational.jl
+│   ├── 📄 test_response.jl
+│   ├── 📄 test_rheology.jl
+│   ├── 📄 test_segments.jl
 │   ├── 📄 test_setup.jl
 │   ├── 📄 test_solid0d.jl
-│   ├── 📄 test_solid1d_equil_relax.jl
-│   ├── 📄 test_solid1d_mush_relax.jl
-│   ├── 📄 test_solid1d_mush.jl
-│   ├── 📄 test_solid1d_relax.jl
 │   ├── 📄 test_solid1d.jl
+│   ├── 📄 test_solid1d_equil_relax.jl
+│   ├── 📄 test_solid1d_mush.jl
+│   ├── 📄 test_solid1d_mush_relax.jl
+│   ├── 📄 test_solid1d_relax.jl
+│   ├── 📄 test_spectrum.jl
+│   ├── 📄 test_stacking.jl
 │   └── 📝 test.toml
 ├── 🚫 .gitignore
 ├── 📦 package.json
@@ -167,22 +206,44 @@ Obliqua/
 
 The source code for Obliqua is organized into several modules, each responsible for a specific aspect of the functionality. The main modules include:
 
+`Obliqua.jl` holds the main loop `run_tides` and the wrappers of the models. Its stages, in the order they run:
+
+- `config.jl`: Configuration keys, their defaults and allowed values, and `read_config`.
+- `interior.jl`: Interior profiles in solver precision, core and gravity, permeability and porosity limits, and the phase (solid, mush, fluid) of every layer.
+- `spectrum.jl`: Tidal modes, forcing frequencies and the factors that turn a Love number into tidal power.
+- `rheology.jl`: Complex moduli of the layers at the forcing frequencies (elastic, Maxwell, Andrade, Burgers, Sundberg-Cooper, Voigt, Newton).
+- `segments.jl`: Segments of the interior, the model of each segment, the solve of every segment over the spectrum, and the stacking into the Love number of the planet.
+- `driver.jl`: Threads and frequency tables of the segment solves.
+- `output.jl`: Heating profile, total power and the netCDF file.
+
+The models, in `models/` (one module each):
+
+- `models/solid0d.jl`: 0D solid model.
+- `models/solid1d.jl`: 1D solid visco-elastic model using shooting method.
+- `models/solid1d_relax.jl`: 1D solid visco-elastic model using relaxation based solver.
+- `models/solid1d_mush.jl`: 1D solid porovisco-elastic model using shooting method.
+- `models/solid1d_mush_relax.jl`: 1D solid porovisco-elastic model using relaxation based solver.
+- `models/solid1d_equil_relax.jl`: 1D solid equilibrium tide model using relaxation based solver.
+- `models/fluid0d.jl`: 0D fluid model.
+- `models/fluid1d_relax.jl`: 1D non-rotating model of the whole interior as one column of solid, mush and fluid layers, using a relaxation based solver.
+
+```@raw html
+<!-- Restore with the Veitchii code:
+│   ├── 📂 veitchii/        (source tree above, after models/)
+The models, in `models/` (one module each) and `veitchii/`:
+- `veitchii/`: Whole-interior column on face nodes with an adapted grid ([Whole column - Veitchii](@ref)). -->
+```
+
+Shared by the models and the stages:
+
+- `column.jl`: Storage slots and face conditions of the radial column, shared by `models/fluid1d_relax.jl` and Veitchii.
 - `common.jl`: Physics shared between the solvers: motion matrices, layer and profile handling, fluid/solid classification, gravity.
 - `constants.jl`: Physical constants and parameters used in the calculations.
-- `fluid0d.jl`: 0D fluid model.
-- `fluid1d_relax.jl`: 1D non-rotating model of the whole interior as one column of solid, mush and fluid layers, using a relaxation based solver.
-- `Hansen.jl`: Hansen coefficients of the eccentric-orbit forcing, by FFT, and the selection of the forcing modes.
+- `hansen.jl`: Hansen coefficients of the eccentric-orbit forcing, by FFT, and the selection of the forcing modes.
 - `helper.jl`: Argument checks and diagnostics (tidal work, interface residuals, boundary-layer resolution).
-- `interior.jl`: Complementary models for the interior properties of planets.
 - `load.jl`: Load interior data functions.
-- `Obliqua.jl`: Main module for the Obliqua package.
 - `plotting.jl`: Functions for plotting and visualization.
-- `solid0d.jl`: 0D solid model.
-- `solid1d_equil_relax.jl`: 1D solid equilibrium tide model using relaxation based solver.
-- `solid1d_mush_relax.jl`: 1D solid porovisco-elastic model using relaxation based solver.
-- `solid1d_mush.jl`: 1D solid porovisco-elastic model using shooting method.
-- `solid1d_relax.jl`: 1D solid visco-elastic model using relaxation based solver.
-- `solid1d.jl`: 1D solid visco-elastic model using shooting method.
+- `rational.jl`, `response.jl`: Rational approximation and frequency tables of a smooth response.
 
 All source code is written in the Julia programming language and is availible on GitHub. 
 

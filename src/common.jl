@@ -18,7 +18,7 @@ module common
     using Optim
 
     export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
-    export solver_grid, interpolate_layers, refine_layers, fluid_measure, skeleton_measure, fluid_mask
+    export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
     """
@@ -329,6 +329,103 @@ module common
         return Kd + α^2 / S
     end
 
+
+    # ---- limited profile through the layer centres (Veitchii, profile = :limited)
+    _same_sign(a, b) = a != 0 && b != 0 && sign(a) == sign(b)
+    _tr(x, l::Bool) = l ? log(abs(x)) : x
+    _itr(t, sg, l::Bool) = l ? sg * exp(t) : t
+    _minmod(a, b) = a * b <= 0 ? 0.0 : (abs(a) < abs(b) ? a : b)
+
+    """
+        face_closure(rc, vs, logs; c=2) -> θ
+
+    Fraction θ of the gap closed at every interior face, the smallest over the profiles `vs` (log of the magnitude
+    where `logs`) that change there: with Δ the jump across the face and Δ_L, Δ_R the neighbouring differences in the
+    same direction (0 beyond the first and last layer), θ = min(1, (c max(Δ_L, Δ_R) / |Δ|)^2). A smooth front
+    (neighbouring differences like the jump) is closed, a step between uniform layers (θ = 0) or after a gentle trend
+    is kept. A log profile with a zero or a sign change next to the face carries no information there and is left
+    out; a face where no profile qualifies keeps its steps (θ = 0). One θ for all quantities keeps the material coherent (no
+    fluid viscosity next to a solid modulus).
+    """
+    function face_closure(rc::AbstractVector, vs, logs; c::Real = 2.0)
+        N = length(rc)
+        θ = fill(Inf, max(N - 1, 0))
+        for (v, lg) in zip(vs, logs), f in 1:N-1
+            a, b = v[f], v[f+1]
+            (lg && !_same_sign(a, b)) && continue
+            Δ = _tr(b, lg) - _tr(a, lg)
+            Δ == 0 && continue
+            (f > 1 && lg && !_same_sign(v[f-1], a)) && continue
+            (f + 1 < N && lg && !_same_sign(b, v[f+2])) && continue
+            dL = f > 1 ? _tr(a, lg) - _tr(v[f-1], lg) : 0.0
+            dR = f + 1 < N ? _tr(v[f+2], lg) - _tr(b, lg) : 0.0
+            θ[f] = min(θ[f], min(1.0, (c * max(0.0, dL * sign(Δ), dR * sign(Δ)) / abs(Δ))^2))
+        end
+        return replace(θ, Inf => 0.0)
+    end
+
+    """
+        limited_faces(rc, rb, v, logv[, θ]; c=2) -> (L, R)
+
+    Values just below (`L`) and above (`R`) every interior face of a profile through the layer values `v` (centres
+    `rc`, boundaries `rb`), in log of the magnitude for `logv` where the values share a sign (linear otherwise):
+    1. Minmod slope in every layer (zero at an extremum, in the first and last layer and next to a uniform layer), so
+       a step stays at its face and a kink at a face is kept. For `logv`, a layer next to a zero or a sign change is
+       flat.
+    2. The gap at face f is closed by the fraction θ[f] (`face_closure`, of `v` alone if not given) towards
+       (Δ_R L + Δ_L R) / (Δ_L + Δ_R), the side of the flatter neighbour (the middle without neighbouring changes); a
+       log profile keeps its step where the two layers do not share a sign.
+    Every face value lies between the values of the two layers next to it, so moduli stay passive.
+    """
+    function limited_faces(rc::AbstractVector, rb::AbstractVector, v::AbstractVector, logv::Bool, θ = nothing;
+                           c::Real = 2.0)
+        θ === nothing && (θ = face_closure(rc, (v,), (logv,); c = c))
+        N = length(v)
+        lc = [logv && v[j] != 0 && all(i -> _same_sign(v[i], v[j]), max(j - 1, 1):min(j + 1, N)) for j in 1:N]
+        sl = zeros(N)
+        for j in 2:N-1
+            (logv && !lc[j]) && continue
+            t0, t1, t2 = _tr(v[j-1], lc[j]), _tr(v[j], lc[j]), _tr(v[j+1], lc[j])
+            sl[j] = _minmod((t1 - t0) / (rc[j] - rc[j-1]), (t2 - t1) / (rc[j+1] - rc[j]))
+        end
+        L = zeros(Float64, N - 1); R = zeros(Float64, N - 1)
+        for f in 1:N-1
+            a, b = v[f], v[f+1]
+            L[f] = sl[f] == 0 ? a : _itr(_tr(a, lc[f]) + sl[f] * (rb[f+1] - rc[f]), sign(a), lc[f])
+            R[f] = sl[f+1] == 0 ? b : _itr(_tr(b, lc[f+1]) + sl[f+1] * (rb[f+1] - rc[f+1]), sign(b), lc[f+1])
+            # close the gap (pair space: log where both share a sign)
+            l = logv && _same_sign(a, b)
+            (θ[f] > 0 && (!logv || l) && a != b) || continue
+            dL = (f > 1 && (!logv || _same_sign(v[f-1], a))) ? _tr(a, l) - _tr(v[f-1], l) : 0.0
+            dR = (f + 1 < N && (!logv || _same_sign(b, v[f+2]))) ? _tr(v[f+2], l) - _tr(b, l) : 0.0
+            s = sign(_tr(b, l) - _tr(a, l)); dLp, dRp = max(0.0, dL * s), max(0.0, dR * s)
+            tL, tR = _tr(L[f], l), _tr(R[f], l)
+            M = dLp + dRp > 0 ? (dRp * tL + dLp * tR) / (dLp + dRp) : 0.5 * (tL + tR)
+            L[f] = _itr(tL + θ[f] * (M - tL), sign(a), l); R[f] = _itr(tR + θ[f] * (M - tR), sign(a), l)
+        end
+        return L, R
+    end
+
+    """
+        limited_at(v, L, R, logv, rc, rb, j, x) -> value
+
+    Profile of `limited_faces` at radius x in layer j: linear (log for `logv` where both ends share a sign) between
+    the centre value and the face value on the side of x, flat beyond the first and last centre.
+    """
+    function limited_at(v::AbstractVector, L::AbstractVector, R::AbstractVector, logv::Bool, rc::AbstractVector,
+                        rb::AbstractVector, j::Integer, x::Real)
+        N = length(v); a = v[j]
+        if x >= rc[j]
+            j == N && return a
+            b = L[j]; w = (x - rc[j]) / (rb[j+1] - rc[j])
+        else
+            j == 1 && return a
+            b = R[j-1]; w = (rc[j] - x) / (rc[j] - rb[j])
+        end
+        b == a && return a
+        l = logv && _same_sign(a, b)
+        return _itr((1 - w) * _tr(a, l) + w * _tr(b, l), sign(a), l)
+    end
 
     """
         fluid_measure(η, μc; criterion=:viscosity, visc_fluid=1e8, κdc, κc, ϕ) -> Vector{Float64}

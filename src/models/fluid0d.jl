@@ -2,7 +2,7 @@
 
 module fluid0d
 
-    include("constants.jl")
+    include("../constants.jl")
     using .constants
 
     export compute_fluid_lovenumbers, mean_rho, enclosed_mean_rho

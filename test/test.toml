@@ -44,9 +44,6 @@ version = "1.0"                 # Version of this configuration file
 
         min_frac    = 0.02      # Minimal segment radius fraction before smoothing [dimensionless]
         visc_l      = 1e2       # Pure liquid viscosity [Pa s]
-        visc_lus    = 5e5       # Liquidus viscosity to use [Pa s]
-        visc_s      = 1e22      # Pure solid visosity [Pa s]
-        visc_sus    = 5e13      # Solidus viscosity to use [Pa s]
         n           = [2]       # Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly)
         m           = [2]       # Harmonic of the true anomaly. m=2 corresponds to the semidiurnal tide, m=1 diurnal tide
         spectrum    = "adaptive"# Obtain k2 spectrum for whole spectrum (<"full">) or region of interest (<"adaptive">)
@@ -89,6 +86,20 @@ version = "1.0"                 # Version of this configuration file
         # - "fluid1d"       : Same as fluid0d but allows for user specified heating distribution.
         module_fluid = "fluid1d"
         
+        # Phase interfaces: one table per interface, with lower and upper phase ("solid", "mush", "fluid"),
+        # variable ("viscosity", "porosity", "permeability", "radius") and value
+        [[orbit.obliqua.interfaces]]
+            lower    = "solid"
+            upper    = "mush"
+            variable = "viscosity"
+            value    = 5e13      # layers more viscous than this are solid [Pa s]
+
+        [[orbit.obliqua.interfaces]]
+            lower    = "mush"
+            upper    = "fluid"
+            variable = "viscosity"
+            value    = 5e5       # layers less viscous than this are fluid [Pa s]
+
         [orbit.obliqua.solid]
             ncalc       = 100       # Number of sublayers to use for dim=1 solid tides (for shooting method)
             dr_min      = 300       # Minimum spacing between grid points (for relaxation method) [m]
