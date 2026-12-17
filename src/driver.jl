@@ -69,7 +69,8 @@ end
     PRIORS
 
 Frequency table of the latest call per (output folder, model, degree, order, spin sign), the prior of the next call's
-table (order -1 and sign 1 without rotation).
+table with `table_prior` (order -1 and sign 1 without rotation; off by default: the result then depends on the earlier
+calls).
 """
 const PRIORS = Dict{Tuple{String,String,Int,Int,Int},Any}()
 const PRIORS_LOCK = ReentrantLock()

@@ -102,7 +102,7 @@ See [Forcing Frequency](@ref) for the underlying model.
 | `table_rtol_k` | float | Optional, default `1e-3`. Table tolerance on the sums of Im k that PROTEUS forms. |
 | `table_rtol_h` | float | Optional, default `1e-2`. Table tolerance on the heating distribution. |
 | `table_dx0` | float | Optional, default `0.5`. Initial table spacing in ln σ. |
-| `table_prior` | bool | Optional, default `true`. Start from the previous call's table of the same output folder. |
+| `table_prior` | bool | Optional, default `false`. Start from the previous call's table of the same output folder. Results then depend on earlier calls, so a resumed run does not exactly reproduce an uninterrupted one. |
 
 #### Phase specific Tidal Models
 

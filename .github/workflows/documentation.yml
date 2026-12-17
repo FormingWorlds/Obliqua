@@ -49,7 +49,7 @@ jobs:
       - name: Install Documenter
         run: julia -e 'using Pkg; Pkg.add(["Documenter", "DocumenterPages", "DocumenterTools"]); Pkg.instantiate()'
 
-      - name: Build Love.jl
+      - name: Build Obliqua
         run: |
           export LD_LIBRARY_PATH=""
           julia --project="./" -e 'using Pkg; Pkg.build()'
