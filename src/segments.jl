@@ -390,7 +390,8 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
           kw = (σ_R = Float64(c.sigma_R), dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
-                fluid_criterion = c.fluid_criterion, profile = v.profile))
+                fluid_criterion = c.fluid_criterion, profile = v.profile, fluid_class = v.fluid_class,
+                buried_class = v.buried_class))
     
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)

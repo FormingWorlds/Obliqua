@@ -296,6 +296,7 @@ end
 Material at radius x for the piece P the point belongs to (class, drag and bulk treatment are those of the piece,
 not re-evaluated at the point, so a node on a class boundary takes the limit from its own side):
 - fluid: the undrained (Gassmann) modulus as grain and drained modulus, no porosity;
+- inviscid: as fluid, without shear modulus;
 - solid below the porosity threshold (`P.undrained`): the same undrained modulus, no porosity; a solid with ϕ above the
   threshold but no permeability keeps its grain modulus (as `column_spec`);
 - mush: the interpolated moduli, Biot coefficient 1 - κd / κs.
@@ -304,15 +305,18 @@ not re-evaluated at the point, so a node on a class boundary takes the limit fro
 its piece) takes the permeability a distance `inward` into the piece, so that the motion matrix stays finite.
 """
 function material_at(m::ColumnMaterial, x::Real, P; inward::Real = 0.0)
-    check_option("material_at", "class", P.cls, (:fluid, :solid, :mush))
+    check_option("material_at", "class", P.cls, (:fluid, :inviscid, :solid, :mush))
     v = values_at(m, x; below = x == P.hi)          # a node on a step face takes its own piece's side
     undrained() = ComplexF64(gassmann(v.κdc, v.κc, v.κl, v.ϕ))
     g = gravity_at_r(m.p, x)
     σR = P.dragged ? m.σ_R : 0.0
     σRr = m.drag === :isotropic ? σR : 0.0
     cls = P.cls
-    hs = cls === :fluid && !m.radial_inertia
-    if cls === :fluid || (cls === :solid && P.undrained)
+    hs = (cls === :fluid || cls === :inviscid) && !m.radial_inertia
+    if cls === :inviscid
+        Ku = undrained()
+        return MaterialAt(v.ρ, g, 0.0im, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr, hs)
+    elseif cls === :fluid || (cls === :solid && P.undrained)
         Ku = undrained()
         return MaterialAt(v.ρ, g, v.μc, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr, hs)
     elseif cls === :solid
@@ -331,7 +335,8 @@ end
     ColumnPiece
 
 Radial interval between two breakpoints with one material class, drag status and, for a solid, the bulk treatment
-(`undrained`: porosity below the threshold, solved with the undrained modulus); `step`: the profile steps at `lo`.
+(`undrained`: porosity below the threshold, solved with the undrained modulus); `step`: the profile steps at `lo`;
+`buried`: a fluid-like region below a solid (liquid core, basal ocean) solved as a fluid class.
 """
 struct ColumnPiece
     lo::Float64
@@ -340,7 +345,13 @@ struct ColumnPiece
     dragged::Bool
     undrained::Bool
     step::Bool
+    buried::Bool
 end
+ColumnPiece(lo, hi, cls, dragged, undrained, step) = ColumnPiece(lo, hi, cls, dragged, undrained, step, false)
+
+"""Pore condition of the link between pieces P (below) and Q: closed at the faces of a buried fluid (the liquid does
+not enter the pores of the solid next to it), `pores` otherwise."""
+link_pores(P::ColumnPiece, Q::ColumnPiece, pores::Symbol) = (P.buried || Q.buried) ? :closed : pores
 
 """Pieces P (below) and Q with the same treatment and no profile step between them share their breakpoint node."""
 same_treatment(P::ColumnPiece, Q::ColumnPiece) =
@@ -354,23 +365,30 @@ function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9)
 end
 
 """
-    column_pieces(m; tol=1e-9) -> (pieces, info)
+    column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off) -> (pieces, info)
 
 Breakpoints of the column (knots of the interpolation, the base of the fluid, the base of the drag and the porosity
 threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between them, with
 the class of each piece at its midpoint:
-- fluid: above the base of the surface-connected fluid-like region (`fluid_like`);
+- fluid: above the base of the surface-connected fluid-like region (`fluid_like`), class `fluid_class` (`:fluid`, or
+  `:inviscid` without shear stress);
+- buried fluid: a fluid-like region below a solid (liquid core, basal ocean). With `buried_class = :off` it is classed
+  as mush or solid below; with `:fluid` or `:inviscid` it is a fluid piece of that class, dragged, with closed pores at
+  its faces (`link_pores`), and its faces are breakpoints;
 - dragged: above the base of the drag (the fluid, and with the skeleton criterion also the surface-connected
   loss-dominated region below it);
 - mush: porous (`porous_at`) outside the fluid; solid otherwise.
 Breakpoints closer than tol * R are merged. `info` holds the class boundaries.
 """
-function column_pieces(m::ColumnMaterial; tol::Real = 1e-9)
+function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol = :fluid, buried_class::Symbol = :off)
+    check_option("column_pieces", "fluid_class", fluid_class, (:fluid, :inviscid))
+    check_option("column_pieces", "buried_class", buried_class, (:off, :fluid, :inviscid))
     p = m.p
     rC, R = p.knots[1], p.knots[end]
     # base of the fluid (contiguous from the surface)
     ffl(v) = fluid_like(m, v)
-    r_fluid = top_region(ffl, m, transitions(ffl, m))
+    tf = transitions(ffl, m)
+    r_fluid = top_region(ffl, m, tf)
     # base of the drag: the fluid, and with :skeleton also the loss-dominated region connected to the surface
     r_drag = r_fluid
     if m.fluid_criterion === :skeleton
@@ -383,7 +401,9 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9)
     r_pore = filter(x -> x < r_fluid, sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
 
     # breakpoints, merged within tol * R; a crossing within tol of a knot (e.g. at a step face) is the knot
-    extra = vcat(r_fluid < R ? [r_fluid] : Float64[], r_drag < R ? [r_drag] : Float64[], r_pore)
+    # faces of buried fluid regions
+    r_bur = buried_class === :off ? Float64[] : filter(x -> x < r_fluid, tf)
+    extra = vcat(r_fluid < R ? [r_fluid] : Float64[], r_drag < R ? [r_drag] : Float64[], r_pore, r_bur)
     extra = filter(x -> all(abs(x - kn) > tol * R for kn in p.knots), extra)
     bp = sort(vcat(p.knots, extra))
     keep = Float64[bp[1]]
@@ -397,9 +417,10 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9)
         # class, drag and bulk treatment of the piece from its midpoint
         xm = 0.5 * (lo + hi)
         v = values_at(m, xm)
-        cls = xm > r_fluid ? :fluid : porous_at(m, v) ? :mush : :solid
+        bur = buried_class !== :off && xm < r_fluid && ffl(v)
+        cls = xm > r_fluid ? fluid_class : bur ? buried_class : porous_at(m, v) ? :mush : :solid
         st = j > 1 && stepped(values_at(m, lo; below = true), values_at(m, lo))
-        push!(pieces, ColumnPiece(lo, hi, cls, xm > r_drag, cls === :solid && v.ϕ < m.porosity_thresh, st))
+        push!(pieces, ColumnPiece(lo, hi, cls, xm > r_drag || bur, cls === :solid && v.ϕ < m.porosity_thresh, st, bur))
     end
     return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore)
 end

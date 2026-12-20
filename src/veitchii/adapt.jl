@@ -192,6 +192,7 @@ end
 function simpson_stage(fs, sol, i::Int, ch::Chain)
     fg = fs.grid; sc = fs.scales
     P = fs.pieces[fg.piece[i+1]]
+    P.cls === :inviscid && return inviscid_frame_stage(fs, sol, i, ch)
     ωs = fs.σ / sc.ω0; kw = (inertial_terms = fs.inertial_terms,)
     h = (fg.r[i+1] - fg.r[i]) / sc.R0
     Aa = node_matrix(fs.mat[i], fg.r[i], P.cls, ωs, ch, sc; kw...)

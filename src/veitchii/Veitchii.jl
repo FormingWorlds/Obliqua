@@ -15,6 +15,7 @@
 #   cells.jl      cell equations (trapezoid, Hermite-Simpson), scales, interface links
 #   chain.jl      node matrices and links of a chain of degrees
 #   coriolis.jl   rotating chains: toroidal blocks and the Coriolis coupling
+#   inviscid.jl   inviscid fluid nodes: tangential motion eliminated, four states per degree
 #   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off
 #   sweep.jl      block recursion (Henyey) over the nodes
 #   solve.jl      face_spec, core and surface rows, face_solve
@@ -46,6 +47,7 @@ module Veitchii
     include("cells.jl")
     include("chain.jl")
     include("coriolis.jl")
+    include("inviscid.jl")
     include("fitted.jl")
     include("sweep.jl")
     include("solve.jl")

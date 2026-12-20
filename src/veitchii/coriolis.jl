@@ -40,6 +40,15 @@ end
 
 # toroidal rows of a link between classes lo and hi (Cu, Du upper row on the lower node's block row; Cl, Dl lower)
 function toroidal_link(lo::Symbol, hi::Symbol; slip::Symbol = :freeslip)
+    if lo === :inviscid || hi === :inviscid
+        # an inviscid node has no toroidal state: no traction on the other side (T = 0), nothing on its own
+        nl = lo === :inviscid ? 0 : 2; nh = hi === :inviscid ? 0 : 2
+        tu = zeros(ComplexF64, nl ÷ 2, nl); tdu = zeros(ComplexF64, nl ÷ 2, nh)
+        tl = zeros(ComplexF64, nh ÷ 2, nl); tdl = zeros(ComplexF64, nh ÷ 2, nh)
+        nl > 0 && (tu[1, 2] = 1)
+        nh > 0 && (tdl[1, 2] = 1)
+        return tu, tdu, tl, tdl
+    end
     if slip === :freeslip && (lo === :fluid) != (hi === :fluid)
         # free slip: T- = 0 (upper), T+ = 0 (lower); W free on both sides
         return ComplexF64[0 1], zeros(ComplexF64, 1, 2), zeros(ComplexF64, 1, 2), ComplexF64[0 1]

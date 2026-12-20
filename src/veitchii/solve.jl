@@ -16,10 +16,11 @@ Face-node column at forcing frequency ω. Per input layer: boundaries r, density
 modulus, porosity, permeability; then the melt viscosity ηl and the core values. The Biot coefficient is
 1 - κd / κs of the node moduli.
 
-Keywords that select a physical limit (`drag`, `radial_inertia`, `porosity_thresh`, `σ_R`, `core`, `inertial_terms`)
-are explained in the docs, Reference > Model overview. The others set the grid (`dr_min`, `dr_max`, `min_cells`), the
-interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`, `fluid_criterion`) and the material profile
-(`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant per layer, `:interpolated` for tests).
+Keywords that select a physical limit (`drag`, `radial_inertia`, `porosity_thresh`, `σ_R`, `core`, `inertial_terms`,
+`fluid_class`, `buried_class`) are explained in the docs, Reference > Model overview. The others set the grid
+(`dr_min`, `dr_max`, `min_cells`), the interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`,
+`fluid_criterion`) and the material profile (`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant
+per layer, `:interpolated` for tests).
 
 # Returns
 NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundaries), `grid` (FaceGrid), `mat` (material
@@ -32,7 +33,8 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                    inertial_terms::Bool = true, porosity_thresh::Real = 0.0,
                    slip::Symbol = :freeslip, pores::Symbol = :open, visc_fluid::Real = 1e8,
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
-                   drag::Symbol = :horizontal, radial_inertia::Bool = true, profile::Symbol = :limited)
+                   drag::Symbol = :horizontal, radial_inertia::Bool = true, profile::Symbol = :limited,
+                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
@@ -51,7 +53,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     st = profile === :layers ? fill(true, max(Nl - 1, 0)) : nothing
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
     m = material(p)
-    pieces, info = column_pieces(m)
+    pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class)
     fg = face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells))
 
     # material of every node, one-sided at the breakpoints (each node belongs to one piece)
@@ -95,6 +97,15 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
         route = core_route === :auto ? (fs.core == "liquid" ? :interface : :ic) : core_route
     else
         route = :ic
+    end
+    if t1 === :inviscid
+        # inviscid fluid on the core: U, Phi, X, Psi continuous with the core solutions (their slip column has none of
+        # these), and on a solid core no shear traction at its surface (Y = 0)
+        kp = [1, 3, 4, 6]
+        cols = [c for c in 1:size(Ic6, 2) if !iszero(Ic6[kp, c])]
+        I4 = Matrix{ComplexF64}(I, 4, 4)
+        fs.core == "liquid" && return left_null_rows(Ic6[kp, cols]), nothing
+        return left_null_rows(vcat(Ic6[kp, cols], Ic6[[5], cols])) * vcat(I4, zeros(ComplexF64, 1, 4)), nothing
     end
     if route === :interface
         check_arg(fs.core == "liquid", "face_solve: core_route = :interface needs a static liquid core")
@@ -150,7 +161,8 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
     t0 = time_ns()
     for i in 1:N-1
         if fg.link[i]
-            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = fs.pores)
+            pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
+            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
             continue
         end
         h = (fg.r[i+1] - fg.r[i]) / sc.R0
@@ -162,8 +174,9 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
             M = size(A[i], 1)
             Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
-            Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M),
-                                                      view(P2, 1:M, 1:M))
+            Cu[i], Du[i], Cl[i], Dl[i] = P.cls === :inviscid ?
+                inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M)) :
+                simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
         end
     end
     tick!(timer, :plain_cells, t0)
@@ -186,20 +199,23 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     std_of = [findfirst(==(s), Y8) for s in 1:8]
     slN = node_slots(t[N]); MN = length(slN)
     loc(s) = findfirst(==(s), slN)
+    rowsN = [s for s in (SX, SY, SΨ, SR) if s in slN]          # surface conditions present on node N
     Bs = Matrix{ComplexF64}[]; infos = Any[]; Bts = Matrix{ComplexF64}[]; bts = Vector{ComplexF64}[]
     for l in ch.degrees
         B1, core_info = face_core_rows(fs, fs.σ / sc.ω0, l, t[1]; core_route = core_route)
         Bt = zeros(ComplexF64, MN ÷ 2, MN); bt = zeros(ComplexF64, MN ÷ 2)
         # X = Y = 0, Psi = (2l+1)/R for a forced degree, W = 0 on a mush (rows in physical units)
         put!(row, s) = (Bt[row, loc(s)] = Sd[std_of[s]])
-        put!(1, SX); put!(2, SY); put!(3, SΨ)
-        l in ch.forced && (bt[3] = (2l + 1) / fg.r[N])
-        MN == 8 && put!(4, SR)
+        foreach(j -> put!(j, rowsN[j]), eachindex(rowsN))
+        l in ch.forced && (bt[findfirst(==(SΨ), rowsN)] = (2l + 1) / fg.r[N])
         push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
     end
-    # toroidal blocks: no traction on the mantle side of the core and at the surface (W free)
+    # toroidal blocks: no traction on the mantle side of the core and at the surface (W free); an inviscid end node
+    # has no toroidal state
     for _ in ch.tdeg
-        push!(Bs, ComplexF64[0 1]); push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
+        push!(Bs, t[1] === :inviscid ? zeros(ComplexF64, 0, 0) : ComplexF64[0 1])
+        t[N] === :inviscid && (push!(Bts, zeros(ComplexF64, 0, 0)); continue)
+        push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
     end
     single(ch) && return Bs[1], infos[1], Bts[1], bts[1]
     return blockdiag(Bs), infos, blockdiag(Bts), reduce(vcat, bts)
@@ -231,6 +247,9 @@ function face_states(fs, z, n = 2)
                 ws[b][i] = ys[b][8, i]
                 ys[b][8, i] /= fs.mat[i].ϕ
             end
+        elseif t[i] === :inviscid
+            e = inviscid_tangential(fs, i, z[i], ch)              # V of every spheroidal block first
+            foreach(b -> ys[b][2, i] = Sd[2] * e[b], 1:K)
         end
     end
     return ys, ws
@@ -240,9 +259,18 @@ end
 function toroidal_states(fs, z, ch::Chain)
     N = length(fs.grid.r); Sd = fs.scales.Sd
     ts = [zeros(ComplexF64, 2, N) for _ in ch.tdeg]
-    for i in 1:N, t in eachindex(ch.tdeg)
-        o = block_layout(fs.grid.types[i], ch).toffs[t]
-        ts[t][1, i] = Sd[2] * z[i][o+1]; ts[t][2, i] = Sd[4] * z[i][o+2]
+    isempty(ts) && return ts
+    for i in 1:N
+        if fs.grid.types[i] === :inviscid
+            # W from the node state, no traction
+            e = inviscid_tangential(fs, i, z[i], ch); K = nblocks(ch)
+            foreach(t -> ts[t][1, i] = Sd[2] * e[K+t], eachindex(ch.tdeg))
+            continue
+        end
+        for t in eachindex(ch.tdeg)
+            o = block_layout(fs.grid.types[i], ch).toffs[t]
+            ts[t][1, i] = Sd[2] * z[i][o+1]; ts[t][2, i] = Sd[4] * z[i][o+2]
+        end
     end
     return ts
 end

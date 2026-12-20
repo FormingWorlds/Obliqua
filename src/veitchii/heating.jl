@@ -286,6 +286,10 @@ function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
         elseif cinf !== nothing && cinf[i] !== nothing && cinf[i].nf > 0
             Eμ[c], Eκ[c], El[c], Ed[c] = fitted_cell_heating(fs, sol, i, cinf[i], ch, ω; layer_tol = layer_tol)
             continue
+        elseif P.cls === :inviscid
+            # energy flux through the faces (inviscid.jl); split by volume where it straddles a layer edge
+            Eμ[c], Eκ[c], El[c], Ed[c] = inviscid_cell_heating(fs, sol, i, ch, ω)
+            continue
         elseif rule !== :trapezoid && P.cls !== :fluid
             Eμ[c], Eκ[c], El[c], Ed[c] = simpson_cell_heating(fs, sol, i, ch, ω)
             continue

@@ -388,7 +388,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     for i in 1:N-1
         fullmush(i) && continue                                   # filled above
         if fg.link[i]
-            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = fs.pores)
+            pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
+            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
             continue
         end
         h = x[i+1] - x[i]
@@ -406,8 +407,14 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
             Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
-            Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,
-                                                      view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+            if P.cls === :inviscid
+                # condensed in the buoyancy frame (inviscid.jl)
+                Cu[i], Du[i], Cl[i], Dl[i] = inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M),
+                                                                view(P2, 1:M, 1:M))
+            else
+                Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,
+                                                          view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+            end
         end
     end
     tick!(timer, :cells, t0)

@@ -156,6 +156,8 @@ version = "1.0"                 # Version of this configuration file
             grid_edges  = true      # Keep the interior layer edges as grid nodes
             coriolis    = "none"    # Coriolis force of the spin: "none", "full", or "traditional" (no radial part)
             n_max       = 12        # Highest degree coupled by the Coriolis force (with coriolis on)
+            fluid_class = "fluid"   # Surface-connected fluid: "fluid" (viscous) or "inviscid" (no shear stress)
+            buried_class = "off"    # Fluid-like regions below a solid: "off" (mush or solid), "fluid" or "inviscid"
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

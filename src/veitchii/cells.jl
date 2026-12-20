@@ -41,6 +41,7 @@ motion where σR > 0); a radial drag rate σRr > 0 (`drag = :isotropic`) adds -�
 a hydrostatic fluid node (`radial_inertia = false` in `face_spec`) has no radial inertia.
 """
 function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc::Scales; inertial_terms::Bool)
+    cls === :inviscid && return inviscid_parts(mt, r, ωs, Chain(n), sc; inertial_terms = inertial_terms).A
     rs = r / sc.R0; ρs = mt.ρ / sc.ρ0; gs = mt.g / sc.g0; μs = mt.μ / sc.μ0; Ks = mt.Ks / sc.μ0
     σd = mt.σR / sc.ω0; σdr = mt.σRr / sc.ω0
     if cls === :solid || cls === :fluid

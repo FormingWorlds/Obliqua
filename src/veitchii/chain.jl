@@ -38,7 +38,7 @@ struct Chain
         check_arg(allunique(tdeg) && all(>=(1), tdeg), "Chain: toroidal degrees must be distinct and >= 1")
         check_arg(isfinite(Ω), "Chain: Ω = $Ω must be finite")
         check_arg(m >= 0 && all(>=(m), degrees) && all(>=(m), tdeg), "Chain: every degree must be >= the order m = $m")
-        foreach(c -> check_option("Chain", "cor_classes", c, (:solid, :mush, :fluid)), cor_classes)
+        foreach(c -> check_option("Chain", "cor_classes", c, (:solid, :mush, :fluid, :inviscid)), cor_classes)
         return new(collect(Int, degrees), collect(Int, forced), collect(Int, tdeg), Float64(Ω), Int(m), full,
                    collect(Symbol, cor_classes))
     end
@@ -48,8 +48,9 @@ ntor(ch::Chain) = length(ch.tdeg)
 rotating(ch::Chain) = ch.Ω != 0
 # a single spheroidal degree: the plain single-degree matrices and rows
 single(ch::Chain) = nblocks(ch) == 1 && ntor(ch) == 0
-# whether nodes of class cls carry the Coriolis terms of the chain
-coriolis_at(ch::Chain, cls::Symbol) = rotating(ch) && (isempty(ch.cor_classes) || cls in ch.cor_classes)
+# whether nodes of class cls carry the Coriolis terms of the chain (an inviscid node also where the fluid does)
+coriolis_at(ch::Chain, cls::Symbol) = rotating(ch) && (isempty(ch.cor_classes) || cls in ch.cor_classes ||
+                                                      (cls === :inviscid && :fluid in ch.cor_classes))
 as_chain(n::Integer) = Chain(n)
 as_chain(c::Chain) = c
 nblocks(ch::Chain) = length(ch.degrees)
@@ -62,8 +63,9 @@ and lower row sets (first and second half of the slots of every block; W of a to
 toroidal block offsets.
 """
 function block_layout(cls::Symbol, ch::Chain)
-    # Mb slots per spheroidal block (6 solid and fluid, 8 mush with pore pressure and flux), K spheroidal, KT toroidal
-    Mb = length(node_slots(cls)); K = nblocks(ch); KT = ntor(ch)
+    # Mb slots per spheroidal block (6 solid and fluid, 8 mush with pore pressure and flux, 4 inviscid), K spheroidal,
+    # KT toroidal (none on an inviscid node: W follows from the other states)
+    Mb = length(node_slots(cls)); K = nblocks(ch); KT = cls === :inviscid ? 0 : ntor(ch)
     # state vector: [S block 1 | ... | S block K | (W, T) 1 | ... | (W, T) KT], offsets are 0-based
     offs = [(b - 1) * Mb for b in 1:K]
     toffs = [K * Mb + 2(t - 1) for t in 1:KT]
@@ -101,6 +103,7 @@ end
 # the same written into X (at least M x M; the leading M x M block is set, the rest untouched)
 function node_matrix!(X::AbstractMatrix, mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales;
                       inertial_terms::Bool)
+    cls === :inviscid && return inviscid_matrix!(X, mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
     lay = block_layout(cls, ch); Mb = lay.Mb; M = lay.M
     fill!(view(X, 1:M, 1:M), 0)                           # X is reused scratch: clear the old off-diagonal blocks
     # diagonal: the single-degree spheroidal matrix of every degree (Mb x Mb) ...

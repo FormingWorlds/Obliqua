@@ -81,6 +81,8 @@ const DRAG_LAWS    = ("uniform",)
 const PROFILES     = ("limited", "layers")
 const TABLES       = ("auto", true, false)
 const CORIOLIS     = ("none", "full", "traditional")
+const FLUID_CLASS  = ("fluid", "inviscid")
+const BURIED_CLASS = ("off", "fluid", "inviscid")
 
 const CONFIG_KEYS = ConfigKey[
     ###       section, name,              default,     allowed,       unit,         used by,                             description
@@ -154,6 +156,8 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "grid_edges",      true,        BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
     ConfigKey(SEC_VE,  "coriolis",        "none",      CORIOLIS,      "",           "veitchii",                          "Coriolis force of the spin: none, full, or traditional (no radial part)"),
     ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force"),
+    ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
+    ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid or inviscid"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -368,7 +372,8 @@ function veitchii_config(ve, n)
             throw(ArgumentError("Config: `$SEC_VE.n_max` = $(repr(nm)) must be an integer >= every degree in n = $n"))
     end
     return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
-            coriolis = cor, n_max = cor === :none ? 0 : Int(nm))
+            coriolis = cor, n_max = cor === :none ? 0 : Int(nm), fluid_class = Symbol(ve("fluid_class")),
+            buried_class = Symbol(ve("buried_class")))
 end
 
 
