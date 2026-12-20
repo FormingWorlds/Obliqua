@@ -58,6 +58,8 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `grid_edges` | `true` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`. |
+| `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
+| `buried_class` | `"off"` | Fluid-like regions below a solid: `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"`. |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
@@ -94,6 +96,38 @@ The drag law `"uniform"` (`[orbit.obliqua.fluid] drag_law`) applies the rate `si
 down to the first layer that is not fluid-like. A liquid core is solved as `"inertial-liquid"` wherever that solution is
 finite and as the static `"liquid"` core below about 1e-11 rad/s.
 
+## Inviscid fluid
+
+With `fluid_class = "inviscid"` the surface-connected fluid, and with `buried_class = "inviscid"` a fluid-like region
+below a solid (a liquid core in the column, a basal magma ocean), is solved without shear stress (μ = 0). Y = 0 in
+every spheroidal block and T = 0 in every toroidal block, so the tangential momentum rows are algebraic: they give V
+and W from (U, Φ, X, Ψ) through inertia, drag and the Coriolis force, and a node keeps four states per spheroidal
+degree and none per toroidal degree. Faces with other classes are free slip. The thin viscous shear layers of the fluid
+class (thickness about (η / ρσ)^1/2, 0.3 m at η = 1e-2 Pa s, ρ = 1e4 kg m⁻³ and σ = 1e-5 rad/s) are absent, so the
+grid does not have to follow them. The tangential rows need inertia or drag (`inertial_terms` or `sigma_R`).
+
+The heating of an inviscid cell is the energy flux through its faces,
+F = (σ/2) r² Σ Im[X Ū + Φ̄ Ψ / (4πG)] (Y = 0, so V does no work); the bulk channel is the trapezoidal rule on X / K
+and the drag channel the rest. Nothing flows into the core below the first node.
+
+**Buoyancy frame.** At low frequency the eliminated V is of order 1 / (σ(σ + iσ_R)) and enters the U, X and Ψ rows
+with the coefficients n(n+1)/r (1, ρg, -4πGρ). The node matrix then has large pointwise eigenvalues (|λ| R ≈ 1e4 in a
+liquid core at 3.5e-7 rad/s) that are not a scale of the solution: the density gradient that nearly cancels them
+enters only through the variation of the coefficients. The cells of an inviscid piece are therefore condensed in the
+variables
+
+X̃ = X − ρg U,  Ψ̃ = Ψ + 4πGρ U,
+
+an exact change of variables y = T z with A_T = T⁻¹AT − T′; T is the quadratic through the profile values at the two
+nodes and the midpoint of the cell, so T′ is the derivative of the T used. Only ρ and g enter T; the frame holds for any
+density profile, stable or unstable, and does not use the equation of state. At low frequency the two fast eigenvalues
+of A_T are those of the drag-limited buoyancy (gravity) wave, |λ| = k_h |N| / (σ |σ + iσ_R|)^1/2 with k_h = (n(n+1))^1/2 / r and
+N² = −g (ρ′/ρ + ρg/K), so the grid follows the actual stratification of the fluid. Node states stay (U, Φ, X, Ψ).
+
+A buried fluid region is dragged at `sigma_R` and its faces have closed pores (the liquid does not enter the pores of
+the solid next to it). Inviscid cells are Hermite-Simpson cells; they are not slaved, since the buoyancy wave is not
+separated far enough from the slow solution.
+
 ## Accuracy and cost
 
 Relative error in Im k of the mode (2, 2, 1) of the test interiors, against Veitchii at `grid_tol = 1e-6` with the
@@ -125,7 +159,7 @@ The first call in a Julia session includes about 45 s of compilation.
 - The grid error estimate works with fitted cells (the fast modes propagated exactly) rather than with the slaved
   cells it then solves on.
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it
-  saved in the measurements of the face-node solver).
+  saved in the measurements of the face-node solver), and so are the inviscid cells.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 
