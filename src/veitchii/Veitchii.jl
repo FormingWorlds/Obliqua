@@ -13,6 +13,7 @@
 #   material.jl   interior profile at any radius, class pieces (fluid, mush, solid), material at a point
 #   grid.jl       face grid of the pieces
 #   cells.jl      cell equations (trapezoid, Hermite-Simpson), scales, interface links
+#   cellkinds.jl  kinds of the gaps (link, plain, slaved, end, ...) and the dispatch of their heating and midpoint value
 #   chain.jl      node matrices and links of a chain of degrees
 #   coriolis.jl   rotating chains: toroidal blocks and the Coriolis coupling
 #   inviscid.jl   inviscid fluid nodes: tangential motion eliminated, four states per degree
@@ -47,6 +48,7 @@ module Veitchii
     include("material.jl")
     include("grid.jl")
     include("cells.jl")
+    include("cellkinds.jl")
     include("chain.jl")
     include("coriolis.jl")
     include("inviscid.jl")

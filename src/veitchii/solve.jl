@@ -144,7 +144,8 @@ end
 Stage 2 of `face_solve` for the plain rules: the rows of every gap i -> i+1, split into the upper half (block row i)
 and the lower half (block row i+1). Interface links (`link_rows`), and cells by the trapezoidal rule (`:trapezoid`)
 or by Hermite-Simpson with the material at the cell midpoint (`:simpson`). The slaved rule has its own stage 2,
-`slaved_gap_rows`. `nfast` and `cellinfo` are returned empty (no fitted cells) so both stages share one signature.
+`slaved_gap_rows`. `nfast` is zero (no fitted cells) and `cellinfo` holds the kind of every gap (`GapCell`), so both
+stages share one signature.
 """
 function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer = nothing)
     check_option("face_gap_rows", "cell_rule", cell_rule, (:trapezoid, :simpson))
@@ -155,6 +156,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
     ch = as_chain(n)
     kw = (inertial_terms = fs.inertial_terms,)
     Cu = Vector{Matrix{ComplexF64}}(undef, N - 1); Du = similar(Cu); Cl = similar(Cu); Dl = similar(Cu)
+    cells = Vector{GapCell}(undef, N - 1)
     # scratch of the Hermite-Simpson cells: midpoint matrix and the two products
     Mmax = maximum(size(a, 1) for a in A)
     Xm = zeros(ComplexF64, Mmax, Mmax); P1 = similar(Xm); P2 = similar(Xm)
@@ -163,6 +165,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
         if fg.link[i]
             pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
             Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+            cells[i] = LinkCell()
             continue
         end
         h = (fg.r[i+1] - fg.r[i]) / sc.R0
@@ -170,6 +173,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
         upper = block_layout(P.cls, ch).upper
         if cell_rule === :trapezoid
             Cu[i], Du[i], Cl[i], Dl[i] = trapezoid_rows(A[i], A[i+1], h, upper)
+            cells[i] = TrapezoidCell()
         else
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
             M = size(A[i], 1)
@@ -177,10 +181,11 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
             Cu[i], Du[i], Cl[i], Dl[i] = P.cls === :inviscid ?
                 inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M)) :
                 simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+            cells[i] = P.cls === :inviscid ? InviscidCell() : PlainCell()
         end
     end
     tick!(timer, :plain_cells, t0)
-    return Cu, Du, Cl, Dl, zeros(Int, N - 1), Vector{Any}(nothing, N - 1)
+    return Cu, Du, Cl, Dl, zeros(Int, N - 1), cells
 end
 
 """
@@ -297,7 +302,7 @@ stable as a band LU of the whole system) or :auto (:pivoted when a node has more
 NamedTuple: `k`, `h` (Love numbers at R), `y` (8 x N physical node profiles, standard order U, V, y3, y4, Phi, Psi,
 P, R; R = W / phi at mush nodes), `w` (melt flux W at the nodes, zero elsewhere), `z` (non-dimensional node states),
 `r` (node radii), `types`, `finite`, `r_top`, `nfast` (fast modes per gap of a fitted cell, else 0), `cellinfo`
-(per gap: nothing for a plain cell, else the data the heating needs), `slaving` (per-node slaving data), `rule`, `n`;
+(per gap: its kind, `GapCell`, with the data its heating needs), `slaving` (per-node slaving data), `rule`, `n`;
 for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, default [n]; block order as given) also
 `chain`, `ks`, `hs`, `ys`, `ws` per degree, `ts` (toroidal W and T per toroidal degree, 2 x N), and `k`, `h`, `y`,
 `w` are those of degree n.

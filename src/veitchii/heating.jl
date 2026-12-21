@@ -261,82 +261,73 @@ end
 
 Heating of the face-node solution `sol` (face_solve) per cell: fields `r_cells` (cell boundaries without the links,
 for `cell_average`), `shear`, `bulk`, `darcy`, `drag` (shell-mean densities, W m^-3 per |U_T|^2) and `P_total` (W per
-|U_T|^2). The quadrature follows the cell rule of the solution (header of this file). For a chain of degrees (the
+|U_T|^2). The quadrature follows the kind of each cell (`cell_heating`). For a chain of degrees (the
 `chain` of `sol`) the channels are summed over the degrees.
 """
 function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
-    fg = fs.grid; m = fs.material
+    fg = fs.grid
     ω = fs.σ
     ch = haskey(sol, :chain) ? sol.chain : as_chain(n)
-    ys = haskey(sol, :ys) ? sol.ys : [sol.y]; wsb = haskey(sol, :ws) ? sol.ws : [sol.w]
     r_cells, cells = cell_faces(fg)
     Nc = length(cells)
     Eμ = zeros(Nc); Eκ = zeros(Nc); El = zeros(Nc); Ed = zeros(Nc)
-    rule = get(sol, :rule, :trapezoid)
-    cinf = get(sol, :cellinfo, nothing)
-    # quadrature by cell kind: end, slaved and fitted cells carry their data in cellinfo
+    # quadrature by the kind of each cell (cellkinds.jl)
     for (c, i) in enumerate(cells)
-        P = fs.pieces[fg.piece[i+1]]
-        if cinf !== nothing && cinf[i] !== nothing && haskey(cinf[i], :decoupled)
-            Eμ[c], Eκ[c], El[c], Ed[c] = decoupled_cell_heating(fs, sol, i, cinf[i], ch, ω)
-            continue
-        elseif cinf !== nothing && cinf[i] !== nothing && haskey(cinf[i], :slaved)
-            Eμ[c], Eκ[c], El[c], Ed[c] = slaved_cell_heating(fs, sol, i, cinf[i], ch, ω)
-            continue
-        elseif cinf !== nothing && cinf[i] !== nothing && cinf[i].nf > 0
-            Eμ[c], Eκ[c], El[c], Ed[c] = fitted_cell_heating(fs, sol, i, cinf[i], ch, ω; layer_tol = layer_tol)
-            continue
-        elseif P.cls === :inviscid
-            # energy flux through the faces (inviscid.jl); split by volume where it straddles a layer edge
-            Eμ[c], Eκ[c], El[c], Ed[c] = inviscid_cell_heating(fs, sol, i, ch, ω)
-            continue
-        elseif rule !== :trapezoid && P.cls !== :fluid
-            Eμ[c], Eκ[c], El[c], Ed[c] = simpson_cell_heating(fs, sol, i, ch, ω)
-            continue
-        end
-        # trapezoidal solution or fluid cell: midpoint values and node differences
-        ra, rb = fg.r[i], fg.r[i+1]
-        h = rb - ra; rm = 0.5 * (ra + rb)
-        mt = material_at(m, rm, P)
-        porous = P.cls === :mush
-        wgt = (rb^3 - ra^3) / 3
-        Kb = porous ? mt.Kd : mt.Ks
-        for (b, l) in enumerate(ch.degrees)
-            L = l * (l + 1)
-            y = ys[b]
-            ym = 0.5 .* (y[:, i] .+ y[:, i+1])
-            if porous
-                # melt flux W is the continuous state: average it and divide by the midpoint porosity
-                ym[8] = 0.5 * (wsb[b][i] + wsb[b][i+1]) / mt.ϕ
-            end
-            U, V = ym[1], ym[2]
-            e = (y[1, i+1] - y[1, i]) / h
-            s = 0.5 * ((y[2, i+1] - y[2, i]) / h - V / rm + U / rm)
-            a = (U - 0.5L * V) / rm
-            bb = V / rm
-            p = porous ? ym[7] : 0.0im
-            Eμ[c] += ω * imag(mt.μ) * shear_integral(e, s, a, bb, L) * wgt
-            Eκ[c] += common.biot_bulk_dissipation([e + 2a], [p], ω, Kb, mt.α, porous ? mt.ϕ : 0.0, mt.Kl, mt.Ks)[1] *
-                     wgt
-            if porous
-                y9 = darcy_y9(mt.k, ω, mt.ϕ, mt.ηl, rm, mt.ρl, mt.g, ym[1], ym[5], ym[7], ym[8])
-                El[c] += 0.5 * mt.ϕ^2 * ω^2 * (mt.ηl / mt.k) * (abs2(ym[8]) + L * abs2(y9)) * wgt
-            end
-            mt.σR > 0 && (Ed[c] += 0.5 * mt.ρ * mt.σR * ω^2 * L * abs2(V) * wgt)
-            mt.σRr > 0 && (Ed[c] += 0.5 * mt.ρ * mt.σRr * ω^2 * abs2(U) * wgt)
-        end
-        # toroidal blocks of a rotating chain: displacement differences, as the spheroidal V
-        for (t, l) in enumerate(ch.tdeg)
-            ts = sol.ts[t]
-            Wm = 0.5 * (ts[1, i] + ts[1, i+1]); Wp = (ts[1, i+1] - ts[1, i]) / h
-            dens = toroidal_densities(mt, rm, l, ω, Wm, Wp)
-            Eμ[c] += dens[1] * wgt; Ed[c] += dens[4] * wgt
-        end
+        Eμ[c], Eκ[c], El[c], Ed[c] = cell_heating(sol.cellinfo[i], fs, sol, i, ch, ω; layer_tol = layer_tol)
     end
     P_total = sum(Eμ) + sum(Eκ) + sum(El) + sum(Ed)
     dvol = 4π / 3 .* (r_cells[2:end] .^ 3 .- r_cells[1:end-1] .^ 3)
     return (r_cells = r_cells, shear = Eμ ./ dvol, bulk = Eκ ./ dvol, darcy = El ./ dvol, drag = Ed ./ dvol,
             P_total = P_total)
+end
+
+"""
+    midpoint_cell_heating(fs, sol, i, ch, ω) -> 4 channels
+
+Heating of a trapezoidal or fluid cell: the midpoint values and the node differences of the node states.
+"""
+function midpoint_cell_heating(fs, sol, i::Int, ch, ω::Real)
+    fg = fs.grid; m = fs.material
+    ys = haskey(sol, :ys) ? sol.ys : [sol.y]; wsb = haskey(sol, :ws) ? sol.ws : [sol.w]
+    P = fs.pieces[fg.piece[i+1]]
+    Eμ = 0.0; Eκ = 0.0; El = 0.0; Ed = 0.0
+    ra, rb = fg.r[i], fg.r[i+1]
+    h = rb - ra; rm = 0.5 * (ra + rb)
+    mt = material_at(m, rm, P)
+    porous = P.cls === :mush
+    wgt = (rb^3 - ra^3) / 3
+    Kb = porous ? mt.Kd : mt.Ks
+    for (b, l) in enumerate(ch.degrees)
+        L = l * (l + 1)
+        y = ys[b]
+        ym = 0.5 .* (y[:, i] .+ y[:, i+1])
+        if porous
+            # melt flux W is the continuous state: average it and divide by the midpoint porosity
+            ym[8] = 0.5 * (wsb[b][i] + wsb[b][i+1]) / mt.ϕ
+        end
+        U, V = ym[1], ym[2]
+        e = (y[1, i+1] - y[1, i]) / h
+        s = 0.5 * ((y[2, i+1] - y[2, i]) / h - V / rm + U / rm)
+        a = (U - 0.5L * V) / rm
+        bb = V / rm
+        p = porous ? ym[7] : 0.0im
+        Eμ += ω * imag(mt.μ) * shear_integral(e, s, a, bb, L) * wgt
+        Eκ += common.biot_bulk_dissipation([e + 2a], [p], ω, Kb, mt.α, porous ? mt.ϕ : 0.0, mt.Kl, mt.Ks)[1] * wgt
+        if porous
+            y9 = darcy_y9(mt.k, ω, mt.ϕ, mt.ηl, rm, mt.ρl, mt.g, ym[1], ym[5], ym[7], ym[8])
+            El += 0.5 * mt.ϕ^2 * ω^2 * (mt.ηl / mt.k) * (abs2(ym[8]) + L * abs2(y9)) * wgt
+        end
+        mt.σR > 0 && (Ed += 0.5 * mt.ρ * mt.σR * ω^2 * L * abs2(V) * wgt)
+        mt.σRr > 0 && (Ed += 0.5 * mt.ρ * mt.σRr * ω^2 * abs2(U) * wgt)
+    end
+    # toroidal blocks of a rotating chain: displacement differences, as the spheroidal V
+    for (t, l) in enumerate(ch.tdeg)
+        ts = sol.ts[t]
+        Wm = 0.5 * (ts[1, i] + ts[1, i+1]); Wp = (ts[1, i+1] - ts[1, i]) / h
+        dens = toroidal_densities(mt, rm, l, ω, Wm, Wp)
+        Eμ += dens[1] * wgt; Ed += dens[4] * wgt
+    end
+    return Eμ, Eκ, El, Ed
 end
 
 """

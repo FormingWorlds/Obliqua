@@ -148,10 +148,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
             continue
         end
         # midpoint: the cell's own fourth-order value
-        ci = sol.cellinfo[i]
-        zp[j2+1] = ci === nothing ? simpson_stage(fs, sol, i, ch) :
-                   haskey(ci, :decoupled) ? decoupled_stage(sol, i, ci) :
-                   haskey(ci, :slaved) ? slaved_stage(fs, sol, i, ci, ch) : fitted_stage(fs, sol, i, ci)
+        zp[j2+1] = cell_stage(sol.cellinfo[i], fs, sol, i, ch)
         zp[j2+2] = sol.z[i+1]
         j2 += 2
     end
@@ -166,7 +163,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
         ru = Cu[g] * za .+ Du[g] * zb; rl = Cl[g] * za .+ Dl[g] * zb
         share[parent[g]] += transpose(view(μ, ra+1:ra+length(ru))) * ru + transpose(view(μ, rb+1:rb+length(rl))) * rl
     end
-    cost = [fg.link[i] ? 0.0 : (sol.nfast[i] > 0 ? Float64(fitted_cost) : 1.0) for i in 1:N-1]
+    cost = [cell_cost(c, fitted_cost) for c in sol.cellinfo]
     # heating: each cell of fs against its two halves on the halved grid with the halved-grid solution (discretisation
     # and quadrature together)
     z2 = [emb2[i] === nothing ? y2[offs[i]+1:offs[i+1]] : emb2[i] * y2[offs[i]+1:offs[i+1]] for i in 1:N2]

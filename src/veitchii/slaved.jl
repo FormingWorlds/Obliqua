@@ -158,7 +158,7 @@ function end_layer(L, A12, B, H, M0, Mp, ss::SlaveSpec, side::Symbol, h::Real; e
 end
 
 """
-    decoupled_cell(cd, pa, pm, pb, ss, h, P1, P2; full_a, full_b, end_decay) -> (Cu, Du, Cl, Dl, info) or nothing
+    decoupled_cell(cd, pa, pm, pb, ss, h, P1, P2; full_a, full_b, end_decay) -> (Cu, Du, Cl, Dl, EndCell) or nothing
 
 Cell between a full node and a slaved one: the full node is at a (`full_a`) or at b (`full_b`). A full
 node is written in the decoupled coordinates of the singularly perturbed system,
@@ -168,7 +168,7 @@ node is written in the decoupled coordinates of the singularly perturbed system,
 with the slaving map H of the cell (`cd`, as for the slaved cells) and the fibre map M (`end_layer`). The rows are
 Hermite-Simpson on x^ between the nodes (x^ = x at a slaved node) and, at each full node, zero amplitude of the layer
 that would arrive from the other end (`end_layer`). Each layer must decay by exp(-end_decay) across the cell, so that
-it has died out at the other node. `info` holds what the heating and the midpoint value need.
+it has died out at the other node. The `EndCell` holds what the heating and the midpoint value need.
 """
 function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h::Real, P1::AbstractMatrix,
                         P2::AbstractMatrix; full_a::Bool, full_b::Bool, end_decay::Real = 15.0)
@@ -195,8 +195,8 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
     Du = full_a ? vcat(on_b(du), zeros(ComplexF64, Fn - K, nb)) : on_b(du)
     Cl = full_b ? vcat(on_a(cl), zeros(ComplexF64, Fn - K, na)) : on_a(cl)
     Dl = full_b ? vcat(on_b(dl), eb.Fr) : on_b(dl)
-    info = (nf = 0, decoupled = true, h = h, cls = ss.cls, Ha = copy(cd.Ha), Hm = copy(cd.Hm), Hb = copy(cd.Hb),
-            Ba = copy(cd.Ba), Bm = copy(cd.Bm), Bb = copy(cd.Bb), ea = ea, eb = eb, slow = ss.slow, fast = ss.fast)
+    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, copy(cd.Ha), copy(cd.Hm), copy(cd.Hb), copy(cd.Ba),
+                   copy(cd.Bm), copy(cd.Bb), ea, eb)
     return Cu, Du, Cl, Dl, info
 end
 
@@ -287,7 +287,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     # Cu[i], Du[i]: rows of gap i in block row i (on nodes i, i+1); Cl[i], Dl[i]: rows in block row i+1
     Cu = Vector{Matrix{ComplexF64}}(undef, N - 1); Du = similar(Cu); Cl = similar(Cu); Dl = similar(Cu)
     nfast = zeros(Int, N - 1)                         # fast modes of a fitted cell, 0 otherwise
-    cellinfo = Vector{Any}(nothing, N - 1)            # per gap: data the heating and the error estimate need
+    cellinfo = Vector{GapCell}(undef, N - 1)          # per gap: its kind, with the data of its heating and midpoint
     emb = Vector{Any}(nothing, N)                     # per slaved node: full state = emb * reduced state
     Mmax = maximum(size(a, 1) for a in A)
     Xm = zeros(ComplexF64, Mmax, Mmax); P1 = similar(Xm); P2 = similar(Xm)
@@ -396,6 +396,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         if fg.link[i]
             pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
             Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+            cellinfo[i] = LinkCell()
             continue
         end
         h = x[i+1] - x[i]
@@ -407,8 +408,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr))
-            cellinfo[i] = (nf = 0, slaved = true, cls = ss.cls, Ha = cd.Ha, Hm = cd.Hm, Hb = cd.Hb, h = h,
-                           slow = ss.slow, fast = ss.fast)
+            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb)
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
@@ -417,9 +417,11 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
                 # condensed in the buoyancy frame (inviscid.jl)
                 Cu[i], Du[i], Cl[i], Dl[i] = inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M),
                                                                 view(P2, 1:M, 1:M))
+                cellinfo[i] = InviscidCell()
             else
                 Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,
                                                           view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+                cellinfo[i] = PlainCell()
             end
         end
     end

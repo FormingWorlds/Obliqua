@@ -642,8 +642,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         kS = FC.face_solve(fs, 2; FIT..., tau = 80.0, fit_track = false)
         kH = sf[2].sol
         @test kS.nfast == kH.nfast
-        @test count(c -> c !== nothing && c.route === :tracked, kH.cellinfo) > count(>(0), kH.nfast) ÷ 2
-        @test all(c -> c === nothing || c.route === :schur, kS.cellinfo)
+        @test count(c -> c isa FC.FittedCell && c.route === :tracked, kH.cellinfo) > count(>(0), kH.nfast) ÷ 2
+        @test all(c -> !(c isa FC.FittedCell) || c.route === :schur, kS.cellinfo)
         @test abs(kH.k - kS.k) / abs(kS.k) < abs(kf[2] - kf[3]) / abs(kf[3]) + 1e-12
     end
 
@@ -676,7 +676,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         end
         # the fitted cells of the chain carry the pressure pairs of both degrees (nearly equal eigenvalues)
         c = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2])
-        fitted = filter(x -> x !== nothing, c.cellinfo)
+        fitted = filter(x -> x isa FC.FittedCell, c.cellinfo)
         @test !isempty(fitted) && all(x -> x.nf == 4, fitted)
     end
 
@@ -750,7 +750,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # chains: the fitted cells take the continued route and agree with Schur forms at every point
         cT = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2, 4])
         cS = FC.face_solve(fs, 2; FIT..., degrees = [2, 4], forced = [2, 4], fit_track = false)
-        ci = filter(x -> x !== nothing, cT.cellinfo)
+        ci = filter(x -> x isa FC.FittedCell, cT.cellinfo)
         @test count(x -> x.route === :tracked, ci) > length(ci) ÷ 2
         @test cT.nfast == cS.nfast
         @test maximum(abs.(cT.ks .- cS.ks) ./ abs.(cS.ks)) < 1e-10
@@ -1055,7 +1055,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test abs(kH - cF.k) > 100 * abs(cS.k - cF.k)
         # the two ends of the slaved run are decoupled cells; no fitted cell is left in the run
         @test count(>(0), cS.sol.nfast) == 0
-        @test count(c -> c !== nothing && haskey(c, :decoupled), cS.sol.cellinfo) == 2
+        @test count(c -> c isa FC.EndCell, cS.sol.cellinfo) == 2
         # the layer neglected at the far node of an end cell decays by exp(-end_decay) or more: raising the threshold
         # to 30 keeps the same cells and gives the same k (measured identical)
         c30 = FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:mush,), end_decay = 30.0)
@@ -1077,7 +1077,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test abs(cB.k - cF.k) / abs(cF.k) < 1e-9
         @test abs(cB.heating.P_total / cF.heating.P_total - 1) < 1e-6
         @test abs(cB.closure - cF.closure) < 1e-6 && cB.passive
-        @test count(c -> c !== nothing && haskey(c, :decoupled) && c.cls === :fluid, cB.sol.cellinfo) >= 1
+        @test count(c -> c isa FC.EndCell && c.cls === :fluid, cB.sol.cellinfo) >= 1
         @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:solid,))
     end
 
@@ -1218,7 +1218,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # rotating, the closure error falls with the cell size (measured -9.2e-5, -1.06e-5 at 3000, 1000 m)
         f0 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., chain = ch(0.0))
         f1 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., degrees = [2, 4, 6], forced = [2])
-        @test count(x -> x !== nothing && haskey(x, :nf) && x.nf > 0, f0.sol.cellinfo) > 10
+        @test count(x -> x isa FC.FittedCell && x.nf > 0, f0.sol.cellinfo) > 10
         @test rel(f0.heating.P_total, f1.heating.P_total) < 1e-10
         cf = [FC.face_solve_column(stiff_stack(2e-4, a, 10a); n = 2, FIT..., chain = ch(3.5e-4)).closure - 1
               for a in (3000, 1000)]

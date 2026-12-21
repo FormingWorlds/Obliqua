@@ -943,6 +943,29 @@ end
 
 const EMPTY_CM = Matrix{ComplexF64}(undef, 0, 0)
 
+"""
+    FittedCell
+
+Fitted group cell (`fitted_piece_rows!`): `nf` fast modes, the cell frame `d`, the kept slow slots `kept`, the
+slow-coordinate data at a, m and b (`PointFit`), the fast eigenvalues at the midpoint `λ`, the size `h` and the route of
+the split (:tracked or :schur).
+"""
+struct FittedCell <: GapCell
+    nf::Int
+    d
+    kept
+    Pa
+    Pm
+    Pb
+    λ
+    h
+    route::Symbol
+end
+cell_heating(c::FittedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12) =
+    c.nf > 0 ? fitted_cell_heating(fs, sol, i, c, ch, ω; layer_tol = layer_tol) : simpson_cell_heating(fs, sol, i, ch, ω)
+cell_stage(c::FittedCell, fs, sol, i::Int, ch) = fitted_stage(fs, sol, i, c)
+cell_cost(c::FittedCell, fitted_cost::Real) = c.nf > 0 ? Float64(fitted_cost) : 1.0
+
 # F Π' = Rg LΠp with F = Σ_g R_g Λ_g^-1 L_g over the upward and downward decaying groups of the split (`S.G`), so
 # rank nf. The group bases are used, not the eigenvectors S.R, S.L: for clustered fast modes (the pressure layers of
 # the degrees of a chain) the eigenvectors of a Schur split come from a back-substitution that divides by differences
@@ -1294,7 +1317,7 @@ function fitted_piece_rows!(rows, fs, A::Vector, n, gaps::AbstractVector{Int}, P
     # group rows of cell i, scaled out of the frame; `route` (:tracked or :schur) is kept for diagnostics
     function emit!(i, nf, kept, Pa, Pm, Pb, Sm, h, route)
         Cu[i], Du[i], Cl[i], Dl[i] = fitted_rows_group(Pa, Pm, Pb, kept, h, M; upper = upper, ws = ws, colscale = sdv)
-        cellinfo[i] = (nf = nf, d = d, kept = kept, Pa = Pa, Pm = Pm, Pb = Pb, λ = Sm.λ, h = h, route = route)
+        cellinfo[i] = FittedCell(nf, d, kept, Pa, Pm, Pb, Sm.λ, h, route)
         nfast[i] = nf
         return true
     end
@@ -1390,6 +1413,7 @@ function fitted_piece_rows!(rows, fs, A::Vector, n, gaps::AbstractVector{Int}, P
         # 4. plain Hermite-Simpson
         if !done
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[a], Am, A[b], h, upper, P1, P2)
+            cellinfo[i] = PlainCell()
             prev = nothing
         end
     end
