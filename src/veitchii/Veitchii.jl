@@ -16,12 +16,14 @@
 #   chain.jl      node matrices and links of a chain of degrees
 #   coriolis.jl   rotating chains: toroidal blocks and the Coriolis coupling
 #   inviscid.jl   inviscid fluid nodes: tangential motion eliminated, four states per degree
-#   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off
+#   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off (reference
+#                 rule of the tests, off by default)
 #   sweep.jl      block recursion (Henyey) over the nodes
 #   solve.jl      face_spec, core and surface rows, face_solve
 #   heating.jl    heating per channel, energy closure
 #   slaved.jl     slaved runs of mush (optionally fluid) nodes, decoupled end cells, and the gap rows of the production rule
 #   adapt.jl      error estimate and grid adaptation
+#   static.jl     equilibrium tide of a fluid column (the static response)
 #   forced.jl     response to a unit forcing at one frequency, adapted grid per output folder
 
 if (abspath(PROGRAM_FILE) == @__FILE__)
@@ -54,6 +56,7 @@ module Veitchii
     include("heating.jl")
     include("slaved.jl")
     include("adapt.jl")
+    include("static.jl")
     include("forced.jl")
 
 end

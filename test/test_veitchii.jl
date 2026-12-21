@@ -11,8 +11,11 @@ using Obliqua.constants
 #   3. the exact homogeneous sphere: second order with trapezoidal cells, fourth order with Hermite-Simpson cells;
 #   4. a solid | mush | fluid stack: interface conditions, energy theorem, passivity, and agreement with the
 #      centre-node solver of fluid1d_relax (column_spec / column_solve) on fine grids;
-#   5. the slaved mush (pore-pressure pairs eliminated inside mush runs) against the fitted cells;
-#   6. the inviscid fluid class: Kelvin modes of a fluid sphere, a fluid shell with drag (Ogilvie 2009), rotating
+#   5. the slaved mush (pore-pressure pairs eliminated inside mush runs) against the fitted cells (the reference rule,
+#      `tau` finite);
+#   6. the static response: the equilibrium tide against the homogeneous sphere, a Clairaut-Radau integration and the
+#      face solve as σ -> 0;
+#   7. the inviscid fluid class: Kelvin modes of a fluid sphere, a fluid shell with drag (Ogilvie 2009), rotating
 #      shells, the buoyancy frame of its cells, and a buried liquid region.
 
 const FC = Obliqua.Veitchii                  # face-node column
@@ -123,7 +126,7 @@ stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
     FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k .* kf, s.m_core, s.ρ_core, s.μ_core,
                  s.κ_core; face_kw(dmin, dmax)...))
 # slaved rule with no node slaved: every mush cell between full nodes takes the fitted group route
-const FIT = (cell_rule = :slaved, slave_tol = 0.0)
+const FIT = (cell_rule = :slaved, slave_tol = 0.0, tau = 200.0)
 """Fluid shell [α R, R] (η 1e3 Pa s) over a core, density linear from ρb (bottom layer) to ρt (top layer)."""
 function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6, K = 1e16, drag = :horizontal,
                      core = "solid", cls = :inviscid, Nl = 20)
@@ -1076,6 +1079,72 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test abs(cB.closure - cF.closure) < 1e-6 && cB.passive
         @test count(c -> c !== nothing && haskey(c, :decoupled) && c.cls === :fluid, cB.sol.cellinfo) >= 1
         @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:solid,))
+    end
+
+    @testset "static response: equilibrium tide of a fluid column" begin
+        # Clairaut-Radau on the same profile, a different equation: r η' = n(n+1) - 6 (ρ/ρ̄)(η+1) - η(η-1), η = n - 2
+        # in the uniform core, k = (n+1-η(R)) / (n+η(R)); RK4 with 64 steps per knot interval (converged to 1e-14)
+        function radau_k(p, n; sub = 64)
+            ρbar(r) = 3 * FC.enclosed_mass(p, r) / (4π * r^3)
+            f(r, η, below) = (n * (n + 1) - 6 * FC.density_at(p, r; below = below) / ρbar(r) * (η + 1) - η * (η - 1)) / r
+            η = Float64(n - 2)
+            for j in 1:length(p.knots)-1
+                a = p.knots[j]; h = (p.knots[j+1] - a) / sub
+                for i in 1:sub
+                    r = a + (i - 1) * h; re = i == sub ? p.knots[j+1] : r + h
+                    k1 = f(r, η, false); k2 = f(r + h / 2, η + h / 2 * k1, false)
+                    k3 = f(r + h / 2, η + h / 2 * k2, false); k4 = f(re, η + h * k3, i == sub)
+                    η += h / 6 * (k1 + 2k2 + 2k3 + k4)
+                end
+            end
+            return (n + 1 - η) / (n + η)
+        end
+        # homogeneous fluid sphere (liquid core of the mantle density): k_n = 3 / (2(n-1)); fourth order in the steps
+        # per knot interval (measured, n = 2: 2.1e-8 and 1.3e-9 at 4 and 8 steps)
+        Nl = 10; ρh = 4000.0; rh = collect(range(3000e3, 6000e3, length = Nl + 1))
+        ph = FC.face_spec(1e-6, rh, fill(ρh, Nl), fill(1e20, Nl), fill(0.0im, Nl), fill(ComplexF64(1e11), Nl),
+                          fill(ComplexF64(1e11), Nl), fill(1e9, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * rh[1]^3 * ρh,
+                          ρh, 0.0im, 1e11 + 0im; core = "liquid", profile = :interpolated).material.p
+        for n in (2, 3, 4)
+            e4 = FC.equilibrium_k(ph, ρh, n) - 3 / (2(n - 1)); e8 = FC.equilibrium_k(ph, ρh, n; sub = 8) - 3 / (2(n - 1))
+            @test abs(e4) < 1e-7 && 12 < e4 / e8 < 20
+        end
+        @test_throws ArgumentError FC.equilibrium_k(ph, ρh, 1)
+        # layered stack, smooth and limited, and with a 600 kg m^-3 density step at 4500 km as constant layers:
+        # Saito against Radau (measured 2.3e-10, 1.5e-11, 2.1e-11 at 4 steps); the step moves k by 1.8e-2
+        s = stack_inputs(1e-6)
+        ρs = s.ρ .+ 600.0 .* (0.5 .* (s.r[1:end-1] .+ s.r[2:end]) .< 4500e3)
+        mk(ρ, prof) = FC.face_spec(1e-6, s.r, ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                                   s.μ_core, s.κ_core; face_kw(3000, 30000; profile = prof)...).material.p
+        ks = Float64[]
+        for (ρ, prof, tol) in ((s.ρ, :interpolated, 1e-9), (s.ρ, :limited, 1e-10), (ρs, :layers, 1e-10))
+            p = mk(ρ, prof)
+            kr = radau_k(p, 2)
+            push!(ks, kr)
+            @test abs(FC.equilibrium_k(p, s.ρ_core, 2) - kr) < tol
+            @test abs(FC.equilibrium_k(p, s.ρ_core, 2; sub = 16) - kr) < 2e-12
+        end
+        @test abs(ks[3] - ks[1]) > 1e-2
+        # the face solve tends to it as σ -> 0 (measured 2.3e-5, 6.1e-7, 4.0e-8 at 1e-12, 1e-13, 1e-15 rad/s)
+        ke = FC.equilibrium_k(mk(s.ρ, :interpolated), s.ρ_core, 2)
+        dk = [abs(real(FC.face_solve(face_stack(σ, 3000, 30000), 2; cell_rule = :slaved).k) - ke)
+              for σ in (1e-12, 1e-13, 1e-15)]
+        @test dk[1] < 5e-5 && dk[2] < 2e-6 && dk[3] < 2e-7 && dk[1] > 10 * dk[2] > 10 * dk[3]
+        # forced_response at σ = 0: the equilibrium tide where the column relaxes over a liquid core, else the face
+        # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.83 against 1.03)
+        p = (r = s.r, ρ = s.ρ, η = s.η, ϕ = s.ϕ, K = s.k, κl = s.κl, m_core = s.m_core, ρ_core = s.ρ_core, R = s.r[end],
+             dv = 4π / 3 .* (s.r[2:end] .^ 3 .- s.r[1:end-1] .^ 3))
+        o = (moduli = ω -> (x = stack_inputs(ω); (x.μ, x.κc, x.κdc, x.μ_core, x.κ_core)), visc_l = 1.0,
+             cell_rule = :slaved, kw = face_kw(3000, 30000))
+        @test FC.relaxes_static(o)
+        r0 = FC.forced_response(0.0, p, o, 2, nothing)
+        @test isapprox(real(r0.k), ke; rtol = 1e-14) && imag(r0.k) == 0 && r0.closure == 1.0 && all(iszero, r0.prf)
+        μel = fill(ComplexF64(5e10), length(s.ρ))
+        oel = merge(o, (moduli = ω -> (x = stack_inputs(ω); (μel, x.κc, x.κdc, x.μ_core, x.κ_core)),))
+        osc = merge(o, (kw = merge(o.kw, (core = "solid",)),))
+        @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
+        rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
+        @test 0.7 < real(rf.k) < 0.9 && imag(rf.k) == 0 && all(iszero, rf.prf)
     end
 
     @testset "rotating chains: Coriolis coupling, energy closure, mirror symmetry" begin

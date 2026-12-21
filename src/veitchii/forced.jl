@@ -45,22 +45,39 @@ end
 
 
 """
+    relaxes_static(o) -> Bool
+
+Whether the column of options `o` is a fluid at σ = 0: no shear modulus left in any layer (`o.moduli(0.0)`) and a
+liquid core. Its static response is then the equilibrium tide.
+"""
+relaxes_static(o) = get(o.kw, :core, "liquid") == "liquid" && all(iszero, first(o.moduli(0.0)))
+
+
+"""
     forced_response(σ, p, o, n, radii; chain=nothing) -> NamedTuple
 
 Response of the column on the node radii `radii` to a unit degree-n forcing at frequency σ >= 0 [rad s^-1] (with the
 degrees of `chain` in a rotating body, `rotating_chain`): Love number
 `k`, heating profile `prf` and channel profiles `ch` (4 x layers) per unit volume of the interior layers, scaled so that
 their volume integral is the energy closure times the tidal work -pref(n, σ) Im k, and the acceptance diagnostics
-`closure`, `passive`, `finite`. A zero frequency is solved at 1e-14 rad/s and returns Re k only.
+`closure`, `passive`, `finite`. A zero frequency returns Re k only: the equilibrium tide (`equilibrium_k`, any
+chain) where `relaxes_static(o)`, else the face solve at 1e-14 rad/s.
 """
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static = σ < 1e-18
     ω = static ? 1e-14 : σ
     fs = face_spec_at(ω, p, o)
+    Nl = length(p.ρ)
+    if static && relaxes_static(o)
+        k0 = equilibrium_k(fs.material.p, fs.ρ_core, n)
+        return (k=ComplexF64(k0, 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
+                passive=true, finite=isfinite(k0))
+    end
+    static && @warn "Veitchii: shear modulus left at zero frequency or a core that is not liquid; the static " *
+                    "response is the face solve at 1e-14 rad/s" maxlog = 1
     radii === nothing || (fs = with_nodes(fs, radii))
     c = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain)
     k = ComplexF64(c.k)
-    Nl = length(p.ρ)
     if static
         return (k=ComplexF64(real(k), 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
                 passive=true, finite=isfinite(k))

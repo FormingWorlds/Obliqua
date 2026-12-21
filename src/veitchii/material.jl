@@ -103,9 +103,11 @@ interp_log(x, y, t) = t == 0 ? x : t == 1 ? y : (x > 0 && y > 0) ? exp((1 - t) *
 interp_logs(x, y, t) = (x < 0 && y < 0) ? -interp_log(-x, -y, t) : interp_log(x, y, t)
 interp_cplx(x, y, t) = complex(interp_logs(real(x), real(y), t), interp_logs(imag(x), imag(y), t))
 
-"""Interpolated density at radius x (linear between centres, flat outside)."""
-density_at(p::LayerProfile, x::Real) = p.lim ? limited_at(p.ρ, p.F[1]..., false, p.rc, p.rb, cell_at(p, x), x) :
-                                                ((a, b, w) = bracket_at(p, x); interp_lin(p.ρ[a], p.ρ[b], w))
+"""Interpolated density at radius x (linear between centres, flat outside; on a step face the upper layer, or the
+lower one with `below`)."""
+density_at(p::LayerProfile, x::Real; below::Bool = false) =
+    p.lim ? limited_at(p.ρ, p.F[1]..., false, p.rc, p.rb, cell_at(p, x; below = below), x) :
+            ((a, b, w) = bracket_at(p, x; below = below); interp_lin(p.ρ[a], p.ρ[b], w))
 
 # mass of the shell [a, b] (both inside one knot interval): 4 pi integral of rho(s) s^2 ds, exact for linear rho
 function shell_mass(p::LayerProfile, a::Real, b::Real)

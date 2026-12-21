@@ -284,8 +284,9 @@ Response of the face-node column `fs` (face_spec) to a unit degree-n tidal poten
   - `:trapezoid`, `:simpson` (Hermite-Simpson, midpoint material of the cell's piece): `face_gap_rows`;
   - `:slaved` (the production rule): `slaved_gap_rows`, whose keywords (`slave_tol`, `end_decay`, `tau`, `gap`,
     `sep`, ...) pass through `kwargs`. Mush nodes inside a run carry only their slow state (the pore-pressure pairs
-    slaved to it), the cells next to a full node are decoupled cells, and mush cells between full nodes are fitted
-    group cells (`fitted_piece_rows!`) where their pressure layers are too thin for Hermite-Simpson.
+    slaved to it), the cells next to a full node are decoupled cells, and the other cells are Hermite-Simpson cells;
+    a finite `tau` makes mush cells between full nodes fitted group cells (`fitted_piece_rows!`, the tests'
+    reference) where their pressure layers are too thin for Hermite-Simpson.
 With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to it: `node_matrices`, `slaving`,
 `end_cells`, `fitted_cells`, `cells` (slaved rule) or `plain_cells` (plain rules), `boundary`, `elimination`,
 `states`. `elimination`: :henyey (`henyey_solve!`, pivoting within each block row,

@@ -201,8 +201,8 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
 end
 
 """
-    slaved_gap_rows(fs, A, ch; slave_classes=(:mush,), slave_tol=1e-2, slave_order=2, slave_bmax=Inf,
-                    end_decay=15.0, slave_tol1=1e-6, tau=200, gap=4, sep=1e3, fit_track=true)
+    slaved_gap_rows(fs, A, ch; slave_classes=(:mush,), slave_tol=0.3, slave_order=2, slave_bmax=Inf,
+                    end_decay=15.0, slave_tol1=1e-6, tau=Inf, gap=4, sep=1e3, fit_track=true)
         -> (Cu, Du, Cl, Dl, nfast, cellinfo, emb, diag)
 
 Gap rows of the face-node column with slaved runs of the classes `slave_classes` (`SlaveSpec`: the compaction pairs
@@ -213,20 +213,25 @@ fluid with drag reaches at low frequency). Cells between two slaved nodes are He
 matrix, with two steps (`slave_order`) of the slaving map whose derivative is that of the previous iterate inside the
 cell (one step where the first correction of both nodes is below `slave_tol1`, since the second would change H by about
 the square of that). The cell between a slaved node and a full one is a decoupled cell (`decoupled_cell`), whose layer must decay by
-exp(-`end_decay`) across it, else its slaved node is released. A mush cell between two full nodes is a fitted group
-cell where its fast pressure layers allow one (`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of
-such cells share their node data), else a Hermite-Simpson cell. All other cells are Hermite-Simpson cells. `nfast[i]`
-is the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a slaved node (or nothing);
-`diag` holds the slaving data per node.
+exp(-`end_decay`) across it, else its slaved node is released. All other cells are Hermite-Simpson cells. With a
+finite `tau` (the tests' reference rule), a mush cell between two full nodes is instead a fitted group cell where its
+fast pressure layers allow one (`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such cells share
+their node data). `nfast[i]` is the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a
+slaved node (or nothing); `diag` holds the slaving data per node.
+
+The ratio grows as 1/σ in chains of many degrees (a slow mode of the reduced matrix of size about √L / σ): the default
+`slave_tol` 0.3 keeps the runs slaved, and the heating closed, down to about 1e-8 rad/s at n_max 20 (1e-2 released
+them at 1e-7 rad/s). Below about 3e-9 rad/s the ratio exceeds 0.3, and the released mush cells are Hermite-Simpson
+cells whose heating does not close.
 
 Fluid runs (`slave_classes = (:mush, :fluid)`) are optional: they make the fluid heating converge at 1e-6 to 1e-4 rad/s
 in rotating chains (closure of the thick ocean 1.2e-3 -> 1.3e-5 at 1e-6 rad/s, n_max 20), but cost more than they save
 (the fast block of a fluid node is nearly as large as its reduced state; thick ocean 1.15 -> 1.86 s) and the thin
 ocean at 1e-7 rad/s lost its heating closure (0.12) with them.
 """
-function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), slave_tol::Real = 1e-2,
+function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), slave_tol::Real = 0.3,
                          slave_order::Int = 2, slave_bmax::Real = Inf, end_decay::Real = 15.0,
-                         slave_tol1::Real = 1e-6, tau::Real = 200.0, gap::Real = 4.0, sep::Real = 1e3,
+                         slave_tol1::Real = 1e-6, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
                          fit_track::Bool = true, timer = nothing)
     check_arg(all(in((:mush, :fluid)), slave_classes), "slaved_gap_rows: slave_classes may hold :mush and :fluid")
     fg = fs.grid; sc = fs.scales; m = fs.material
@@ -361,14 +366,15 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     end
     tick!(timer, :end_cells, t0); t0 = time_ns()
 
-    # ---- 3. mush cells between two full nodes: fitted group cells, one call per run of such cells within a piece (the runs
-    # share node splits and the frame), Hermite-Simpson where no fast set qualifies
-    fullmush(i) = !fg.link[i] && fs.pieces[fg.piece[i+1]].cls === :mush && !slaved[i] && !slaved[i+1] &&
+    # ---- 3. with a finite tau, mush cells between two full nodes: fitted group cells, one call per run of such cells
+    # within a piece (the runs share node splits and the frame), Hermite-Simpson where no fast set qualifies
+    fitted = isfinite(tau)
+    fullmush(i) = fitted && !fg.link[i] && fs.pieces[fg.piece[i+1]].cls === :mush && !slaved[i] && !slaved[i+1] &&
                   !haskey(ends, i)
     rows = (Cu, Du, Cl, Dl, nfast, cellinfo)
-    fscratch = (ws = FitWork(Mmax), P1 = P1, P2 = P2)
+    fscratch = fitted ? (ws = FitWork(Mmax), P1 = P1, P2 = P2) : nothing
     i = 1
-    while i <= N - 1
+    while fitted && i <= N - 1
         if !fullmush(i)
             i += 1
             continue

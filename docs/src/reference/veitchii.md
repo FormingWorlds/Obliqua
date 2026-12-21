@@ -85,6 +85,15 @@ shear and drag channels.
 Cost per solve on the test stack of the unit tests (1000 m grid, slaved rule), against 0.013 s for the degree alone:
 0.15 s at `n_max = 6`, 0.66 s at 12, 2.6 s at 20. In that stack (2Ω/σ = 20) Im k changes by 2e-5 from `n_max = 8` to 12.
 
+## Static response
+
+At σ = 0 a relaxing rheology (Maxwell, Andrade, Burgers, Sundberg-Cooper) keeps no shear modulus, and a column over a
+liquid core is a fluid in hydrostatic equilibrium. Its Love number is then the equilibrium tide of the density profile
+(`equilibrium_k`): the static fluid system of Saito (1974) in (y5, y6), with y1 = y5 / g, integrated by RK4 on the knots
+of the profile in about 0.4 ms. It depends on the density alone, at any compressibility, and the face solve tends to it
+as σ → 0. A column that keeps a shear modulus at σ = 0 (`elastic`, `voigt`, `none`) or has a core that is not liquid
+is solved at 1e-14 rad/s instead, with a warning. Static modes return Re k only.
+
 ## Classes and drag
 
 - **Fluid**: the region connected to the surface where the viscosity is below `visc_fluid` (or, with
@@ -156,8 +165,10 @@ The first call in a Julia session includes about 45 s of compilation.
 - With rotation, the grid is still adapted to the non-rotating degree-2 response.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
-- The grid error estimate works with fitted cells (the fast modes propagated exactly) rather than with the slaved
-  cells it then solves on.
+- In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the
+  mush runs are released, and their Hermite-Simpson cells across the compaction layers keep Im k but not the heating
+  closure. Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
+- The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core (see Static response).
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it
   saved in the measurements of the face-node solver), and so are the inviscid cells.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
@@ -167,5 +178,5 @@ The first call in a Julia session includes about 45 s of compilation.
 
 ```@autodocs
 Modules = [Obliqua.Veitchii]
-Pages = ["veitchii/forced.jl", "veitchii/solve.jl"]
+Pages = ["veitchii/forced.jl", "veitchii/static.jl", "veitchii/solve.jl"]
 ```
