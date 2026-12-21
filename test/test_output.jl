@@ -41,6 +41,24 @@ using NCDatasets
         @test (nmk_out, σ_out, k_out) == (nmk, σ, k)
     end
 
+    @testset "Net tidal heating in each shell of a 0D stack" begin
+        # Keep the total work constant as the inner shell crosses the round-off limit.
+        column = merge(out, (heat0d = true, prf = copy(prf)))
+        for enforce in (true, false)
+            cfg = merge(c, (time = 8.0, enforce_ec = enforce))
+            spectrum() = Obliqua.output_spectrum(column, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, cfg, S_mass, sma)
+            for fraction in (-9e-11, -1.1e-10)
+                column.prf[:, 1] .= fraction .* prf[:, 1]
+                column.prf[:, 2] .= (work .- column.prf[:, 1] .* dv[1]) ./ dv[2]
+                if fraction > -1e-10
+                    @test first(spectrum())[1] < 0
+                else
+                    @test_throws DomainError spectrum()
+                end
+            end
+        end
+    end
+
     @testset "netCDF file read back" begin
         NCDataset(joinpath(dir, "7_obliqua.nc")) do ds
             @test Array(ds["sigma_range"]) == σ
