@@ -14,9 +14,10 @@
 
 Face-node column at forcing frequency ω. Per input layer: boundaries r, density, viscosity, complex moduli at ω, melt
 modulus, porosity, permeability; then the melt viscosity ηl and the core values. The Biot coefficient is
-1 - κd / κs of the node moduli.
+1 - κd / κs of the node moduli. The drag rates [s^-1] at ω, on the tangential (`σ_R`) and the radial (`σ_Rr`) motion,
+are one per layer or one for all; the column applies them from the top fluid-like layer down while fluid-like.
 
-Keywords that select a physical limit (`drag`, `radial_inertia`, `porosity_thresh`, `σ_R`, `core`, `inertial_terms`,
+Keywords that select a physical limit (`σ_R`, `σ_Rr`, `porosity_thresh`, `core`, `inertial_terms`,
 `fluid_class`, `buried_class`) are explained in the docs, Reference > Model overview. The others set the grid
 (`dr_min`, `dr_max`, `min_cells`), the interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`,
 `fluid_criterion`) and the material profile (`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant
@@ -30,27 +31,28 @@ of every node), `scales`, `M_tot`, core values and type, `inertial_terms`, `slip
 function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::AbstractVector, μc::AbstractVector,
                    κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector, ηl::Real,
                    ϕ::AbstractVector, k::AbstractVector, m_core::Real, ρ_core::Real, μ_core::Number, κ_core::Number;
-                   σ_R::Real = 1e-4, dr_min::Integer = 300, dr_max::Integer = 3000, core::String = "liquid",
+                   σ_R = 1e-4, σ_Rr = 0.0, dr_min::Integer = 300, dr_max::Integer = 3000, core::String = "liquid",
                    inertial_terms::Bool = true, porosity_thresh::Real = 0.0,
                    slip::Symbol = :freeslip, pores::Symbol = :open, visc_fluid::Real = 1e8,
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
-                   drag::Symbol = :horizontal, radial_inertia::Bool = true, profile::Symbol = :limited,
+                   profile::Symbol = :limited,
                    fluid_class::Symbol = :fluid, buried_class::Symbol = :off, nodes = nothing)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
-    check_arg(σ_R >= 0, "face_spec: σ_R = $σ_R must be >= 0 (passivity)")
-    check_option("face_spec", "drag", drag, (:horizontal, :isotropic))
     check_option("face_spec", "fluid_criterion", fluid_criterion, (:viscosity, :skeleton))
     check_option("face_spec", "slip", slip, (:freeslip, :noslip))
     check_option("face_spec", "pores", pores, (:open, :closed))
     check_option("face_spec", "profile", profile, (:limited, :layers, :interpolated))
     Nl = length(ρ)
     check_arg(length(μc) == Nl && length(κc) == Nl && length(κdc) == Nl, "face_spec: the moduli need one value per layer")
+    rates(s, v) = (check_arg(v isa Real || length(v) == Nl, "face_spec: $s needs one value per layer or one");
+                   check_arg(all(>=(0), v), "face_spec: $s = $v must be >= 0 (passivity)");
+                   v isa Real ? fill(Float64(v), Nl) : Float64.(v))
+    σt, σr = rates("σ_R", σ_R), rates("σ_Rr", σ_Rr)
 
-    material(p) = ColumnMaterial(p, Float64(ω), ComplexF64.(μc), ComplexF64.(κc), ComplexF64.(κdc), Float64(ηl),
-                                 Float64(σ_R), Float64(porosity_thresh), Float64(visc_fluid), fluid_criterion, drag,
-                                 radial_inertia)
+    material(p) = ColumnMaterial(p, Float64(ω), ComplexF64.(μc), ComplexF64.(κc), ComplexF64.(κdc), σt, σr,
+                                 Float64(ηl), Float64(porosity_thresh), Float64(visc_fluid), fluid_criterion)
     st = profile === :layers ? fill(true, max(Nl - 1, 0)) : nothing
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
     m = material(p)
@@ -343,6 +345,6 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     ts = toroidal_states(fs, z, ch)
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
-            finite = all(isfinite, z[N]), r_top = fg.r[N], core = core_info, nfast = nfast, cellinfo = cellinfo,
+            finite = all(isfinite, z[N]), r_top = fg.r[N], nfast = nfast, cellinfo = cellinfo,
             rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag, A = A)
 end

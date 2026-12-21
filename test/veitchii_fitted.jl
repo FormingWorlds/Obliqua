@@ -1,6 +1,7 @@
-# Fitted group cells: Hermite-Simpson cells with the fast modes split off and propagated exactly (included in module
-# Veitchii). Used by the slaved rule (`slaved_gap_rows`) for mush cells between two full nodes, where the mush has
-# thin pore-pressure layers that a rational cell rule cannot carry.
+# Fitted group cells: Hermite-Simpson cells with the fast modes split off and propagated exactly, the reference rule of
+# the tests (included into module Veitchii by test_veitchii.jl). The slaved rule (`slaved_gap_rows`) uses them with a
+# finite `tau` for mush cells between two full nodes, where the mush has thin pore-pressure layers that a rational
+# cell rule cannot carry.
 #
 # In a cell [a, b] of one piece the motion matrix A(r) may have eigenvalues with |lambda| h >> 1 (thin boundary
 # layers). Hermite-Simpson multiplies them by ~ +1 per cell instead of exp(lambda h) ~ 0, and its rounding grows as
@@ -36,6 +37,8 @@
 #   continued route .................... refine/predict pairs or groups, projector derivatives, power bounds
 #   point_fit, fitted_rows_group ....... slow-coordinate data at a point and the rows of one cell
 #   fitted_piece_rows! ................. driver over the cells of one piece
+#   heating and midpoint stage ......... fitted_cell_heating, group_layer_heating, fitted_stage
+#   simpson_cell ....................... dense Hermite-Simpson cell, the reference of `simpson_rows`
 
 """
     FastSplit
@@ -1418,4 +1421,151 @@ function fitted_piece_rows!(rows, fs, A::Vector, n, gaps::AbstractVector{Int}, P
         end
     end
     return nothing
+end
+
+
+# scratch storage of `fitted_piece_rows!` for the slaved rule (its stub is in slaved.jl)
+fitted_scratch(M::Int, P1, P2) = (ws = FitWork(M), P1 = P1, P2 = P2)
+
+# ---- heating and midpoint stage of a fitted cell
+
+"""
+    fitted_cell_heating(fs, sol, i, inf, n, ω; layer_tol=1e-12) -> 4-vector
+
+Heating channels of the fitted group cell i -> i+1 (shell integrals, W per |U_T|^2 divided by 4 pi as in
+`face_heating`), summed over the degree blocks of the chain `n` (the channels of different degrees are orthogonal
+over the sphere): Simpson's rule on the slow part plus the layer of each group (`group_layer_heating`). A layer whose
+amplitude at its node is below `layer_tol` times the node state (||c|| ||R_g|| <= layer_tol ||y||, in the cell
+frame) is left out: inside a piece the layers of the previous cell have decayed by exp(-tau) and only rounding is
+left, and the error made is at most of order layer_tol L / h of the cell's slow heating (L the scale of the
+material, h the cell size); 0 keeps every layer.
+"""
+function fitted_cell_heating(fs, sol, i::Int, inf, n, ω::Real; layer_tol::Real = 1e-12)
+    fg = fs.grid; m = fs.material; sc = fs.scales
+    ch = as_chain(n); K = nblocks(ch); ls = ch.degrees
+    P = fs.pieces[fg.piece[i+1]]
+    porous = P.cls === :mush
+    sl = node_slots(P.cls); M = block_layout(P.cls, ch).M        # spheroidal and toroidal slots
+    d = inf.d; h = inf.h; hp = h * sc.R0
+    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
+    za = sol.z[i]; zb = sol.z[i+1]
+    ỹa = za ./ d; ỹb = zb ./ d                              # node states in the cell frame
+    Pa, Pm, Pb = inf.Pa, inf.Pm, inf.Pb
+    kept = inf.kept
+    # slow coordinates at the nodes, Hermite-Simpson stage value at the midpoint
+    σa = Pa.Ls * ỹa; σb = Pb.Ls * ỹb
+    σm = 0.5 .* (σa .+ σb) .+ (h / 8) .* (Pa.B * σa .- Pb.B * σb)
+    mts = (fs.mat[i], material_at(m, rm, P), fs.mat[i+1])
+    # states carry the toroidal W of a rotating chain next to the spheroidal blocks (`chain_state`)
+    dens(mt, r, X, Xp) = chain_densities(mt, r, ch, ω, X, Xp, porous)
+    form(mt, r, X, Xp, Y, Yp) = chain_form(mt, r, ch, ω, X, Xp, Y, Yp, porous)
+    cstate(x, ϕ; scale = 1.0) = chain_state(x, P.cls, ch, sc.Sd, ϕ; scale = scale)
+    # slow part (with the slaved fast part) and its derivative at a, m, b, physical, per degree block
+    E0x(x) = (v = zeros(ComplexF64, M); v[kept] .= x; v)       # E0 x without the selection matrix
+    function slow_state(Pt, σ, ϕ)
+        Eσ = E0x(σ)
+        s = Pt.S.Π * Eσ
+        ỹ = s .+ fast_apply(Pt.S, Pt.Πp * s)
+        ỹp = Pt.Πp * Eσ .+ Pt.S.Π * E0x(Pt.B * σ)
+        return cstate(d .* ỹ, ϕ), cstate(d .* ỹp, ϕ; scale = sc.R0)
+    end
+    pts = ((Pa, σa, ra), (Pm, σm, rm), (Pb, σb, rb))
+    out = zeros(4)
+    us = Vector{Any}(undef, 3)
+    for (q, (Pt, σ, r)) in enumerate(pts)
+        u, up = slow_state(Pt, σ, mts[q].ϕ)
+        us[q] = (u, up)
+        out .+= (hp / 6) * (q == 2 ? 4 : 1) * r^2 .* dens(mts[q], r, u, up)
+    end
+    # layers of the two groups, in closed form
+    return out .+ group_layer_heating(inf, ỹa, ỹb, us, mts, ra, rb, hp, d, cstate, form, layer_tol)
+end
+
+"""
+    group_layer_heating(inf, ỹa, ỹb, us, mts, ra, rb, hp, d, cstate, form, layer_tol) -> 4-vector
+
+Layer heating of a fitted cell written by groups (`fitted_rows_group`): the layer of the upward-decaying group sits at
+node a, f(x) = R_u exp(Λ_u x) c (x in [0, hp] from a), that of the downward group at b (x in [-hp, 0] from b), with c
+the group amplitudes L_g Dev y at that node. With the Hermitian form of the channels on the basis vectors,
+W_jk = <v_j, v_k> (v_j: column j of R_g with its derivative R_g Λ_g), and the slow state u at the node,
+
+    int D(u + f) - D(u) = 2 Re( w' I1 c ) + c' X c,   w_j = <u, v_j>,   I1 = int exp(Λ x) dx,
+    Λ' X + X Λ = [exp(Λ' x) W exp(Λ x)] over the interval (a Sylvester equation of the group size),
+
+which for a diagonal Λ is the sum over single modes, 2 Re(<u, v_j> c_j I1_j) + sum_jk conj(c_j) c_k W_jk I2_jk.
+"""
+function group_layer_heating(inf, ỹa, ỹb, us, mts, ra, rb, hp, d, cstate, form, layer_tol)
+    out = zeros(4)
+    Pa, Pb = inf.Pa, inf.Pb
+    # the upward-decaying group lives at node a, the downward-decaying one at node b; each layer is integrated with
+    # the material and slow state of its own node (it is thin, so they do not vary across it)
+    for (side, Rg, Lg, Λg, Dev, ỹ, mt, r, (u, up)) in
+        ((:a, Pa.S.G.Ru, Pa.S.G.Lu, Pa.S.G.Λu, Pa.Dev, ỹa, mts[1], ra, us[1]),
+         (:b, Pb.S.G.Rd, Pb.S.G.Ld, Pb.S.G.Λd, Pb.Dev, ỹb, mts[3], rb, us[3]))
+        ng = size(Λg, 1)
+        ng == 0 && continue
+        # skip a layer whose amplitude is rounding only (see `layer_tol` in fitted_cell_heating)
+        c = Lg * (Dev * ỹ)                                   # group amplitudes at the node
+        norm(c, Inf) * opnorm(Rg, Inf) > layer_tol * norm(ỹ, Inf) || continue
+        R0 = hp / inf.h                                     # radius scale (hp = h R0)
+        Λp = Λg ./ R0                                       # [1/m]
+        RΛ = Rg * Λg
+        # basis vectors v_j (columns of R_g) and their derivatives (columns of R_g Λ_g), physical, per degree block
+        vs = [cstate(d .* Rg[:, j], mt.ϕ) for j in 1:ng]
+        vps = [cstate(d .* RΛ[:, j], mt.ϕ; scale = R0) for j in 1:ng]
+        Iₙ = Matrix{ComplexF64}(I, ng, ng)
+        # propagator across the cell and I1 = int exp(Λ x) dx over [0, hp] (side a) or [-hp, 0] (side b)
+        Eh = side === :a ? exp(Λp .* hp) : exp(-Λp .* hp)
+        I1 = side === :a ? Λp \ (Eh - Iₙ) : Λp \ (Iₙ - Eh)
+        Ic = I1 * c
+        Wf = [form(mt, r, vs[j], vps[j], vs[k], vps[k]) for j in 1:ng, k in 1:ng]   # 4-vectors (one per channel)
+        acc = zeros(ComplexF64, 4)
+        # cross terms slow state x layer: 2 Re(w' I1 c)
+        for j in 1:ng
+            acc .+= 2 .* real.(form(mt, r, u, up, vs[j], vps[j]) .* Ic[j])
+        end
+        # layer x layer terms per channel: c' X c with X from a Sylvester equation of the group size
+        for q in 1:4
+            W = [Wf[j, k][q] for j in 1:ng, k in 1:ng]
+            rhs = side === :a ? Eh' * W * Eh - W : W - Eh' * W * Eh
+            X = sylvester(Matrix(Λp'), Λp, -rhs)              # Λ' X + X Λ = rhs
+            acc[q] += dot(c, X * c)
+        end
+        out .+= r^2 .* real.(acc)
+    end
+    return out
+end
+
+# midpoint value of the fitted cell i: stage value of the slow coordinates with the slaved fast part (the layers have
+# decayed there), as in `fitted_cell_heating`
+function fitted_stage(fs, sol, i::Int, inf)
+    d = inf.d; h = inf.h; M = length(d)
+    ỹa = sol.z[i] ./ d; ỹb = sol.z[i+1] ./ d
+    Pa, Pm, Pb = inf.Pa, inf.Pm, inf.Pb
+    σa = Pa.Ls * ỹa; σb = Pb.Ls * ỹb
+    σm = 0.5 .* (σa .+ σb) .+ (h / 8) .* (Pa.B * σa .- Pb.B * σb)
+    v = zeros(ComplexF64, M); v[inf.kept] .= σm
+    s = Pm.S.Π * v
+    return d .* (s .+ fast_apply(Pm.S, Pm.Πp * s))
+end
+
+"""
+    simpson_cell(Aa, Am, Ab, h) -> (C, D)
+
+Hermite-Simpson (Lobatto IIIA) cell condensed to the two nodes; Am is the matrix at the midpoint. Dense
+reference for `simpson_rows` (the solver uses that one).
+"""
+function simpson_cell(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix, h::Real)
+    M = size(Aa, 1)
+    C = Am * Aa; D = Am * Ab
+    c1 = h / 6; c2 = h / 3; c3 = h^2 / 12
+    @inbounds for b in 1:M, a in 1:M
+        m = c2 * Am[a, b]
+        C[a, b] = c1 * Aa[a, b] + m + c3 * C[a, b]
+        D[a, b] = c1 * Ab[a, b] + m - c3 * D[a, b]
+    end
+    @inbounds for a in 1:M
+        C[a, a] += 1; D[a, a] -= 1
+    end
+    return C, D
 end

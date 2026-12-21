@@ -213,24 +213,27 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
     return Cu, Du, Cl, Dl, info
 end
 
+# fitted group cells, the tests' reference rule: the methods are added by test/veitchii_fitted.jl
+function fitted_piece_rows! end
+function fitted_scratch end
+
 """
-    slaved_gap_rows(fs, A, ch; slave_classes=(:mush,), slave_tol=0.3, slave_order=2, slave_bmax=Inf,
-                    end_decay=15.0, slave_tol1=1e-6, tau=Inf, gap=4, sep=1e3, fit_track=true)
+    slaved_gap_rows(fs, A, ch; slave_classes=(:mush,), slave_tol=0.3, slave_order=2, end_decay=15.0,
+                    slave_tol1=1e-6, tau=Inf, gap=4, sep=1e3, fit_track=true)
         -> (Cu, Du, Cl, Dl, nfast, cellinfo, emb, diag)
 
 Gap rows of the face-node column with slaved runs of the classes `slave_classes` (`SlaveSpec`: the compaction pairs
 of a mush, the viscous shear pairs of a fluid). A node strictly inside a run is slaved when the first correction of
-its slaving map is small, |H1 - H0| <= `slave_tol` |H0| (Inf norms), and h |B|_inf <= `slave_bmax` (h the larger of
-its cells, B the reduced matrix; the Hermite-Simpson rows of a nearly defective B lose digits as (h |B|)^2, which a
-fluid with drag reaches at low frequency). Cells between two slaved nodes are Hermite-Simpson cells of the reduced
-matrix, with two steps (`slave_order`) of the slaving map whose derivative is that of the previous iterate inside the
-cell (one step where the first correction of both nodes is below `slave_tol1`, since the second would change H by about
-the square of that). The cell between a slaved node and a full one is a decoupled cell (`decoupled_cell`), whose layer must decay by
-exp(-`end_decay`) across it, else its slaved node is released. All other cells are Hermite-Simpson cells. With a
-finite `tau` (the tests' reference rule), a mush cell between two full nodes is instead a fitted group cell where its
-fast pressure layers allow one (`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such cells share
-their node data). `nfast[i]` is the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a
-slaved node (or nothing); `diag` holds the slaving data per node.
+its slaving map is small, |H1 - H0| <= `slave_tol` |H0| (Inf norms). Cells between two slaved nodes are
+Hermite-Simpson cells of the reduced matrix, with two steps (`slave_order`) of the slaving map whose derivative is that
+of the previous iterate inside the cell (one step where the first correction of both nodes is below `slave_tol1`, since
+the second would change H by about the square of that). The cell between a slaved node and a full one is a decoupled
+cell (`decoupled_cell`), whose layer must decay by exp(-`end_decay`) across it, else its slaved node is released. All
+other cells are Hermite-Simpson cells. With a finite `tau` (the tests' reference rule, test/veitchii_fitted.jl), a mush
+cell between two full nodes is instead a fitted group cell where its fast pressure layers allow one
+(`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such cells share their node data). `nfast[i]` is
+the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a slaved node (or nothing); `diag`
+holds the slaving data per node.
 
 The ratio grows as 1/σ in chains of many degrees (a slow mode of the reduced matrix of size about √L / σ): the default
 `slave_tol` 0.3 keeps the runs slaved, and the heating closed, down to about 1e-8 rad/s at n_max 20 (1e-2 released
@@ -243,7 +246,7 @@ in rotating chains (closure of the thick ocean 1.2e-3 -> 1.3e-5 at 1e-6 rad/s, n
 ocean at 1e-7 rad/s lost its heating closure (0.12) with them.
 """
 function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), slave_tol::Real = 0.3,
-                         slave_order::Int = 2, slave_bmax::Real = Inf, end_decay::Real = 15.0,
+                         slave_order::Int = 2, end_decay::Real = 15.0,
                          slave_tol1::Real = 1e-6, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
                          fit_track::Bool = true, timer = nothing, work = nothing)
     check_arg(all(in((:mush, :fluid)), slave_classes), "slaved_gap_rows: slave_classes may hold :mush and :fluid")
@@ -267,9 +270,9 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         haskey(specs, t[i]) && (pts[i] = GPoint(A[i], specs[t[i]]; work = work))
     end
     # ---- 1. which nodes are slaved
-    # slave an inner node when its first correction is small and h |B| is bounded; the first and last node of a run
-    # stay full (the boundary layers of the run sit there)
-    slaved = falses(N); ratio = fill(NaN, N); bnorm = fill(NaN, N)
+    # slave an inner node when its first correction is small; the first and last node of a run stay full (the boundary
+    # layers of the run sit there)
+    slaved = falses(N); ratio = fill(NaN, N)
     for c in slave_classes, run in class_runs(fs, c), i in first(run)+1:last(run)-1
         p = pts[i]; sb = scr[c]
         Hp = d3!(sb.D[1], pts[i-1].H0, p.H0, pts[i+1].H0, x[i-1], x[i], x[i+1])
@@ -277,10 +280,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         Hn[i] = H
         sb.D[2] .= H .- p.H0
         ratio[i] = opnorm(sb.D[2], Inf) / opnorm(p.H0, Inf)
-        if isfinite(slave_bmax)
-            bnorm[i] = max(x[i] - x[i-1], x[i+1] - x[i]) * opnorm(greduced(p, specs[c], H), Inf)
-        end
-        slaved[i] = ratio[i] <= slave_tol && !(bnorm[i] > slave_bmax)
+        slaved[i] = ratio[i] <= slave_tol
     end
     # an end cell (one slaved node) needs every layer to decay by exp(-end_decay) across it: release the slaved node of
     # an end cell that fails this, until none does
@@ -391,10 +391,12 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     # ---- 3. with a finite tau, mush cells between two full nodes: fitted group cells, one call per run of such cells
     # within a piece (the runs share node splits and the frame), Hermite-Simpson where no fast set qualifies
     fitted = isfinite(tau)
+    fitted && check_arg(!isempty(methods(fitted_scratch)),
+                        "slaved_gap_rows: a finite tau needs the fitted cells of the tests (test/veitchii_fitted.jl)")
     fullmush(i) = fitted && !fg.link[i] && fs.pieces[fg.piece[i+1]].cls === :mush && !slaved[i] && !slaved[i+1] &&
                   !haskey(ends, i)
     rows = (Cu, Du, Cl, Dl, nfast, cellinfo)
-    fscratch = fitted ? (ws = FitWork(Mmax), P1 = P1, P2 = P2) : nothing
+    fscratch = fitted ? fitted_scratch(Mmax, P1, P2) : nothing
     i = 1
     while fitted && i <= N - 1
         if !fullmush(i)
@@ -448,7 +450,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         end
     end
     tick!(timer, :cells, t0)
-    return Cu, Du, Cl, Dl, nfast, cellinfo, emb, (slaved = slaved, ratio = ratio, bnorm = bnorm, nends = length(ends))
+    return Cu, Du, Cl, Dl, nfast, cellinfo, emb, (slaved = slaved, ratio = ratio, nends = length(ends))
 end
 
 # full state of the reduced state v at a point with slaving map H, and of its derivative v' (the fast part's

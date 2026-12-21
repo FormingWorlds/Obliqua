@@ -1,6 +1,6 @@
 # Kinds of the gaps of a face grid (included in module Veitchii). The gap rows (`face_gap_rows`, `slaved_gap_rows`)
 # decide the kind of every gap and store it with the data its heating and its midpoint value need; `cell_heating`,
-# `cell_stage` and `cell_cost` dispatch on the kind. The fitted kind is defined with its rule (fitted.jl).
+# `cell_stage` and `cell_cost` dispatch on the kind. The fitted kind is defined with its rule (test/veitchii_fitted.jl).
 
 """
     GapCell

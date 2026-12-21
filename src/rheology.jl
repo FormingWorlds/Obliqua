@@ -189,10 +189,25 @@ end
 
 
 """
+    layer_drag(σs, p, c) -> (σt, σr)
+
+Rayleigh drag rates [s^-1] of every layer (rows) at the frequencies σs (columns), on the tangential (`σt`) and radial
+(`σr`) motion. Drag law `c.drag_law`: "uniform" gives `c.sigma_R` on the tangential motion and none on the radial.
+Veitchii applies them from the top fluid-like layer down while fluid-like.
+"""
+function layer_drag(σs, p, c)
+    check_option("layer_drag", "drag_law", c.drag_law, DRAG_LAWS)
+    Nl, Nσ = length(p.η), length(σs)
+    return (σt = fill(Float64(c.sigma_R), Nl, Nσ), σr = zeros(Nl, Nσ))
+end
+
+
+"""
     moduli_at(ω, p, c, mod) -> NamedTuple
 
-Moduli of every layer at one frequency ω (vectors), with the core moduli: those of `[struct]` (from `mod`) or of the
-lowest layer. The tables solve at frequencies outside `σ_range`. The moduli are the same per-element formulas.
+Moduli and drag rates (`layer_drag`) of every layer at one frequency ω (vectors), with the core moduli: those of
+`[struct]` (from `mod`) or of the lowest layer. The tables solve at frequencies outside `σ_range`. The moduli are the
+same per-element formulas.
 """
 function moduli_at(ω, p, c, mod)
     L = layer_moduli([ω], p, c)
@@ -200,7 +215,8 @@ function moduli_at(ω, p, c, mod)
     fixed = c.core_props == "core"
     μ_core = fixed ? (isempty(mod.μ_core) ? zero(precc) : mod.μ_core[1]) : μc[1]
     κ_core = fixed ? (isempty(mod.κ_core) ? zero(precc) : mod.κ_core[1]) : κc[1]
-    return (μc = μc, κc = κc, κdc = κdc, α = α, μ_core = μ_core, κ_core = κ_core)
+    D = layer_drag([ω], p, c)
+    return (μc = μc, κc = κc, κdc = κdc, α = α, μ_core = μ_core, κ_core = κ_core, σt = D.σt[:, 1], σr = D.σr[:, 1])
 end
 
 

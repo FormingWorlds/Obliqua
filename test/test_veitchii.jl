@@ -21,6 +21,8 @@ using Obliqua.constants
 const FC = Obliqua.Veitchii                  # face-node column
 const CC = Obliqua.fluid1d_relax             # centre-node column (Paper I)
 const CMNF = Obliqua.Veitchii.common
+# the fitted group cells, the reference rule of these tests
+isdefined(FC, :FittedCell) || Base.include(FC, joinpath(@__DIR__, "veitchii_fitted.jl"))
 
 # reference: the layer interpolation of the centre-node column model, against which the face material is checked
 function ref_interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
@@ -128,14 +130,14 @@ stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
 # slaved rule with no node slaved: every mush cell between full nodes takes the fitted group route
 const FIT = (cell_rule = :slaved, slave_tol = 0.0, tau = 200.0)
 """Fluid shell [α R, R] (η 1e3 Pa s) over a core, density linear from ρb (bottom layer) to ρt (top layer)."""
-function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6, K = 1e16, drag = :horizontal,
+function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6, K = 1e16, σr = 0.0,
                      core = "solid", cls = :inviscid, Nl = 20)
     μc = core == "solid" ? ComplexF64(1e20) : 0.0im; κc = core == "solid" ? ComplexF64(1e20) : ComplexF64(K)
     return FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), collect(range(ρb, ρt, length = Nl)),
                         fill(1e3, Nl), fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(K), Nl),
                         fill(ComplexF64(K), Nl), fill(K, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρb, ρb,
                         μc, κc; σ_R = γ, dr_min = dr, dr_max = dr + 1, core = core, porosity_thresh = 1.0,
-                        visc_fluid = 1e8, drag = drag, profile = :interpolated, fluid_class = cls)
+                        visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls)
 end
 centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
@@ -147,7 +149,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     @testset "profile at any radius: interpolation of the centre-node column, exact enclosed mass" begin
         s = stack_inputs(1e-5)
         p = FC.layer_profile(s.r, s.ρ, s.η, s.ϕ, s.k, s.κl, s.m_core)
-        m = FC.ColumnMaterial(p, 1e-5, s.μ, s.κc, s.κdc, 1.0, 1e-4, 0.02, 1e8, :viscosity)
+        Nl = length(s.ρ)
+        m = FC.ColumnMaterial(p, 1e-5, s.μ, s.κc, s.κdc, fill(1e-4, Nl), zeros(Nl), 1.0, 0.02, 1e8, :viscosity)
         # cell centres of a grid that is not aligned with the layers, including the flat ends below the first and
         # above the last layer centre
         rs = collect(range(s.r[1], s.r[end], length = 977))
@@ -221,7 +224,9 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test length(cs.types) < length(g.r) <= length(cs.types) + length(rc) + 6
         # argument checks: drag law and slip conditions
         @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
-                                                s.m_core, s.ρ_core, s.μ_core, s.κ_core; drag = :vertical)
+                                                s.m_core, s.ρ_core, s.μ_core, s.κ_core; σ_Rr = -1.0)
+        @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
+                                                s.m_core, s.ρ_core, s.μ_core, s.κ_core; σ_R = [1e-5])
         @test_throws ArgumentError FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
                                                 s.m_core, s.ρ_core, s.μ_core, s.κ_core; σ_R = -1.0)
     end
@@ -278,7 +283,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # inside a linear run the profile is the linear interpolant: porosity halfway between two mush centres
         sm = merge(s, (ϕ = [0.1 + 0.001 * j for j in eachindex(s.ϕ)] .* (s.ϕ .== 0.2) .+ s.ϕ .* (s.ϕ .!= 0.2),))
         ms = FC.ColumnMaterial(FC.layer_profile(sm.r, sm.ρ, sm.η, sm.ϕ, sm.k, sm.κl, 1e23; lim = true), ω, s.μ, s.κc,
-                               s.κdc, 1.0, 1e-4, 1e-5, 1e8, :viscosity)
+                               s.κdc, fill(1e-4, length(s.ρ)), zeros(length(s.ρ)), 1.0, 1e-5, 1e8, :viscosity)
         j = findfirst(==(0.2), s.ϕ) + 2
         @test FC.values_at(ms, s.r[j+1]).ϕ ≈ 0.5 * (sm.ϕ[j] + sm.ϕ[j+1]) rtol = 1e-14
         # at the melt face each side keeps its own layer (`below`: the top mush layer continues its trend). Density
@@ -977,6 +982,44 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
     end
 
+    @testset "drag rates per layer: carried like the moduli, applied where dragged" begin
+        s = stack_inputs(1e-5); Nl = length(s.ρ)
+        spec(kw) = FC.face_spec(1e-5, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                                s.μ_core, s.κ_core; kw...)
+        # uniform rates stay exactly uniform on the limited and the interpolated profile (no rounding of the faces or
+        # the interpolation), and the scalar is the same as one rate per layer
+        for pr in (:limited, :interpolated)
+            kw = face_kw(3000, 30000; profile = pr)
+            f1, f2 = spec(kw), spec(merge(kw, (σ_R = fill(1e-4, Nl),)))
+            @test f2.grid.r == f1.grid.r && f2.mat == f1.mat
+            @test all(mt -> mt.σR in (0.0, 1e-4) && mt.σRr == 0, f1.mat) && count(mt -> mt.σR == 1e-4, f1.mat) > 10
+        end
+        # rates rising 1.5x per layer to 1e-4 at the top, the radial half of them: the dragged nodes (the fluid from
+        # the top down) lie between the rates of the neighbouring layers (to rounding of the log faces, 1e-12), the
+        # other nodes have none
+        kw = face_kw(3000, 30000; profile = :limited)
+        rt = 1e-4 .* 1.5 .^ ((1:Nl) .- Nl)
+        fv = spec(merge(kw, (σ_R = rt, σ_Rr = 0.5 .* rt)))
+        dr = [fv.pieces[fv.grid.piece[i]].dragged for i in eachindex(fv.mat)]
+        @test 0 < count(dr) < length(dr)
+        @test all(i -> dr[i] || (fv.mat[i].σR == 0 && fv.mat[i].σRr == 0), eachindex(dr))
+        jl(x) = clamp(searchsortedlast(s.r, x), 1, Nl)
+        inside(i) = (1 - 1e-12) * rt[max(jl(fv.grid.r[i]) - 1, 1)] <= fv.mat[i].σR <=
+                    (1 + 1e-12) * rt[min(jl(fv.grid.r[i]) + 1, Nl)]
+        @test all(i -> !dr[i] || inside(i), eachindex(dr))
+        @test all(i -> fv.mat[i].σRr ≈ 0.5 * fv.mat[i].σR, eachindex(dr))
+        # only the rates of the dragged layers enter: rates changed four layers and more below them (beyond the reach
+        # of the limited faces) leave the solve unchanged, rates doubled in the dragged layers change it
+        jd = jl(minimum(fv.grid.r[dr]))
+        k0 = FC.face_solve(fv, 2).k
+        lo = copy(rt); lo[1:jd-4] .= 1.0
+        @test jd > 8 && FC.face_solve(spec(merge(kw, (σ_R = lo, σ_Rr = 0.5 .* lo))), 2).k == k0
+        hi = copy(rt); hi[jd:end] .*= 2
+        k2 = FC.face_solve(spec(merge(kw, (σ_R = hi, σ_Rr = 0.5 .* hi))), 2).k
+        @info "drag rates per layer: relative change of k with doubled rates" abs(k2 / k0 - 1)
+        @test abs(k2 / k0 - 1) > 1e-4
+    end
+
     @testset "isotropic drag: frictional dissipation of a fluid shell (Ogilvie 2009 eqs. 35 to 39)" begin
         # homogeneous incompressible fluid shell over a rigid core of radius α R of the same density, friction γ, no
         # rotation, σ << (GM/R^3)^(1/2) (surface at the equilibrium tide h = 5/2): Q = -Im k / (ε^2 σ/Ω) =
@@ -990,13 +1033,13 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         Dfull = (1 - a5) * (1 / 2 + a5 / 3)
         Dhor = 6 * ((1 - a5) / 20 + a5 / 3 * log(1 / α) + a5^2 * (1 / a5 - 1) / 45)
         Qa(D) = 15 / 4 * (γ / Ω) * D / (1 - a5)^2
-        shell(drag, dr) = FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), fill(ρ, Nl), fill(1e3, Nl),
+        shell(σr, dr) = FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), fill(ρ, Nl), fill(1e3, Nl),
             fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(1e16), Nl), fill(ComplexF64(1e16), Nl),
             fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρ, ρ,
             ComplexF64(1e20), ComplexF64(1e20); σ_R = γ, dr_min = dr, dr_max = dr + 1, core = "solid",
-            porosity_thresh = 1.0, visc_fluid = 1e8, drag = drag)
+            porosity_thresh = 1.0, visc_fluid = 1e8, σ_Rr = σr)
         Q(fs) = -imag(FC.face_solve(fs, 2; cell_rule = :simpson).k) / (Ω / Ωd)^2 / (σ / Ω)
-        fh = shell(:horizontal, 10000); fi = shell(:isotropic, 10000)
+        fh = shell(0.0, 10000); fi = shell(γ, 10000)
         @test Q(fh) ≈ Qa(Dhor) rtol = 5e-3
         @test Q(fi) ≈ Qa(Dfull) rtol = 5e-3
         # discrimination: the two drag geometries differ by 32 %, far above the tolerance
@@ -1008,9 +1051,9 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
             @test abs(FC.face_solve_column(fi; n = 2, cell_rule = :simpson, chain = ch).closure - 1) < 1e-2
             @test abs(FC.face_solve_column(fh; n = 2, cell_rule = :simpson, chain = ch).closure - 1) < 1e-2
         end
-        @test fi.material.drag === :isotropic && fh.material.drag === :horizontal
+        @test all(==(γ), fi.material.σr) && all(iszero, fh.material.σr)
         @test all(mt -> mt.σRr == mt.σR, fi.mat) && all(mt -> mt.σRr == 0, fh.mat)
-        @test_throws ArgumentError shell(:radial, 10000)
+        @test_throws ArgumentError shell(-γ, 10000)
     end
 
     @testset "slaved mush: pore-pressure pairs eliminated inside mush runs" begin
@@ -1140,13 +1183,15 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.83 against 1.03)
         p = (r = s.r, ρ = s.ρ, η = s.η, ϕ = s.ϕ, K = s.k, κl = s.κl, m_core = s.m_core, ρ_core = s.ρ_core, R = s.r[end],
              dv = 4π / 3 .* (s.r[2:end] .^ 3 .- s.r[1:end-1] .^ 3))
-        o = (moduli = ω -> (x = stack_inputs(ω); (x.μ, x.κc, x.κdc, x.μ_core, x.κ_core)), visc_l = 1.0,
-             cell_rule = :slaved, kw = face_kw(3000, 30000))
+        Nl = length(s.ρ)
+        mods(ω; μ = nothing) = (x = stack_inputs(ω); (μc = μ === nothing ? x.μ : μ, κc = x.κc, κdc = x.κdc,
+                                μ_core = x.μ_core, κ_core = x.κ_core, σt = fill(1e-4, Nl), σr = zeros(Nl)))
+        o = (moduli = mods, visc_l = 1.0, cell_rule = :slaved, kw = Base.structdiff(face_kw(3000, 30000), (σ_R = 0,)))
         @test FC.relaxes_static(o)
         r0 = FC.forced_response(0.0, p, o, 2, nothing)
         @test isapprox(real(r0.k), ke; rtol = 1e-14) && imag(r0.k) == 0 && r0.closure == 1.0 && all(iszero, r0.prf)
         μel = fill(ComplexF64(5e10), length(s.ρ))
-        oel = merge(o, (moduli = ω -> (x = stack_inputs(ω); (μel, x.κc, x.κdc, x.μ_core, x.κ_core)),))
+        oel = merge(o, (moduli = ω -> mods(ω; μ = μel),))
         osc = merge(o, (kw = merge(o.kw, (core = "solid",)),))
         @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
         rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
@@ -1303,8 +1348,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         Dhor = 6 * ((1 - a5) / 20 + a5 / 3 * log(1 / α) + a5^2 * (1 / a5 - 1) / 45)
         Qa(D) = 15 / 4 * (γ / Ω) * D / (1 - a5)^2
         Q(c) = -imag(c.k) / (Ω / Ωd)^2 / (σ / Ω)
-        for (drag, D) in ((:horizontal, Dhor), (:isotropic, Dfull))
-            c1, c3 = (FC.face_solve_column(fluid_shell(σ, γ, dr; drag = drag); n = 2, cell_rule = :simpson)
+        for (σr, D) in ((0.0, Dhor), (γ, Dfull))
+            c1, c3 = (FC.face_solve_column(fluid_shell(σ, γ, dr; σr = σr); n = 2, cell_rule = :simpson)
                       for dr in (100000, 30000))
             @test rel(Q(c1), Qa(D)) < 3e-3 && rel(Q(c1), Q(c3)) < 1e-5
             @test abs(c1.closure - 1) < 1e-12 && abs(c3.closure - 1) < 1e-12

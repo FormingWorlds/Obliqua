@@ -37,8 +37,7 @@ end
 
 Non-dimensional motion matrix (slot order) of material `mt` at radius r [m] for a node of class `cls`: 6 x 6 with the
 tangential drag of `get_A` (`drag`) for solid and fluid, 8 x 8 in the flux state W for a mush (with the drag on the matrix tangential
-motion where σR > 0); a radial drag rate σRr > 0 (`drag = :isotropic`) adds -ρ ω (ω - i σRr) to the radial inertia;
-a hydrostatic fluid node (`radial_inertia = false` in `face_spec`) has no radial inertia.
+motion where σR > 0); a radial drag rate σRr > 0 (`σ_Rr` of `face_spec`) adds -ρ ω (ω - i σRr) to the radial inertia.
 """
 function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc::Scales; inertial_terms::Bool)
     cls === :inviscid && return inviscid_parts(mt, r, ωs, Chain(n), sc; inertial_terms = inertial_terms).A
@@ -47,8 +46,6 @@ function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc
     if cls === :solid || cls === :fluid
         A = get_A(ωs, rs, ρs, gs, μs, Ks, n; G0 = sc.G0, inertial_terms = inertial_terms, Y = Y6, drag = σd)
         iszero(σdr) || (A[Y6[3], Y6[1]] += 1im * ωs * ρs * σdr)          # radial drag on the radial inertia
-        # hydrostatic fluid (`radial_inertia = false`): no radial acceleration, as the Laplace tidal equations
-        (mt.hydrostatic && inertial_terms) && (A[Y6[3], Y6[1]] += ωs^2 * ρs)
         return A
     end
     A = get_A(ωs, rs, ρs, gs, μs, Ks, mt.ρl / sc.ρ0, mt.Kl / sc.μ0, mt.Kd / sc.μ0, mt.α, mt.ηl / (sc.μ0 / sc.ω0), mt.ϕ,
@@ -56,27 +53,6 @@ function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc
     iszero(σd) || (A[Y8[4], Y8[2]] += 1im * ωs * ρs * σd)                # tangential drag on the matrix motion
     iszero(σdr) || (A[Y8[3], Y8[1]] += 1im * ωs * ρs * σdr)
     return A   # common.get_A gives the mush matrix in the flux state W = ϕ R already
-end
-
-"""
-    simpson_cell(Aa, Am, Ab, h) -> (C, D)
-
-Hermite-Simpson (Lobatto IIIA) cell condensed to the two nodes; Am is the matrix at the midpoint. Dense
-reference for `simpson_rows` (the solver uses that one).
-"""
-function simpson_cell(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix, h::Real)
-    M = size(Aa, 1)
-    C = Am * Aa; D = Am * Ab
-    c1 = h / 6; c2 = h / 3; c3 = h^2 / 12
-    @inbounds for b in 1:M, a in 1:M
-        m = c2 * Am[a, b]
-        C[a, b] = c1 * Aa[a, b] + m + c3 * C[a, b]
-        D[a, b] = c1 * Ab[a, b] + m - c3 * D[a, b]
-    end
-    @inbounds for a in 1:M
-        C[a, a] += 1; D[a, a] -= 1
-    end
-    return C, D
 end
 
 """
@@ -97,8 +73,8 @@ end
     simpson_rows(Aa, Am, Ab, h, upper, P1, P2) -> (Cu, Du, Cl, Dl)
 
 The Hermite-Simpson cell split into its upper rows (`upper`) and the others, written directly into the four row blocks
-(the rows of `simpson_cell`, without the intermediate C and D); P1, P2 are M x M scratch matrices. The row blocks come
-from the workspace `work` (`wmat`).
+(the Hermite-Simpson cell condensed to the two nodes, without the intermediate C and D); P1, P2 are M x M scratch
+matrices. The row blocks come from the workspace `work` (`wmat`).
 """
 function simpson_rows(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix, h::Real,
                       upper::AbstractVector{Int}, P1::AbstractMatrix, P2::AbstractMatrix; work = nothing)
@@ -112,7 +88,8 @@ function simpson_rows(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix
     @inbounds for b in 1:M
         iu = 0; il = 0
         for a in 1:M
-            # entry (a, b) of C and D of `simpson_cell`, sorted into the upper or lower rows
+            # entry (a, b) of C = I + h/6 Aa + h/3 Am + h^2/12 Am Aa and D = -I + h/6 Ab + h/3 Am - h^2/12 Am Ab, sorted
+            # into the upper or lower rows
             m = c2 * Am[a, b]; δ = a == b ? 1 : 0
             c = c1 * Aa[a, b] + m + c3 * P1[a, b] + δ
             d = c1 * Ab[a, b] + m - c3 * P2[a, b] - δ

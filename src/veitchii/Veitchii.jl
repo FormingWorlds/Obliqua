@@ -17,8 +17,6 @@
 #   chain.jl      node matrices and links of a chain of degrees
 #   coriolis.jl   rotating chains: toroidal blocks and the Coriolis coupling
 #   inviscid.jl   inviscid fluid nodes: tangential motion eliminated, four states per degree
-#   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off (reference
-#                 rule of the tests, off by default)
 #   sweep.jl      block recursion (Henyey) over the nodes
 #   work.jl       storage reused across the solves of a column (matrices by size, elimination storage)
 #   solve.jl      face_spec, core and surface rows, face_solve
@@ -53,7 +51,6 @@ module Veitchii
     include("chain.jl")
     include("coriolis.jl")
     include("inviscid.jl")
-    include("fitted.jl")
     include("sweep.jl")
     include("work.jl")
     include("solve.jl")

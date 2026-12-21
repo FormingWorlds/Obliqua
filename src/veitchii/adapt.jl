@@ -196,19 +196,6 @@ function simpson_stage(fs, sol, i::Int, ch::Chain)
     return 0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb)
 end
 
-# midpoint value of the fitted cell i: stage value of the slow coordinates with the slaved fast part (the layers have
-# decayed there), as in `fitted_cell_heating`
-function fitted_stage(fs, sol, i::Int, inf)
-    d = inf.d; h = inf.h; M = length(d)
-    ỹa = sol.z[i] ./ d; ỹb = sol.z[i+1] ./ d
-    Pa, Pm, Pb = inf.Pa, inf.Pm, inf.Pb
-    σa = Pa.Ls * ỹa; σb = Pb.Ls * ỹb
-    σm = 0.5 .* (σa .+ σb) .+ (h / 8) .* (Pa.B * σa .- Pb.B * σb)
-    v = zeros(ComplexF64, M); v[inf.kept] .= σm
-    s = Pm.S.Π * v
-    return d .* (s .+ fast_apply(Pm.S, Pm.Πp * s))
-end
-
 """
     with_nodes(fs, radii; merge_tol=1.0) -> face specification
 

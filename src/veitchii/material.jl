@@ -135,8 +135,9 @@ gravity_at_r(p::LayerProfile, x::Real) = G * enclosed_mass(p, x) / x^2
 """
     ColumnMaterial
 
-The profile at one forcing frequency: `LayerProfile`, complex moduli per layer at ω, melt viscosity, and the class
-options of `column_spec` (fluid criterion, viscosity cutoff, porosity threshold, drag rate, contact conditions, core).
+The profile at one forcing frequency: `LayerProfile`, complex moduli and drag rates (tangential `σt`, radial `σr`)
+per layer at ω, melt viscosity, and the class options of `column_spec` (fluid criterion, viscosity cutoff, porosity
+threshold).
 """
 struct ColumnMaterial
     p::LayerProfile
@@ -144,24 +145,23 @@ struct ColumnMaterial
     μc::Vector{ComplexF64}
     κc::Vector{ComplexF64}
     κdc::Vector{ComplexF64}
+    σt::Vector{Float64}
+    σr::Vector{Float64}
     ηl::Float64
-    σ_R::Float64
     porosity_thresh::Float64
     visc_fluid::Float64
     fluid_criterion::Symbol
-    drag::Symbol
-    radial_inertia::Bool
     Fc::NTuple{3,NTuple{6,Vector{Float64}}}  # μc, κc, κdc with p.lim: real part, its (L, R), imaginary part, its (L, R)
+    Fd::NTuple{2,NTuple{2,Vector{Float64}}}  # σt, σr with p.lim: their (L, R)
 end
-function ColumnMaterial(p, ω, μc, κc, κdc, ηl, σ_R, porosity_thresh, visc_fluid, fluid_criterion, drag, radial_inertia)
+function ColumnMaterial(p, ω, μc, κc, κdc, σt, σr, ηl, porosity_thresh, visc_fluid, fluid_criterion)
     nf = max(length(p.rc) - 1, 0)
     fc(v) = p.lim ? (real.(v), limited_faces(p.rc, p.rb, real.(v), true, p.θ)..., imag.(v),
                      limited_faces(p.rc, p.rb, imag.(v), true, p.θ)...) : Tuple(zeros(i in (1, 4) ? 0 : nf) for i in 1:6)
-    return ColumnMaterial(p, ω, μc, κc, κdc, ηl, σ_R, porosity_thresh, visc_fluid, fluid_criterion, drag,
-                          radial_inertia, (fc(μc), fc(κc), fc(κdc)))
+    fd(v) = p.lim ? limited_faces(p.rc, p.rb, v, true, p.θ) : (zeros(nf), zeros(nf))
+    return ColumnMaterial(p, ω, μc, κc, κdc, σt, σr, ηl, porosity_thresh, visc_fluid, fluid_criterion,
+                          (fc(μc), fc(κc), fc(κdc)), (fd(σt), fd(σr)))
 end
-ColumnMaterial(p, ω, μc, κc, κdc, ηl, σ_R, porosity_thresh, visc_fluid, fluid_criterion, drag = :horizontal) =
-    ColumnMaterial(p, ω, μc, κc, κdc, ηl, σ_R, porosity_thresh, visc_fluid, fluid_criterion, drag, true)
 
 """
     PointValues
@@ -177,7 +177,12 @@ struct PointValues
     μc::ComplexF64
     κc::ComplexF64
     κdc::ComplexF64
+    σt::Float64
+    σr::Float64
 end
+
+# drag rates between two layers: as interp_log, exact where both are equal (a uniform drag stays uniform)
+interp_rate(x, y, t) = x == y ? x : interp_log(x, y, t)
 
 """
     values_at(m, x; below=false) -> PointValues
@@ -193,14 +198,15 @@ function values_at(m::ColumnMaterial, x::Real; below::Bool = false)
         atc(F) = complex(limited_at(F[1], F[2], F[3], true, p.rc, p.rb, j, x),
                          limited_at(F[4], F[5], F[6], true, p.rc, p.rb, j, x))
         return PointValues(at(p.ρ, p.F[1], false), at(p.η, p.F[2], true), at(p.ϕ, p.F[3], false),
-                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true),
-                           atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]))
+                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true), atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]),
+                           at(m.σt, m.Fd[1], true), at(m.σr, m.Fd[2], true))
     end
     a, b, w = bracket_at(p, x; below = below)
     return PointValues(interp_lin(p.ρ[a], p.ρ[b], w), interp_log(p.η[a], p.η[b], w), interp_lin(p.ϕ[a], p.ϕ[b], w),
                        interp_log(p.k[a], p.k[b], w), interp_log(p.κl[a], p.κl[b], w),
                        interp_cplx(m.μc[a], m.μc[b], w),
-                       interp_cplx(m.κc[a], m.κc[b], w), interp_cplx(m.κdc[a], m.κdc[b], w))
+                       interp_cplx(m.κc[a], m.κc[b], w), interp_cplx(m.κdc[a], m.κdc[b], w),
+                       interp_rate(m.σt[a], m.σt[b], w), interp_rate(m.σr[a], m.σr[b], w))
 end
 
 """
@@ -273,7 +279,7 @@ end
 
 Material of one point after the class treatment of `column_spec`, dimensional: density, gravity, complex shear,
 grain, drained moduli, Biot coefficient, melt modulus, porosity, permeability, melt density (rho phi, Obliqua's
-convention), melt viscosity, drag rate.
+convention), melt viscosity, tangential and radial drag rates.
 """
 struct MaterialAt
     ρ::Float64
@@ -289,7 +295,6 @@ struct MaterialAt
     ηl::Float64
     σR::Float64
     σRr::Float64
-    hydrostatic::Bool
 end
 
 """
@@ -302,35 +307,33 @@ not re-evaluated at the point, so a node on a class boundary takes the limit fro
 - solid below the porosity threshold (`P.undrained`): the same undrained modulus, no porosity; a solid with ϕ above the
   threshold but no permeability keeps its grain modulus (as `column_spec`);
 - mush: the interpolated moduli, Biot coefficient 1 - κd / κs.
-`P.dragged` adds the drag rate σ_R on the tangential motion, and with `drag = :isotropic` also on the radial motion
-(`σRr`). A mush point with zero permeability (only at a layer centre with k = 0, the end of
-its piece) takes the permeability a distance `inward` into the piece, so that the motion matrix stays finite.
+`P.dragged` adds the drag rates of the point on the tangential (`σR`) and the radial (`σRr`) motion. A mush point
+with zero permeability (only at a layer centre with k = 0, the end of its piece) takes the permeability a distance
+`inward` into the piece, so that the motion matrix stays finite.
 """
 function material_at(m::ColumnMaterial, x::Real, P; inward::Real = 0.0)
     check_option("material_at", "class", P.cls, (:fluid, :inviscid, :solid, :mush))
     v = values_at(m, x; below = x == P.hi)          # a node on a step face takes its own piece's side
     undrained() = ComplexF64(gassmann(v.κdc, v.κc, v.κl, v.ϕ))
     g = gravity_at_r(m.p, x)
-    σR = P.dragged ? m.σ_R : 0.0
-    σRr = m.drag === :isotropic ? σR : 0.0
+    σR = P.dragged ? v.σt : 0.0
+    σRr = P.dragged ? v.σr : 0.0
     cls = P.cls
-    hs = (cls === :fluid || cls === :inviscid) && !m.radial_inertia
     if cls === :inviscid
         Ku = undrained()
-        return MaterialAt(v.ρ, g, 0.0im, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr, hs)
+        return MaterialAt(v.ρ, g, 0.0im, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr)
     elseif cls === :fluid || (cls === :solid && P.undrained)
         Ku = undrained()
-        return MaterialAt(v.ρ, g, v.μc, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr, hs)
+        return MaterialAt(v.ρ, g, v.μc, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr)
     elseif cls === :solid
-        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρ * v.ϕ, m.ηl, σR, σRr,
-                          false)
+        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρ * v.ϕ, m.ηl, σR, σRr)
     end
     # mush (the class is checked above)
     kk = v.k
     kk > 0 || (kk = values_at(m, x + inward).k)
     # plain throw, not check_arg: the interpolated message would be built on every call of this hot path
     (kk > 0 && v.ϕ > 0) || throw(ArgumentError("material_at: mush point at r = $x without porosity or permeability"))
-    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρ * v.ϕ, m.ηl, σR, σRr, false)
+    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρ * v.ϕ, m.ηl, σR, σRr)
 end
 
 """
@@ -359,11 +362,11 @@ link_pores(P::ColumnPiece, Q::ColumnPiece, pores::Symbol) = (P.buried || Q.burie
 same_treatment(P::ColumnPiece, Q::ColumnPiece) =
     P.cls === Q.cls && P.dragged == Q.dragged && P.undrained == Q.undrained && !Q.step
 
-# the values on the two sides of a radius differ (a step of the profile)
-function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9)
+# the values on the two sides of a radius differ (a step of the profile); the drag rates count with `rates`
+function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9, rates::Bool = true)
     d(x, y) = abs(x - y) > rtol * max(abs(x), abs(y))
     return d(a.ρ, b.ρ) || d(a.η, b.η) || d(a.ϕ, b.ϕ) || d(a.k, b.k) || d(a.κl, b.κl) ||
-           d(a.μc, b.μc) || d(a.κc, b.κc) || d(a.κdc, b.κdc)
+           d(a.μc, b.μc) || d(a.κc, b.κc) || d(a.κdc, b.κdc) || (rates && (d(a.σt, b.σt) || d(a.σr, b.σr)))
 end
 
 """
@@ -421,8 +424,10 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         v = values_at(m, xm)
         bur = buried_class !== :off && xm < r_fluid && ffl(v)
         cls = xm > r_fluid ? fluid_class : bur ? buried_class : porous_at(m, v) ? :mush : :solid
-        st = j > 1 && stepped(values_at(m, lo; below = true), values_at(m, lo))
-        push!(pieces, ColumnPiece(lo, hi, cls, xm > r_drag || bur, cls === :solid && v.ϕ < m.porosity_thresh, st, bur))
+        # a step of the drag rates counts where a piece next to it is dragged
+        dragged = xm > r_drag || bur
+        st = j > 1 && stepped(values_at(m, lo; below = true), values_at(m, lo); rates = dragged || pieces[end].dragged)
+        push!(pieces, ColumnPiece(lo, hi, cls, dragged, cls === :solid && v.ϕ < m.porosity_thresh, st, bur))
     end
     return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore)
 end

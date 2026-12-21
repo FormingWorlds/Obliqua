@@ -5,7 +5,8 @@
 # Arguments shared by the functions below:
 #   p  interior: layer boundaries `r`, density `ρ`, viscosity `η`, porosity `ϕ`, permeability `K`, melt modulus `κl`,
 #      core mass and density `m_core`, `ρ_core`, radius `R`, layer volumes `dv`
-#   o  options: `moduli(ω) -> (μc, κc, κdc, μ_core, κ_core)`, melt viscosity `visc_l`, `cell_rule`, grid tolerance
+#   o  options: `moduli(ω)` (NamedTuple: per layer `μc`, `κc`, `κdc` and the drag rates `σt`, `σr`; core `μ_core`,
+#      `κ_core`), melt viscosity `visc_l`, `cell_rule`, grid tolerance
 #      `grid_tol`, `grid_edges`, cache key `outpath`, and `kw` (keywords of `face_spec`)
 
 """
@@ -15,9 +16,10 @@ Face-node specification of the interior `p` at frequency ω > 0 on the node radi
 `o.kw` (dr_min, dr_max) without them.
 """
 function face_spec_at(ω::Float64, p, o; nodes = nothing)
-    μc, κc, κdc, μ_core, κ_core = o.moduli(ω)
-    return face_spec(ω, p.r, p.ρ, p.η, μc, κc, κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, μ_core, κ_core;
-                     o.kw..., nodes = nodes)
+    check_arg(!haskey(o.kw, :σ_R) && !haskey(o.kw, :σ_Rr), "face_spec_at: the drag rates come from o.moduli, not o.kw")
+    m = o.moduli(ω)
+    return face_spec(ω, p.r, p.ρ, p.η, m.μc, m.κc, m.κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, m.μ_core,
+                     m.κ_core; o.kw..., σ_R = m.σt, σ_Rr = m.σr, nodes = nodes)
 end
 
 
@@ -51,7 +53,7 @@ end
 Whether the column of options `o` is a fluid at σ = 0: no shear modulus left in any layer (`o.moduli(0.0)`) and a
 liquid core. Its static response is then the equilibrium tide.
 """
-relaxes_static(o) = get(o.kw, :core, "liquid") == "liquid" && all(iszero, first(o.moduli(0.0)))
+relaxes_static(o) = get(o.kw, :core, "liquid") == "liquid" && all(iszero, o.moduli(0.0).μc)
 
 
 """

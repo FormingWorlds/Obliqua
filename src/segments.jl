@@ -376,10 +376,7 @@ previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given 
 rotating chain of (n, m) up to `c.veitchii.n_max`, spinning at g * axial (`solve_spectrum!` passes g = -1 for σ < 0).
 """
 function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
-    function moduli(ω)
-        m = moduli_at(ω, p, c, mod)
-        return m.μc, m.κc, m.κdc, m.μ_core, m.κ_core
-    end
+    moduli(ω) = moduli_at(ω, p, c, mod)
     # parameters for the column solver
     pv = (r = p.r, ρ = p.ρ, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core, R = b.R,
           dv = b.dv)
@@ -388,7 +385,7 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     # optional parameters for the column solver
     ov = (moduli = moduli, visc_l = Float64(c.visc_l), cell_rule = :slaved, grid_tol = v.grid_tol,
           grid_edges = v.grid_edges, outpath = c.outpath,
-          kw = (σ_R = Float64(c.sigma_R), dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
+          kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
                 fluid_criterion = c.fluid_criterion, profile = v.profile, fluid_class = v.fluid_class,
