@@ -126,15 +126,15 @@ tick!(::Nothing, key::Symbol, t0) = nothing
 tick!(timer::AbstractDict, key::Symbol, t0) = (timer[key] = get(timer, key, 0.0) + (time_ns() - t0) / 1e9; nothing)
 
 """
-    face_node_matrices(fs, n) -> Vector{Matrix{ComplexF64}}
+    face_node_matrices(fs, n; work=nothing) -> Vector{Matrix{ComplexF64}}
 
-Stage 1 of `face_solve`: the non-dimensional motion matrix of every node.
+Stage 1 of `face_solve`: the non-dimensional motion matrix of every node (chain nodes from the workspace `work`).
 """
-function face_node_matrices(fs, n)
+function face_node_matrices(fs, n; work = nothing)
     fg = fs.grid; sc = fs.scales
     ωs = fs.σ / sc.ω0
     ch = as_chain(n)
-    return [node_matrix(fs.mat[i], fg.r[i], fg.types[i], ωs, ch, sc; inertial_terms = fs.inertial_terms)
+    return [node_matrix(fs.mat[i], fg.r[i], fg.types[i], ωs, ch, sc; inertial_terms = fs.inertial_terms, work = work)
             for i in eachindex(fg.r)]
 end
 
@@ -147,7 +147,7 @@ or by Hermite-Simpson with the material at the cell midpoint (`:simpson`). The s
 `slaved_gap_rows`. `nfast` is zero (no fitted cells) and `cellinfo` holds the kind of every gap (`GapCell`), so both
 stages share one signature.
 """
-function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer = nothing)
+function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer = nothing, work = nothing)
     check_option("face_gap_rows", "cell_rule", cell_rule, (:trapezoid, :simpson))
     fg = fs.grid; sc = fs.scales; m = fs.material
     t = fg.types
@@ -159,7 +159,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
     cells = Vector{GapCell}(undef, N - 1)
     # scratch of the Hermite-Simpson cells: midpoint matrix and the two products
     Mmax = maximum(size(a, 1) for a in A)
-    Xm = zeros(ComplexF64, Mmax, Mmax); P1 = similar(Xm); P2 = similar(Xm)
+    Xm = wzeros(work, Mmax, Mmax); P1 = wmat(work, Mmax, Mmax); P2 = wmat(work, Mmax, Mmax)
     t0 = time_ns()
     for i in 1:N-1
         if fg.link[i]
@@ -172,7 +172,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
         P = fs.pieces[fg.piece[i+1]]
         upper = block_layout(P.cls, ch).upper
         if cell_rule === :trapezoid
-            Cu[i], Du[i], Cl[i], Dl[i] = trapezoid_rows(A[i], A[i+1], h, upper)
+            Cu[i], Du[i], Cl[i], Dl[i] = trapezoid_rows(A[i], A[i+1], h, upper; work = work)
             cells[i] = TrapezoidCell()
         else
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
@@ -180,7 +180,7 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
             Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
             Cu[i], Du[i], Cl[i], Dl[i] = P.cls === :inviscid ?
                 inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M)) :
-                simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+                simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M); work = work)
             cells[i] = P.cls === :inviscid ? InviscidCell() : PlainCell()
         end
     end
@@ -297,6 +297,7 @@ With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to 
 `states`. `elimination`: :henyey (`henyey_solve!`, pivoting within each block row,
 hand-written kernels for small blocks), :pivoted (`henyey_pivot!`, pivoting over every row that involves a node, as
 stable as a band LU of the whole system) or :auto (:pivoted when a node has more than 8 states, i.e. for chains).
+With a `work` (`ColumnWork`) the matrices of the solve come from it and stay valid until its `reset!`.
 
 # Returns
 NamedTuple: `k`, `h` (Love numbers at R), `y` (8 x N physical node profiles, standard order U, V, y3, y4, Phi, Psi,
@@ -309,20 +310,21 @@ for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, defaul
 """
 function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
                     degrees = nothing, forced = nothing, chain = nothing, timer = nothing, elimination::Symbol = :auto,
-                    kwargs...)
+                    work = nothing, kwargs...)
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))
     check_option("face_solve", "elimination", elimination, (:auto, :henyey, :pivoted))
     check_option("face_solve", "core_route", core_route, (:auto, :ic, :interface))
     ch = chain !== nothing ? chain : degrees === nothing ? Chain(n) : Chain(degrees, forced === nothing ? [n] : forced)
     fg = fs.grid; N = length(fg.r)
     t0 = time_ns()
-    A = face_node_matrices(fs, ch)
+    A = face_node_matrices(fs, ch; work = work)
     tick!(timer, :node_matrices, t0)
     emb = nothing; sdiag = nothing
     if cell_rule === :slaved
-        Cu, Du, Cl, Dl, nfast, cellinfo, emb, sdiag = slaved_gap_rows(fs, A, ch; timer = timer, kwargs...)
+        Cu, Du, Cl, Dl, nfast, cellinfo, emb, sdiag = slaved_gap_rows(fs, A, ch; timer = timer, work = work, kwargs...)
     else
-        Cu, Du, Cl, Dl, nfast, cellinfo = face_gap_rows(fs, A, ch; cell_rule = cell_rule, timer = timer, kwargs...)
+        Cu, Du, Cl, Dl, nfast, cellinfo = face_gap_rows(fs, A, ch; cell_rule = cell_rule, timer = timer, work = work,
+                                                        kwargs...)
     end
     t0 = time_ns()
     B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
@@ -330,7 +332,7 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     # chains (blocks above 8 states) need pivoting across the blocks of a node
     pivoted = elimination === :pivoted || (elimination === :auto && Mmax > SMALL_BLOCK)
-    z = pivoted ? henyey_pivot!(PivotWork(N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt) :
+    z = pivoted ? henyey_pivot!(pivot_work(work, N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt) :
                   henyey_solve!(HenyeyWork(N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt)
     tick!(timer, :elimination, t0); t0 = time_ns()
     # slaved mush nodes: full states from the reduced ones

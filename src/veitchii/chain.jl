@@ -94,10 +94,11 @@ end
 Motion matrix of a chain node: the single-degree matrices of every spheroidal and toroidal degree of `ch` on the
 diagonal, plus the Coriolis coupling of a rotating chain (`coriolis!`, in the classes of `coriolis_at`).
 """
-function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
+function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool,
+                     work = nothing)
     single(ch) && return node_matrix(mt, r, cls, ωs, ch.degrees[1], sc; inertial_terms = inertial_terms)
     M = block_layout(cls, ch).M
-    return node_matrix!(zeros(ComplexF64, M, M), mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms)
+    return node_matrix!(wzeros(work, M, M), mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms)
 end
 
 # the same written into X (at least M x M; the leading M x M block is set, the rest untouched)

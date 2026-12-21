@@ -353,6 +353,7 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
           rot = rot)
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
+    s.model == "veitchii" && Veitchii.free_work!()
 
     # store the results in the output arrays
     iseg = s.iseg

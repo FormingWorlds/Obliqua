@@ -97,17 +97,18 @@ end
     simpson_rows(Aa, Am, Ab, h, upper, P1, P2) -> (Cu, Du, Cl, Dl)
 
 The Hermite-Simpson cell split into its upper rows (`upper`) and the others, written directly into the four row blocks
-(the rows of `simpson_cell`, without the intermediate C and D); P1, P2 are M x M scratch matrices.
+(the rows of `simpson_cell`, without the intermediate C and D); P1, P2 are M x M scratch matrices. The row blocks come
+from the workspace `work` (`wmat`).
 """
 function simpson_rows(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix, h::Real,
-                      upper::AbstractVector{Int}, P1::AbstractMatrix, P2::AbstractMatrix)
+                      upper::AbstractVector{Int}, P1::AbstractMatrix, P2::AbstractMatrix; work = nothing)
     M = size(Aa, 1)
     mul!(P1, Am, Aa); mul!(P2, Am, Ab)
     c1 = h / 6; c2 = h / 3; c3 = h^2 / 12
     isup = falses(M); isup[upper] .= true
     nu = length(upper)
-    Cu = Matrix{ComplexF64}(undef, nu, M); Du = similar(Cu)
-    Cl = Matrix{ComplexF64}(undef, M - nu, M); Dl = similar(Cl)
+    Cu = wmat(work, nu, M); Du = wmat(work, nu, M)
+    Cl = wmat(work, M - nu, M); Dl = wmat(work, M - nu, M)
     @inbounds for b in 1:M
         iu = 0; il = 0
         for a in 1:M
@@ -126,12 +127,12 @@ function simpson_rows(Aa::AbstractMatrix, Am::AbstractMatrix, Ab::AbstractMatrix
 end
 
 # trapezoidal cell rows, as `simpson_rows`
-function trapezoid_rows(Aa::AbstractMatrix, Ab::AbstractMatrix, h::Real, upper::AbstractVector{Int})
+function trapezoid_rows(Aa::AbstractMatrix, Ab::AbstractMatrix, h::Real, upper::AbstractVector{Int}; work = nothing)
     M = size(Aa, 1)
     isup = falses(M); isup[upper] .= true
     nu = length(upper)
-    Cu = Matrix{ComplexF64}(undef, nu, M); Du = similar(Cu)
-    Cl = Matrix{ComplexF64}(undef, M - nu, M); Dl = similar(Cl)
+    Cu = wmat(work, nu, M); Du = wmat(work, nu, M)
+    Cl = wmat(work, M - nu, M); Dl = wmat(work, M - nu, M)
     @inbounds for b in 1:M
         iu = 0; il = 0
         for a in 1:M

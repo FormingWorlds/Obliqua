@@ -17,8 +17,8 @@
 using SparseArrays: sparse, SparseMatrixCSC
 
 # embedding of a reduced state x into the full state: y[slow] = x, y[fast] = H x
-function embedding(H::AbstractMatrix, slow::Vector{Int}, fast::Vector{Int})
-    E = zeros(ComplexF64, length(slow) + length(fast), length(slow))
+function embedding(H::AbstractMatrix, slow::Vector{Int}, fast::Vector{Int}; work = nothing)
+    E = wzeros(work, length(slow) + length(fast), length(slow))
     for (j, s) in enumerate(slow)
         E[s, j] = 1
     end
@@ -26,10 +26,15 @@ function embedding(H::AbstractMatrix, slow::Vector{Int}, fast::Vector{Int})
     return E
 end
 
-# derivative at x2 of the quadratic through (x1, f1), (x2, f2), (x3, f3)
+# derivative at x2 of the quadratic through (x1, f1), (x2, f2), (x3, f3); `d3!` writes it into D
 function d3(f1, f2, f3, x1, x2, x3)
     h1 = x2 - x1; h2 = x3 - x2
     return (-h2 / (h1 * (h1 + h2))) .* f1 .+ ((h2 - h1) / (h1 * h2)) .* f2 .+ (h1 / (h2 * (h1 + h2))) .* f3
+end
+function d3!(D, f1, f2, f3, x1, x2, x3)
+    h1 = x2 - x1; h2 = x3 - x2
+    D .= (-h2 / (h1 * (h1 + h2))) .* f1 .+ ((h2 - h1) / (h1 * h2)) .* f2 .+ (h1 / (h2 * (h1 + h2))) .* f3
+    return D
 end
 
 """
@@ -64,10 +69,10 @@ function SlaveSpec(cls::Symbol, ch::Chain)
 end
 
 """
-    GPoint(A, ss)
+    GPoint(A, ss; work=nothing)
 
 The parts of a node matrix A that the slaving needs at one point, for any fast block: A (by reference), A11 in sparse
-form, A12, A21, A22 and its LU factors, and H0 = -A22 \\ A21.
+form, A12, A21, A22 and its LU factors, and H0 = -A22 \\ A21; the dense parts from the workspace `work`.
 """
 struct GPoint{T<:AbstractMatrix,F}
     A::T
@@ -78,15 +83,19 @@ struct GPoint{T<:AbstractMatrix,F}
     F22::F
     H0::Matrix{ComplexF64}
 end
-function GPoint(A::AbstractMatrix, ss::SlaveSpec)
-    A22 = A[ss.fast, ss.fast]; F22 = lu(A22)
-    A21 = A[ss.fast, ss.slow]
-    return GPoint(A, sparse(view(A, ss.slow, ss.slow)), A[ss.slow, ss.fast], A21, A22, F22, -(F22 \ A21))
+function GPoint(A::AbstractMatrix, ss::SlaveSpec; work = nothing)
+    nf = length(ss.fast); ns = length(ss.slow)
+    A22 = copyto!(wmat(work, nf, nf), view(A, ss.fast, ss.fast)); F22 = lu!(copyto!(wmat(work, nf, nf), A22))
+    A21 = copyto!(wmat(work, nf, ns), view(A, ss.fast, ss.slow))
+    A12 = copyto!(wmat(work, ns, nf), view(A, ss.slow, ss.fast))
+    H0 = ldiv!(F22, copyto!(wmat(work, nf, ns), A21)); H0 .= .-H0
+    return GPoint(A, sparse(view(A, ss.slow, ss.slow)), A12, A21, A22, F22, H0)
 end
-# one fixed-point step H <- A22 \ (Hp + H A11 + H A12 H - A21), with Hp the derivative of the current H
-function gstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix)
-    R = H * p.A11s
-    HA12 = H * p.A12
+# one fixed-point step H <- A22 \ (Hp + H A11 + H A12 H - A21), with Hp the derivative of the current H; the result in
+# `out` (not H) and H A12 in `scratch` when given
+function gstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, scratch = nothing)
+    R = out === nothing ? H * p.A11s : mul!(out, H, p.A11s)
+    HA12 = scratch === nothing ? H * p.A12 : mul!(scratch, H, p.A12)
     mul!(R, HA12, H, 1, 1)
     R .+= Hp .- p.A21
     return ldiv!(p.F22, R)
@@ -126,8 +135,13 @@ function class_runs(fs, cls::Symbol)
     return runs
 end
 
-# derivatives at the nodes and the midpoint of a cell of non-dimensional size h from the values at a, m, b (quadratic)
+# derivatives at the nodes and the midpoint of a cell of non-dimensional size h from the values at a, m, b (quadratic);
+# `cell_derivs!` writes them into D = (Da, Dm, Db)
 cell_derivs(Fa, Fm, Fb, h) = ((-3 .* Fa .+ 4 .* Fm .- Fb) ./ h, (Fb .- Fa) ./ h, (Fa .- 4 .* Fm .+ 3 .* Fb) ./ h)
+function cell_derivs!(D, Fa, Fm, Fb, h)
+    D[1] .= (-3 .* Fa .+ 4 .* Fm .- Fb) ./ h; D[2] .= (Fb .- Fa) ./ h; D[3] .= (Fa .- 4 .* Fm .+ 3 .* Fb) ./ h
+    return D
+end
 
 """
     end_layer(L, A12, B, H, M0, Mp, ss, side, h; end_decay) -> NamedTuple or nothing
@@ -195,8 +209,7 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
     Du = full_a ? vcat(on_b(du), zeros(ComplexF64, Fn - K, nb)) : on_b(du)
     Cl = full_b ? vcat(on_a(cl), zeros(ComplexF64, Fn - K, na)) : on_a(cl)
     Dl = full_b ? vcat(on_b(dl), eb.Fr) : on_b(dl)
-    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, copy(cd.Ha), copy(cd.Hm), copy(cd.Hb), copy(cd.Ba),
-                   copy(cd.Bm), copy(cd.Bb), ea, eb)
+    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, ea, eb)
     return Cu, Du, Cl, Dl, info
 end
 
@@ -232,7 +245,7 @@ ocean at 1e-7 rad/s lost its heating closure (0.12) with them.
 function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), slave_tol::Real = 0.3,
                          slave_order::Int = 2, slave_bmax::Real = Inf, end_decay::Real = 15.0,
                          slave_tol1::Real = 1e-6, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
-                         fit_track::Bool = true, timer = nothing)
+                         fit_track::Bool = true, timer = nothing, work = nothing)
     check_arg(all(in((:mush, :fluid)), slave_classes), "slaved_gap_rows: slave_classes may hold :mush and :fluid")
     fg = fs.grid; sc = fs.scales; m = fs.material
     t = fg.types; N = length(fg.r)
@@ -240,24 +253,30 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     kw = (inertial_terms = fs.inertial_terms,)
     x = fg.r ./ sc.R0
     specs = Dict(c => SlaveSpec(c, ch) for c in slave_classes)
+    # scratch per class: derivatives (D), two sets of intermediate iterates (T, U), H A12 (HA)
+    scr = Dict(c => (D = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
+                     T = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
+                     U = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
+                     HA = wmat(work, length(s.fast), length(s.fast))) for (c, s) in specs)
     t0 = time_ns()
 
     # ---- 0. slaving data at every node of a slaved class: the point, H0, and inside a run the first correction
     # (derivative of H0 through the neighbouring nodes) for the decision and the embedding
     pts = Vector{Any}(nothing, N); Hn = Vector{Any}(nothing, N)
     for i in 1:N
-        haskey(specs, t[i]) && (pts[i] = GPoint(A[i], specs[t[i]]))
+        haskey(specs, t[i]) && (pts[i] = GPoint(A[i], specs[t[i]]; work = work))
     end
     # ---- 1. which nodes are slaved
     # slave an inner node when its first correction is small and h |B| is bounded; the first and last node of a run
     # stay full (the boundary layers of the run sit there)
     slaved = falses(N); ratio = fill(NaN, N); bnorm = fill(NaN, N)
     for c in slave_classes, run in class_runs(fs, c), i in first(run)+1:last(run)-1
-        p = pts[i]
-        Hp = d3(pts[i-1].H0, p.H0, pts[i+1].H0, x[i-1], x[i], x[i+1])
-        H = gstep(p, p.H0, Hp)
+        p = pts[i]; sb = scr[c]
+        Hp = d3!(sb.D[1], pts[i-1].H0, p.H0, pts[i+1].H0, x[i-1], x[i], x[i+1])
+        H = gstep(p, p.H0, Hp; out = wmat(work, size(p.H0)...), scratch = sb.HA)
         Hn[i] = H
-        ratio[i] = opnorm(H .- p.H0, Inf) / opnorm(p.H0, Inf)
+        sb.D[2] .= H .- p.H0
+        ratio[i] = opnorm(sb.D[2], Inf) / opnorm(p.H0, Inf)
         if isfinite(slave_bmax)
             bnorm[i] = max(x[i] - x[i-1], x[i+1] - x[i]) * opnorm(greduced(p, specs[c], H), Inf)
         end
@@ -290,8 +309,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     cellinfo = Vector{GapCell}(undef, N - 1)          # per gap: its kind, with the data of its heating and midpoint
     emb = Vector{Any}(nothing, N)                     # per slaved node: full state = emb * reduced state
     Mmax = maximum(size(a, 1) for a in A)
-    Xm = zeros(ComplexF64, Mmax, Mmax); P1 = similar(Xm); P2 = similar(Xm)
-    Bbuf = [Matrix{ComplexF64}(undef, Mmax, Mmax) for _ in 1:3]     # reduced matrices at a, m, b of one cell
+    Xm = wzeros(work, Mmax, Mmax); P1 = wmat(work, Mmax, Mmax); P2 = wmat(work, Mmax, Mmax)
 
     inner(j) = 1 < j < N && fg.piece[j-1] == fg.piece[j] == fg.piece[j+1] && !fg.link[j-1] && !fg.link[j] &&
                Hn[j] !== nothing && ratio[j] <= slave_tol1
@@ -299,30 +317,34 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     # of the previous iterate inside the cell (quadratic through a, m, b), so that the terms in the derivatives of the
     # corrections are kept (H' jumps at the knots of the profile)
     function cell_slaving(i)
-        P = fs.pieces[fg.piece[i+1]]; ss = specs[P.cls]
+        P = fs.pieces[fg.piece[i+1]]; ss = specs[P.cls]; sb = scr[P.cls]
         rm = 0.5 * (fg.r[i] + fg.r[i+1]); h = x[i+1] - x[i]
-        Mf = size(A[i], 1); Mr = length(ss.slow)
+        Mf = size(A[i], 1); Mr = length(ss.slow); Fn = length(ss.fast)
         Am = node_matrix!(view(Xm, 1:Mf, 1:Mf), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
-        pa, pm, pb = pts[i], GPoint(Am, ss), pts[i+1]
+        pa, pm, pb = pts[i], GPoint(Am, ss; work = work), pts[i+1]
         if inner(i) && inner(i + 1)
             # both nodes inside the piece with a negligible second correction: their maps from the node pass
             # (derivative through the neighbouring nodes, the profile being smooth there), one step at the midpoint
             Ha, Hb = Hn[i], Hn[i+1]
-            Hm = gstep(pm, pm.H0, (pb.H0 .- pa.H0) ./ h)
+            sb.D[2] .= (pb.H0 .- pa.H0) ./ h
+            Hm = gstep(pm, pm.H0, sb.D[2]; out = wmat(work, Fn, Mr), scratch = sb.HA)
         else
             Ha, Hm, Hb = pa.H0, pm.H0, pb.H0
             # a second step only where the first correction is not negligible (its own error is of the order of its
             # square)
             rc = max(ratio[i], ratio[i+1])
             nsteps = isfinite(rc) && rc <= slave_tol1 ? 1 : slave_order
-            for _ in 1:nsteps
-                Hpa, Hpm, Hpb = cell_derivs(Ha, Hm, Hb, h)
-                Ha, Hm, Hb = gstep(pa, Ha, Hpa), gstep(pm, Hm, Hpm), gstep(pb, Hb, Hpb)
+            for s in 1:nsteps
+                cell_derivs!(sb.D, Ha, Hm, Hb, h)
+                # intermediate iterates in the scratch sets in turn, the last one kept in the workspace
+                o = s == nsteps ? Tuple(wmat(work, Fn, Mr) for _ in 1:3) : isodd(s) ? sb.T : sb.U
+                Ha, Hm, Hb = gstep(pa, Ha, sb.D[1]; out = o[1], scratch = sb.HA),
+                             gstep(pm, Hm, sb.D[2]; out = o[2], scratch = sb.HA),
+                             gstep(pb, Hb, sb.D[3]; out = o[3], scratch = sb.HA)
             end
         end
-        B(q, p, H) = greduced!(view(Bbuf[q], 1:Mr, 1:Mr), p, ss, H)
-        return (Ha = Ha, Ba = B(1, pa, Ha), Hm = Hm, Bm = B(2, pm, Hm), Hb = Hb, Bb = B(3, pb, Hb), h = h, pm = pm,
-                ss = ss)
+        B(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
+        return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb), h = h, pm = pm, ss = ss)
     end
 
     # ---- 2. end cells (one slaved and one full node)
@@ -354,7 +376,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     end
     # embeddings of the slaved nodes from the node pass
     for i in 1:N
-        slaved[i] && (emb[i] = embedding(Hn[i], specs[t[i]].slow, specs[t[i]].fast))
+        slaved[i] && (emb[i] = embedding(Hn[i], specs[t[i]].slow, specs[t[i]].fast; work = work))
     end
     # a slaved node next to an end cell takes the cell's map there (the one its rows were written with). A node between
     # two end cells has two such maps, equal to the cells' truncation error; in gap order the cell above it wins. Only
@@ -362,7 +384,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     for i in sort!(collect(keys(ends)))
         r = ends[i]
         s = slaved[i+1] ? i + 1 : i
-        emb[s] = embedding(s == i ? r[5].Ha : r[5].Hb, r[5].slow, r[5].fast)
+        emb[s] = embedding(s == i ? r[5].Ha : r[5].Hb, r[5].slow, r[5].fast; work = work)
     end
     tick!(timer, :end_cells, t0); t0 = time_ns()
 
@@ -407,9 +429,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             cd = cell_slaving(i)
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
-                                                      view(P2, 1:Mr, 1:Mr))
-            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, copy(cd.Ba), copy(cd.Bm),
-                                     copy(cd.Bb))
+                                                      view(P2, 1:Mr, 1:Mr); work = work)
+            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb)
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
@@ -421,7 +442,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
                 cellinfo[i] = InviscidCell()
             else
                 Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,
-                                                          view(P1, 1:M, 1:M), view(P2, 1:M, 1:M))
+                                                          view(P1, 1:M, 1:M), view(P2, 1:M, 1:M); work = work)
                 cellinfo[i] = PlainCell()
             end
         end

@@ -20,6 +20,7 @@
 #   fitted.jl     fitted group cells: mush cells between full nodes with the fast pressure layers split off (reference
 #                 rule of the tests, off by default)
 #   sweep.jl      block recursion (Henyey) over the nodes
+#   work.jl       storage reused across the solves of a column (matrices by size, elimination storage)
 #   solve.jl      face_spec, core and surface rows, face_solve
 #   heating.jl    heating per channel, energy closure
 #   slaved.jl     slaved runs of mush (optionally fluid) nodes, decoupled end cells, and the gap rows of the production rule
@@ -54,6 +55,7 @@ module Veitchii
     include("inviscid.jl")
     include("fitted.jl")
     include("sweep.jl")
+    include("work.jl")
     include("solve.jl")
     include("heating.jl")
     include("slaved.jl")

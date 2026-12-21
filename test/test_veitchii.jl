@@ -1230,6 +1230,48 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test abs(cs.closure - 1) < 1e-5 && rel(cs.k, c.k) < 1e-5
     end
 
+    @testset "column workspace: reused matrices, unchanged solves" begin
+        # slaved mush with end cells, rotating chain (28 states, pivoted elimination): every matrix of the solve comes
+        # from the workspace (measured 36 slaved and 2 end cells)
+        ch6 = FC.rotating_chain(2, 2, 6; Ω = 1e-4)
+        solve(ω; kw...) = FC.face_solve_column(stiff_stack(ω, 1000, 10000); n = 2, cell_rule = :slaved,
+                                               slave_classes = (:mush,), chain = ch6, kw...)
+        nfree(w) = sum(length, values(w.free); init = 0)
+        ref = solve(1e-4)
+        @test count(c -> c isa FC.SlavedCell, ref.sol.cellinfo) > 10
+        @test count(c -> c isa FC.EndCell, ref.sol.cellinfo) == 2 && maximum(size(a, 1) for a in ref.sol.A) > 8
+        w = FC.ColumnWork()
+        a = solve(1e-4; work = w)
+        n1 = length(w.used); X = w.used[1]
+        @test n1 > 100 && w.pivot !== nothing
+        # same values with and without the workspace (same kernels on matrices of the same size)
+        @test a.k == ref.k && a.heating.P_total == ref.heating.P_total
+        FC.reset!(w)
+        @test isempty(w.used) && nfree(w) == n1
+        # the same solve again takes the same matrices, nothing new
+        solve(1e-4; work = w)
+        @test nfree(w) == 0 && length(w.used) == n1 && any(Y -> Y === X, w.used)
+        FC.reset!(w)
+        # another frequency overwrites the matrices; the first again gives the same values (no stale contents used)
+        b = solve(5e-5; work = w); FC.reset!(w)
+        @test b.k != ref.k
+        c = solve(1e-4; work = w)
+        @test c.k == ref.k && c.heating.P_total == ref.heating.P_total
+        # a smaller chain: the elimination storage is replaced, sizes this solve did not use are dropped at the reset
+        FC.reset!(w); pw = w.pivot; big = maximum(maximum, keys(w.free))
+        solve(1e-4; work = w, chain = FC.rotating_chain(2, 2, 4; Ω = 1e-4))
+        @test w.pivot !== pw
+        FC.reset!(w)
+        @test maximum(maximum, keys(w.free)) < big
+        # the pool: one workspace per concurrent call, kept until freed
+        FC.free_work!(); w1 = FC.take_work(); w2 = FC.take_work()
+        @test w1 !== w2
+        FC.give_work(w1); FC.give_work(w2)
+        @test length(FC.WORKS) == 2
+        FC.free_work!()
+        @test isempty(FC.WORKS)
+    end
+
     @testset "inviscid fluid: Kelvin modes, drag shell, rotating shell" begin
         rel(a, b) = abs(a - b) / abs(b)
         ρ = 5000.0; R = 6.371e6

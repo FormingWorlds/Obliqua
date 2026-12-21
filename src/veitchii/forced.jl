@@ -76,7 +76,13 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static && @warn "Veitchii: shear modulus left at zero frequency or a core that is not liquid; the static " *
                     "response is the face solve at 1e-14 rad/s" maxlog = 1
     radii === nothing || (fs = with_nodes(fs, radii))
-    c = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain)
+    # matrices from a pooled workspace; the solution refers to them, so only the heating and k are used after
+    w = take_work()
+    c = try
+        face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+    finally
+        give_work(w)
+    end
     k = ComplexF64(c.k)
     if static
         return (k=ComplexF64(real(k), 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
