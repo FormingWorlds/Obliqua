@@ -50,3 +50,10 @@ stack!(out, segs) = Obliqua.stack_segments!(out, segs, [(i, i) for i in eachinde
         @test imag(k[1]) < 0 && all(out.prf .> 0)
     end
 end
+
+@testset "Cancellation of signed tidal work" begin
+    # The unweighted work cancels, but the load leaves positive work.
+    out = stack_out([0.3 - 0.01im, 0.1 + 0.01im], [-0.2, 0.])
+    out.prf[1, :] .= [0.01, -0.01]
+    @test_throws DomainError stack!(out, ["solid", "fluid"])
+end

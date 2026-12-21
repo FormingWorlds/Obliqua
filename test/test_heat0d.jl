@@ -1,0 +1,67 @@
+using Test
+using Obliqua
+
+@testset "Tidal power of a 0D layer" begin
+    cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
+    ob = cfg["orbit"]["obliqua"]
+    ob["cap_LN"] = true
+    ob["m"] = [0, 2]
+    ob["s_min"], ob["s_max"] = 0, 3
+    r = collect(range(3.48e6, 6.371e6, length=13))
+    dv = (4π / 3) .* diff(r .^ 3)
+    ρ = collect(range(5100., 3300., length=12))
+    ω = 2π / 32665.897569353245
+    mktempdir() do dir
+        cfg["params"]["out"]["path"] = dir
+        for solid in ("solid0d", "none", "solid1d", "solid1d-relax"), fluid in ("fluid0d", "none", "fluid1d")
+            ob["module_solid"], ob["module_fluid"] = solid, fluid
+            for ns in (12, 0, 6)
+                @testset "$solid, $fluid, $ns solid layers" begin
+                    liquid = (1:12) .> ns
+                    ϕ = Float64.(liquid)
+                    η = ifelse.(liquid, 0.1, 1e17)
+                    μ = ifelse.(liquid, 1e6, 6.5e10)
+                    perm = ifelse.(liquid, 1e-8, 0.)
+                    for enforce in (true, false)
+                        !enforce && (startswith(solid, "solid1d") || fluid == "fluid1d") && continue
+                        ob["enforce_ec"] = enforce
+                        H, P, _, σ, _ = Obliqua.run_tides(ω, ω, 0.05, 2.21740365e7, 7.1664e22, ρ, r, η,
+                            η ./ (ϕ .+ 1e-15), μ, fill(1.8e11, 12), fill(1e11, 12), fill(1e10, 12), ϕ, perm, cfg)
+                        @test minimum(σ) < 0 < maximum(σ) && any(iszero, σ)
+                        q = H .* ρ
+                        @test isfinite(P) && P >= 0
+                        @test sum(q .* dv) ≈ P rtol=1e-10
+                        for (model, cells) in ((solid, 1:ns), (fluid, ns+1:12))
+                            isempty(cells) && continue
+                            if model == "none"
+                                @test all(iszero, q[cells])
+                            elseif endswith(model, "0d")
+                                @test all(>(0), q[cells])
+                                @test q[cells] ≈ fill(q[first(cells)], length(cells)) rtol=1e-12
+                                @test !isapprox(H[first(cells)], H[last(cells)], rtol=1e-4)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end
+
+@testset "Heat at the edges of an interpolated mush" begin
+    r = [3.0e6, 3.5e6, 4.5e6, 6.0e6]
+    dv = (4π / 3) .* diff(r .^ 3)
+    σ = 1e-5
+    R = r[end]
+    q, k, _ = Obliqua.run_interp(0., r, R, 0., 0.)
+    @test all(iszero, q) && iszero(k)
+
+    # The upper tail alone exceeds the degree 2 cap of 3 on |Im k|.
+    out = (prf = [0. 0. 1.], kT = zeros(ComplexF64, 1, 2), kL = zeros(ComplexF64, 1, 2))
+    s = (iseg = 2, i_start = 3)
+    c = (cap_LN = true, t_width = 0.2, b_width = 0.2)
+    Obliqua.interp_upper!(out, s, 1, σ, 2, [(1, 2), (3, 3)], (;r), (;R, dv), c)
+    @test imag(out.kT[1, 1]) ≈ -3
+    @test sum(out.prf[1, 1:2] .* dv[1:2]) ≈ 15R * σ / (8π * Obliqua.G) rtol=1e-12
+    @test 0 < out.prf[1, 1] < out.prf[1, 2] < out.prf[1, 3]
+end
