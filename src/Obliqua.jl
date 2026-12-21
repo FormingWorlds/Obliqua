@@ -251,7 +251,7 @@ module Obliqua
     - `cfg::Dict`                   : Configuration parameters from dictionary.
 
     # Returns
-    - `power_prf::Array{Float64,1}`      : Radial profile of tidal heating (W/m³).
+    - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg). Each 0D segment dissipates uniformly per volume.
     - `power_blk::Float64`               : Total tidal power integrated over the interior (W).
     - `nmk::Array{Tuple{Int,Int,Int},1}` : List of tidal modes (n, m, k) considered in the calculation.
     - `σ_range::Array{Float64,1}`        : Frequencies at which the Love number `k_n` was evaluated.
@@ -298,7 +298,7 @@ module Obliqua
 
         # S5: total Love number from the segments, then the passivity check (segments.jl)
         knms_total = stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
-        passivity_clamp!(knms_total, σ_range, N_σ)
+        passivity_clamp!(knms_total, σ_range, N_σ, out.heat0d ? out : nothing)
 
         # S6: heating, netCDF output, return values (output.jl)
         if c.spectrum == "full"
@@ -1523,7 +1523,7 @@ module Obliqua
 
 
     """
-        run_interp(omega, radius, P_t, P_b; t_width=0.1, b_width=0.1)
+        run_interp(omega, radius, R, P_t, P_b; n=2, t_width=0.1, b_width=0.1)
 
     Interpolate dissipation and kn Lovenumbers in a 1D region without active tides.
 
@@ -1535,6 +1535,7 @@ module Obliqua
     - `P_b::prec`                       : Heating at lower interface.
     
     # Keyword Arguments
+    - `n::Int=2`                        : Tidal degree.
     - `t_width::Float64=0.1`            : Fraction of segment height as standard deviation for upper dissipation peak.
     - `b_width::Float64=0.1`            : Fraction of segment height as standard deviation for lower dissipation peak.
 
@@ -1548,9 +1549,12 @@ module Obliqua
                         R::prec,
                         P_t::Real,
                         P_b::Real;
+                        n::Int = 2,
                         t_width::Real = 0.1,
                         b_width::Real = 0.1
                     )::Tuple{Vector{Float64}, ComplexF64, ComplexF64}
+
+        iszero(omega) && return zeros(length(radius)-1), 0im, 0im
 
         # radial grid
         r = convert(Vector{prec}, radius)
@@ -1587,7 +1591,7 @@ module Obliqua
         kn_L = zeros(precc, length(r_mid))
 
         # tidal prefactor
-        prefactor = 5 * R * omega / (8π * G)
+        prefactor = (2n + 1) * R * omega / (8π * G)
 
         # infer complex kn from dissipation
         @inbounds for is in eachindex(r_mid)

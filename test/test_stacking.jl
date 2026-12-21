@@ -5,7 +5,7 @@ using Test
 using Obliqua
 
 # segment results for `kT`, `kL` (one mode, one layer per segment) with unit heating everywhere
-stack_out(kT, kL) = (kT = reshape(ComplexF64.(kT), 1, :), kL = reshape(ComplexF64.(kL), 1, :), prf = ones(1, length(kT)),
+stack_out(kT, kL; heat0d=false) = (heat0d = heat0d, kT = reshape(ComplexF64.(kT), 1, :), kL = reshape(ComplexF64.(kL), 1, :), prf = ones(1, length(kT)),
                      mμ = ones(1, 1, 1, length(kT)), mκ = ones(1, 1, 1, length(kT)), ml = ones(1, 1, 1, length(kT)),
                      mf = ones(1, 1, 1, length(kT)), md = ones(1, 1, 1, length(kT)))
 stack!(out, segs) = Obliqua.stack_segments!(out, segs, [(i, i) for i in eachindex(segs)], [(2, 2, 1)], [1e-5], 1)
@@ -53,7 +53,24 @@ end
 
 @testset "Cancellation of signed tidal work" begin
     # The unweighted work cancels, but the load leaves positive work.
-    out = stack_out([0.3 - 0.01im, 0.1 + 0.01im], [-0.2, 0.])
+    out = stack_out([0.3 - 0.01im, 0.1 + 0.01im], [-0.2, 0.]; heat0d=true)
     out.prf[1, :] .= [0.01, -0.01]
     @test_throws DomainError stack!(out, ["solid", "fluid"])
+end
+
+@testset "Heat in a loaded stack with a 0D layer" begin
+    for load in (-0.2 + 0.005im, -0.2 + 0.1im)
+        out = stack_out([0.3 - 0.01im, 0.5 - 0.02im, 0.1 - 0.005im], [load, 0, 0]; heat0d=true)
+        out.prf[1, :] .= -imag.(out.kT[1, :])
+        k = stack!(out, ["solid", "fluid", "mush"])
+        @test sum(out.prf) ≈ -imag(k[1]) rtol=1e-12
+        @test out.prf[1, 1] ≈ 2 * out.prf[1, 3] rtol=1e-12
+    end
+    for (σ, k) in ((0., 0.2 + 0im), (1e-5, 0.2 + 0.01im))
+        out = stack_out([k], [0.]; heat0d=true)
+        total = [k]
+        Obliqua.passivity_clamp!(total, [σ], 1, out)
+        @test iszero(imag(total[1]))
+        @test all(iszero, out.prf) && all(iszero, out.mμ)
+    end
 end

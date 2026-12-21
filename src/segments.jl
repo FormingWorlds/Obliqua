@@ -481,7 +481,8 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
     # a model solved through tables returns radial channel profiles (one-cell maps)
     full_maps = c.store_3D || any(m -> MODEL_INFO[m].maps && !spectrum_path(m, c, spec), models)
     nlat, nlon = full_maps ? (length(0:res:180), length(0:res:360-0.001)) : (1, 1)
-    out = (kT = zeros(ComplexF64, N_σ, length(segments)), kL = zeros(ComplexF64, N_σ, length(segments)),
+    out = (heat0d = any(m -> m in ("solid0d", "fluid0d"), models),
+           kT = zeros(ComplexF64, N_σ, length(segments)), kL = zeros(ComplexF64, N_σ, length(segments)),
            prf = zeros(Float64, N_σ, N_layers),
            mμ = zeros(Float64, N_σ, nlat, nlon, N_layers), mκ = zeros(Float64, N_σ, nlat, nlon, N_layers),
            ml = zeros(Float64, N_σ, nlat, nlon, N_layers), mf = zeros(Float64, N_σ, nlat, nlon, N_layers),
@@ -495,6 +496,9 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
     for (iseg, seg) in pairs(segments)
         s = segment_slices(p, b, mod, c, iseg, seg, is_seg, models[iseg])
         eff = efficiency_seg
+        uniform = s.model in ("solid0d", "fluid0d")
+        cells = s.i_start:s.i_end
+        volume = uniform ? sum(@view b.dv[cells]) : 0.
 
         # Veitchii and models with tables on solve all modes of the segment in one call (solve_spectrum!); the others
         # per distinct mode, on the Julia threads when the model allows, each writing only its own rows of `out`
@@ -508,7 +512,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             # zero forcing frequency: the solid1d variants give the equilibrium tide
             model = (abs(σ) < 1e-18 && occursin("solid1d", s.model)) ? "solid1d-equil-relax" : s.model
             if model == "interp"
-                solve_interp_mode!(out, s, iss, σ, is_seg, b, c)
+                solve_interp_mode!(out, s, iss, σ, is_seg, b, c, out.heat0d ? n_i : 2)
             else
                 solve_mode!(model, out, s, iss, σ, n_i, m_i, eff, is_seg, p, b, mod, c)
             end
@@ -524,8 +528,18 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             σ = σ_range[iss]
             # cap this mode's Love numbers before the energy rescaling
             if c.cap_LN
-                out.kT[iss, iseg] = cap_lovenumber(out.kT[iss, iseg], n_i)
+                raw = out.kT[iss, iseg]
+                out.kT[iss, iseg] = cap_lovenumber(raw, n_i)
+                if out.heat0d && s.model == "interp" && imag(raw) != imag(out.kT[iss, iseg])
+                    out.prf[iss, cells] .*= imag(out.kT[iss, iseg]) / imag(raw)
+                end
                 out.kL[iss, iseg] = cap_lovenumber(out.kL[iss, iseg], n_i)
+            end
+
+            # Unit forcing here. The spectrum supplies |U|² after the segments are stacked.
+            if uniform && !iszero(σ)
+                power = mode_power(n_i, σ, -imag(out.kT[iss, iseg]), 1., b.R)
+                out.prf[iss, cells] .= power / volume
             end
 
             # finish the interp mush segment below with the heating at the bottom of this one
@@ -533,7 +547,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
         end
 
         # rescale the segment's heating to the tidal work of its Love numbers (spectrum models do it per mode)
-        if c.enforce_ec && !spectrum_model && any(out.prf[:, s.i_start:s.i_end] .!= 0.0)
+        if c.enforce_ec && !uniform && !spectrum_model && any(out.prf[:, s.i_start:s.i_end] .!= 0.0)
             i0, i1 = s.i_start, s.i_end
             @views enforce_energy_conservation!(out.prf[:, i0:i1], out.kT[:, iseg], σ_range, Float64(b.R),
                 Float64.(b.dv[i0:i1]), nmk, out.mμ[:, :, :, i0:i1], out.mκ[:, :, :, i0:i1], out.ml[:, :, :, i0:i1],
@@ -565,7 +579,6 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
 
     # solid models
     elseif model == "solid0d"
-        # 0D interior, no heating profile
         out.kT[iss, iseg], out.kL[iss, iseg] = run_solid0d(μc, s.r, b.M_enc[i1]; n=n_i)
     elseif model == "solid1d"
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d(
@@ -601,7 +614,6 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
 
     # fluid models
     elseif model == "fluid0d"
-        # 0D ocean, no heating profile
         out.kT[iss, iseg], out.kL[iss, iseg] = run_fluid0d(σ, s.ρ, s.r, s.ρ_ratio; n=n_i, sigma_R=c.sigma_R,
                                                           g_top=Float64(s.g[end]))
     elseif model == "fluid1d"
@@ -643,18 +655,18 @@ end
 
 
 """
-    solve_interp_mode!(out, s, iss, σ, is_seg, b, c)
+    solve_interp_mode!(out, s, iss, σ, is_seg, b, c, n_i)
 
 Lower half of an interp mush segment at frequency `iss`: the heating interpolated up from the top of the segment
 below. The upper half follows with the next segment (`interp_upper!`).
 """
-function solve_interp_mode!(out, s, iss, σ, is_seg, b, c)
+function solve_interp_mode!(out, s, iss, σ, is_seg, b, c, n_i)
     iseg, i0, i1 = s.iseg, s.i_start, s.i_end
     if i0 > 1 && iseg > 1
         _, i_ep = is_seg[iseg-1]
         P_b = out.prf[iss, i_ep]   # heating at the top of the segment below
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_interp(
-            σ, s.r, b.R, 0., P_b; t_width=c.t_width, b_width=c.b_width)
+            σ, s.r, b.R, 0., P_b; n=n_i, t_width=c.t_width, b_width=c.b_width)
     end
 end
 
@@ -669,13 +681,18 @@ function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
     iseg = s.iseg
     P_t = out.prf[iss, s.i_start]   # heating in the bottom layer of this segment
     i_sp, i_ep = is_seg[iseg-1]
-    Δprf, ΔkT, ΔkL = run_interp(σ, p.r[i_sp:i_ep+1], b.R, P_t, 0.; t_width=c.t_width, b_width=c.b_width)
+    Δprf, ΔkT, ΔkL = run_interp(σ, p.r[i_sp:i_ep+1], b.R, P_t, 0.; n=out.heat0d ? n_i : 2, t_width=c.t_width, b_width=c.b_width)
     out.prf[iss, i_sp:i_ep] .+= Δprf
     out.kT[iss, iseg-1] += ΔkT
     out.kL[iss, iseg-1] += ΔkL
     # the increment can push the capped Love number back out of bounds
     if c.cap_LN
-        out.kT[iss, iseg-1] = cap_lovenumber(out.kT[iss, iseg-1], n_i)
+        raw = out.kT[iss, iseg-1]
+        capped = cap_lovenumber(raw, n_i)
+        if out.heat0d && imag(capped) != imag(raw)
+            out.prf[iss, i_sp:i_ep] .*= imag(capped) / imag(raw)
+        end
+        out.kT[iss, iseg-1] = capped
         out.kL[iss, iseg-1] = cap_lovenumber(out.kL[iss, iseg-1], n_i)
     end
 end
@@ -696,7 +713,7 @@ function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
     knms_total = copy(knms_T[:, end])   # top segment
     for iseg in reverse(1:length(segments)-1)
         i_start, _ = is_seg[iseg]
-        _, i_end_ini = is_seg[iseg+1]
+        i_end_ini = out.heat0d ? last(is_seg[end]) : last(is_seg[iseg+1])
         load = is_loaded(segments[iseg], segments[iseg+1])
 
         # never reached with fluid1d-relax (one segment). In the mush phase the factor is negative for most modes of
@@ -717,14 +734,6 @@ function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
                     @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor." maxlog=10
                 end
 
-                # scale the heating of the loaded segment and the ones above it
-                out.prf[i, i_start:i_end_ini] .*= factor
-                out.mμ[i, :, :, i_start:i_end_ini] .*= factor
-                out.mκ[i, :, :, i_start:i_end_ini] .*= factor
-                out.ml[i, :, :, i_start:i_end_ini] .*= factor
-                out.mf[i, :, :, i_start:i_end_ini] .*= factor
-                out.md[i, :, :, i_start:i_end_ini] .*= factor
-
                 knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_seg) * knms_total[i]
 
                 # passivity: -sign(σ) Im k2 >= 0 (a body cannot gain energy from the tide)
@@ -734,6 +743,23 @@ function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
                     knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_approx) * knms_total[i]
                     @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only." maxlog=10
                 end
+                # Use the final load response for the solid and the entire stack above it.
+                if out.heat0d && !iszero(σ_range[i])
+                    work = imag(knms_T[i, iseg]) + imag(knms_total[i])
+                    target = imag(knms_total_candidate)
+                    if iszero(work) && !iszero(target)
+                        throw(DomainError(work, "Cancelling segment powers cannot supply the loaded tidal work"))
+                    end
+                    factor = iszero(work) ? 1.0 : target / work
+                end
+                # scale the heating of the loaded segment and the ones above it
+                out.prf[i, i_start:i_end_ini] .*= factor
+                out.mμ[i, :, :, i_start:i_end_ini] .*= factor
+                out.mκ[i, :, :, i_start:i_end_ini] .*= factor
+                out.ml[i, :, :, i_start:i_end_ini] .*= factor
+                out.mf[i, :, :, i_start:i_end_ini] .*= factor
+                out.md[i, :, :, i_start:i_end_ini] .*= factor
+
                 knms_total[i] = knms_total_candidate
             end
         else
@@ -759,13 +785,20 @@ end
 
 
 """
-    passivity_clamp!(knms_total, σ_range, N_σ)
+    passivity_clamp!(knms_total, σ_range, N_σ, heating=nothing)
 
 Last resort after stacking (S5): a Love number that still violates passivity (sign(σ) Im k > 0) gets Im k = 0.
 """
-function passivity_clamp!(knms_total, σ_range, N_σ)
+function passivity_clamp!(knms_total, σ_range, N_σ, heating=nothing)
     for i in 1:N_σ
-        if sign(σ_range[i]) * imag(knms_total[i]) > 0
+        violates = sign(σ_range[i]) * imag(knms_total[i]) > 0
+        if heating !== nothing && (violates || iszero(σ_range[i]))
+            heating.prf[i, :] .= 0
+            for channel in (heating.mμ, heating.mκ, heating.ml, heating.mf, heating.md)
+                channel[i, :, :, :] .= 0
+            end
+        end
+        if violates
             @warn "Passivity violated at frequency index $i after all segment combinations (Im(k2)=$(imag(knms_total[i])), sigma=$(σ_range[i])). Clamping to zero." maxlog=10
             knms_total[i] = precc(real(knms_total[i]), 0.0)
         end

@@ -26,7 +26,7 @@ using NCDatasets
     work = [Obliqua.mode_power(2, σ[i], -imag(k[i]), 1.0, R) for i in 1:3]
     prf = [work[i] / sum(dv) for i in 1:3, _ in 1:2]
     maps() = reshape(copy(prf), 3, 1, 1, 2)
-    out = (kT = reshape(k, 3, 1), kL = zeros(ComplexF64, 3, 1), prf = prf, mμ = maps(), mκ = 0 .* maps(),
+    out = (heat0d = false, kT = reshape(k, 3, 1), kL = zeros(ComplexF64, 3, 1), prf = prf, mμ = maps(), mκ = 0 .* maps(),
            ml = 0 .* maps(), mf = 0 .* maps(), md = 0 .* maps())
     dir = mktempdir()
     p, b = (N_layers = 2, r = r, ρ = ρ), (R = R, dv = dv)
