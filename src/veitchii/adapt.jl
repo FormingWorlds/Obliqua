@@ -168,7 +168,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     # and quadrature together)
     z2 = [emb2[i] === nothing ? y2[offs[i]+1:offs[i+1]] : emb2[i] * y2[offs[i]+1:offs[i+1]] for i in 1:N2]
     ys2, ws2 = face_states(fs2, z2, ch)
-    sol2 = (k = k2, y = ys2[1], w = ws2[1], ys = ys2, ws = ws2, z = z2, chain = ch, cellinfo = cellinfo2,
+    sol2 = (k = k2, y = ys2[1], w = ws2[1], ys = ys2, ws = ws2, z = z2, chain = ch, cellinfo = cellinfo2, A = A2,
             nfast = nfast2, rule = cell_rule, ts = toroidal_states(fs2, z2, ch))
     H = face_heating(fs, sol, n); H2 = face_heating(fs2, sol2, n)
     cellP(Hx) = (Hx.shear .+ Hx.bulk .+ Hx.darcy .+ Hx.drag) .* (4π / 3) .* (Hx.r_cells[2:end] .^ 3 .- Hx.r_cells[1:end-1] .^ 3)
@@ -190,10 +190,8 @@ function simpson_stage(fs, sol, i::Int, ch::Chain)
     fg = fs.grid; sc = fs.scales
     P = fs.pieces[fg.piece[i+1]]
     P.cls === :inviscid && return inviscid_frame_stage(fs, sol, i, ch)
-    ωs = fs.σ / sc.ω0; kw = (inertial_terms = fs.inertial_terms,)
     h = (fg.r[i+1] - fg.r[i]) / sc.R0
-    Aa = node_matrix(fs.mat[i], fg.r[i], P.cls, ωs, ch, sc; kw...)
-    Ab = node_matrix(fs.mat[i+1], fg.r[i+1], P.cls, ωs, ch, sc; kw...)
+    Aa = sol.A[i]; Ab = sol.A[i+1]
     za = sol.z[i]; zb = sol.z[i+1]
     return 0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb)
 end

@@ -408,7 +408,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr))
-            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb)
+            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, copy(cd.Ba), copy(cd.Bm),
+                                     copy(cd.Bb))
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
@@ -443,8 +444,8 @@ embed_deriv(H, Hp, v, vp, slow, fast) = (z = zeros(ComplexF64, length(slow) + le
     slaved_cell_heating(fs, sol, i, inf, n, ω) -> 4-vector
 
 Heating channels of a cell between two slaved nodes: Simpson's rule on the reduced states (Hermite-Simpson stage
-value at the midpoint, x' = B x), embedded into the full state at each point, with the derivative of the fast part
-H' x + H x' (H' inside the cell, quadratic through the nodes and the midpoint).
+value at the midpoint, x' = B x with the cell's reduced matrices), embedded into the full state at each point, with
+the derivative of the fast part H' x + H x' (H' inside the cell, quadratic through the nodes and the midpoint).
 """
 function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
     fg = fs.grid; m = fs.material; sc = fs.scales
@@ -455,11 +456,8 @@ function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
     ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
     h = inf.h
     mts = (fs.mat[i], material_at(m, rm, P), fs.mat[i+1])
-    ωs = fs.σ / sc.ω0
-    ss = SlaveSpec(cls, ch)
     Hs = (inf.Ha, inf.Hm, inf.Hb)
-    Bs = [greduced(GPoint(node_matrix(mts[q], r, cls, ωs, ch, sc; inertial_terms = fs.inertial_terms), ss), ss,
-                   Hs[q]) for (q, r) in ((1, ra), (2, rm), (3, rb))]
+    Bs = (inf.Ba, inf.Bm, inf.Bb)
     Hps = cell_derivs(Hs..., h)
     # Hermite-Simpson stage value at the midpoint
     xa = sol.z[i][inf.slow]; xb = sol.z[i+1][inf.slow]
@@ -585,18 +583,12 @@ function decoupled_stage(sol, i::Int, inf)
 end
 
 """
-    slaved_stage(fs, sol, i, inf, n) -> non-dimensional full state
+    slaved_stage(sol, i, inf) -> non-dimensional full state
 
 Value of the slaved cell i at its midpoint: Hermite-Simpson stage value of x, embedded with the midpoint map.
 """
-function slaved_stage(fs, sol, i::Int, inf, n)
-    fg = fs.grid; sc = fs.scales
-    ch = as_chain(n)
-    ωs = fs.σ / sc.ω0
-    ss = SlaveSpec(inf.cls, ch)
-    B(q, H) = greduced(GPoint(node_matrix(fs.mat[q], fg.r[q], inf.cls, ωs, ch, sc; inertial_terms = fs.inertial_terms),
-                              ss), ss, H)
+function slaved_stage(sol, i::Int, inf)
     xa = sol.z[i][inf.slow]; xb = sol.z[i+1][inf.slow]
-    xm = 0.5 .* (xa .+ xb) .+ (inf.h / 8) .* (B(i, inf.Ha) * xa .- B(i + 1, inf.Hb) * xb)
+    xm = 0.5 .* (xa .+ xb) .+ (inf.h / 8) .* (inf.Ba * xa .- inf.Bb * xb)
     return embed_state(inf.Hm, xm, inf.slow, inf.fast)
 end

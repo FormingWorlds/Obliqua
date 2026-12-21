@@ -214,9 +214,8 @@ function simpson_cell_heating(fs, sol, i::Int, n, ω::Real)
     ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
     h = (rb - ra) / sc.R0
     mts = (fs.mat[i], material_at(m, rm, P), fs.mat[i+1])
-    Aa = node_matrix(mts[1], ra, P.cls, ωs, ch, sc; kw...)
+    Aa = sol.A[i]; Ab = sol.A[i+1]
     Am = node_matrix(mts[2], rm, P.cls, ωs, ch, sc; kw...)
-    Ab = node_matrix(mts[3], rb, P.cls, ωs, ch, sc; kw...)
     za = sol.z[i]; zb = sol.z[i+1]
     zm = 0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb)   # Hermite-Simpson stage value
     out = zeros(4)

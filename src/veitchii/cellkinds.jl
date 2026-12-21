@@ -25,8 +25,8 @@ struct InviscidCell <: GapCell end
 """
     SlavedCell
 
-Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow`), with the slaving maps of the cell
-at a, m and b (`Ha`, `Hm`, `Hb`), class `cls` and non-dimensional size `h`.
+Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow`), with the slaving maps (`Ha`, `Hm`,
+`Hb`) and reduced matrices (`Ba`, `Bm`, `Bb`) of the cell at a, m and b, class `cls` and non-dimensional size `h`.
 """
 struct SlavedCell <: GapCell
     cls::Symbol
@@ -36,6 +36,9 @@ struct SlavedCell <: GapCell
     Ha::Matrix{ComplexF64}
     Hm::Matrix{ComplexF64}
     Hb::Matrix{ComplexF64}
+    Ba::Matrix{ComplexF64}
+    Bm::Matrix{ComplexF64}
+    Bb::Matrix{ComplexF64}
 end
 
 """
@@ -87,7 +90,7 @@ Value of the solution of gap i at its midpoint by the rule of its kind (the prol
 """
 cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch) = simpson_stage(fs, sol, i, ch)
 cell_stage(::InviscidCell, fs, sol, i::Int, ch) = inviscid_frame_stage(fs, sol, i, ch)
-cell_stage(c::SlavedCell, fs, sol, i::Int, ch) = slaved_stage(fs, sol, i, c, ch)
+cell_stage(c::SlavedCell, fs, sol, i::Int, ch) = slaved_stage(sol, i, c)
 cell_stage(c::EndCell, fs, sol, i::Int, ch) = decoupled_stage(sol, i, c)
 
 """

@@ -302,7 +302,7 @@ stable as a band LU of the whole system) or :auto (:pivoted when a node has more
 NamedTuple: `k`, `h` (Love numbers at R), `y` (8 x N physical node profiles, standard order U, V, y3, y4, Phi, Psi,
 P, R; R = W / phi at mush nodes), `w` (melt flux W at the nodes, zero elsewhere), `z` (non-dimensional node states),
 `r` (node radii), `types`, `finite`, `r_top`, `nfast` (fast modes per gap of a fitted cell, else 0), `cellinfo`
-(per gap: its kind, `GapCell`, with the data its heating needs), `slaving` (per-node slaving data), `rule`, `n`;
+(per gap: its kind, `GapCell`, with the data its heating needs), `A` (node matrices), `slaving` (per-node slaving data), `rule`, `n`;
 for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, default [n]; block order as given) also
 `chain`, `ks`, `hs`, `ys`, `ws` per degree, `ts` (toroidal W and T per toroidal degree, 2 x N), and `k`, `h`, `y`,
 `w` are those of degree n.
@@ -348,5 +348,5 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
             finite = all(isfinite, z[N]), r_top = fg.r[N], core = core_info, nfast = nfast, cellinfo = cellinfo,
-            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag)
+            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag, A = A)
 end
