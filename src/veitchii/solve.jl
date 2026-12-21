@@ -20,7 +20,8 @@ Keywords that select a physical limit (`drag`, `radial_inertia`, `porosity_thres
 `fluid_class`, `buried_class`) are explained in the docs, Reference > Model overview. The others set the grid
 (`dr_min`, `dr_max`, `min_cells`), the interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`,
 `fluid_criterion`) and the material profile (`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant
-per layer, `:interpolated` for tests).
+per layer, `:interpolated` for tests). With `nodes` (radii) the grid is built from them as in `with_nodes`, else from
+`dr_min`, `dr_max`.
 
 # Returns
 NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundaries), `grid` (FaceGrid), `mat` (material
@@ -34,7 +35,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                    slip::Symbol = :freeslip, pores::Symbol = :open, visc_fluid::Real = 1e8,
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
                    drag::Symbol = :horizontal, radial_inertia::Bool = true, profile::Symbol = :limited,
-                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off)
+                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off, nodes = nothing)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
@@ -54,15 +55,8 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
     m = material(p)
     pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class)
-    fg = face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells))
-
-    # material of every node, one-sided at the breakpoints (each node belongs to one piece)
-    mat = Vector{MaterialAt}(undef, length(fg.r))
-    for (i, x) in enumerate(fg.r)
-        P = pieces[fg.piece[i]]
-        inward = x == P.lo ? 1e-9 * (P.hi - P.lo) : x == P.hi ? -1e-9 * (P.hi - P.lo) : 0.0
-        mat[i] = material_at(m, x, P; inward = inward)
-    end
+    fg = nodes === nothing ? face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells)) : nodes_grid(pieces, nodes)
+    mat = node_materials(m, pieces, fg)
     check_arg(!any(i -> fg.types[i] === :fluid && iszero(mat[i].μ), eachindex(mat)),
               "face_spec: a fluid node has a zero shear modulus (give the melt μ and η)")
 

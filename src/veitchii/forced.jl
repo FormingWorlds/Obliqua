@@ -9,14 +9,15 @@
 #      `grid_tol`, `grid_edges`, cache key `outpath`, and `kw` (keywords of `face_spec`)
 
 """
-    face_spec_at(ω, p, o)
+    face_spec_at(ω, p, o; nodes=nothing)
 
-Face-node specification of the interior `p` at frequency ω > 0 on the grid spacing of `o.kw` (dr_min, dr_max).
+Face-node specification of the interior `p` at frequency ω > 0 on the node radii `nodes`, or on the grid spacing of
+`o.kw` (dr_min, dr_max) without them.
 """
-function face_spec_at(ω::Float64, p, o)
+function face_spec_at(ω::Float64, p, o; nodes = nothing)
     μc, κc, κdc, μ_core, κ_core = o.moduli(ω)
     return face_spec(ω, p.r, p.ρ, p.η, μc, κc, κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, μ_core, κ_core;
-                     o.kw...)
+                     o.kw..., nodes = nodes)
 end
 
 
@@ -66,7 +67,7 @@ chain) where `relaxes_static(o)`, else the face solve at 1e-14 rad/s.
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static = σ < 1e-18
     ω = static ? 1e-14 : σ
-    fs = face_spec_at(ω, p, o)
+    fs = face_spec_at(ω, p, o; nodes = radii)
     Nl = length(p.ρ)
     if static && relaxes_static(o)
         k0 = equilibrium_k(fs.material.p, fs.ρ_core, n)
@@ -75,7 +76,6 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     end
     static && @warn "Veitchii: shear modulus left at zero frequency or a core that is not liquid; the static " *
                     "response is the face solve at 1e-14 rad/s" maxlog = 1
-    radii === nothing || (fs = with_nodes(fs, radii))
     # matrices from a pooled workspace; the solution refers to them, so only the heating and k are used after
     w = take_work()
     c = try

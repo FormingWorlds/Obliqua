@@ -217,10 +217,14 @@ or interior, whose pieces may differ): inside every piece of fs the radii strict
 added; radii within `merge_tol` [m] of a breakpoint or of each other are dropped. Pieces left without an inner radius
 are one cell.
 """
-function with_nodes(fs, radii::AbstractVector{<:Real}; merge_tol::Real = 1.0)
+with_nodes(fs, radii::AbstractVector{<:Real}; merge_tol::Real = 1.0) =
+    with_grid(fs, nodes_grid(fs.pieces, radii; merge_tol = merge_tol))
+
+# face grid of the pieces from the node radii `radii`, as `with_nodes`
+function nodes_grid(pieces::Vector{ColumnPiece}, radii::AbstractVector{<:Real}; merge_tol::Real = 1.0)
     rs = sort(unique(Float64.(radii)))
-    xs = Vector{Vector{Float64}}(undef, length(fs.pieces))
-    for (j, P) in enumerate(fs.pieces)
+    xs = Vector{Vector{Float64}}(undef, length(pieces))
+    for (j, P) in enumerate(pieces)
         x = [P.lo]
         for v in rs
             (P.lo + merge_tol < v < P.hi - merge_tol && v > x[end] + merge_tol) && push!(x, v)
@@ -228,7 +232,7 @@ function with_nodes(fs, radii::AbstractVector{<:Real}; merge_tol::Real = 1.0)
         push!(x, P.hi)
         xs[j] = x
     end
-    return with_grid(fs, grid_from_nodes(fs.pieces, xs))
+    return grid_from_nodes(pieces, xs)
 end
 
 """

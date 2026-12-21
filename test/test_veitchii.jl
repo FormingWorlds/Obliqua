@@ -897,6 +897,12 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
                                   goal = (:imk, :heat, :layers), edges = edges, layer_tol = 1e-4)
         fk = FC.with_nodes(mk(3000, 30000), radii)
         @test all(e -> any(x -> abs(x - e) <= 1.0, fk.grid.r), edges)
+        # the spec built on the nodes directly is the same as the default spec moved to them
+        si = stack_inputs(1e-5)
+        fn = FC.face_spec(1e-5, si.r, si.ρ, si.η, si.μ, si.κc, si.κdc, si.κl, si.ηl, si.ϕ, si.k, si.m_core, si.ρ_core,
+                          si.μ_core, si.κ_core; face_kw(3000, 30000)..., nodes = radii)
+        @test fn.grid.r == fk.grid.r && fn.grid.link == fk.grid.link && fn.grid.types == fk.grid.types
+        @test fn.mat == fk.mat && fn.grid.r != mk(3000, 30000).grid.r
         sk = FC.face_solve_column(fk; n = 2, cell_rule = :slaved)
         Lk = FC.layer_heating(sk.heating, edges); Lr = FC.layer_heating(reff.heating, edges)
         @test maximum(abs.(Lk .- Lr)) < 1e-5 * reff.heating.P_total
