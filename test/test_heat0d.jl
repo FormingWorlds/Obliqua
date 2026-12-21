@@ -67,14 +67,17 @@ end
 end
 
 @testset "Integrated power after forcing" begin
-    @test isnothing(Obliqua.check_tidal_power(0., 0., true))
-    @test isnothing(Obliqua.check_tidal_power(1., 1 + 9e-11, true))
-    @test isnothing(Obliqua.check_tidal_power(1., 2., false))
-    @test_throws DomainError Obliqua.check_tidal_power(1., 1 + 2e-10, true)
-    @test_throws DomainError Obliqua.check_tidal_power(0., 1e-30, true)
+    check(bulk, profile, enforce) = Obliqua.check_tidal_power(bulk, profile, enforce, [profile], [1.])
+    @test isnothing(Obliqua.check_tidal_power(4., 4., true, [-1e-10, 4 + 3e-10], [3., 1.]))
+    @test_throws DomainError Obliqua.check_tidal_power(0., 0., false, [-1e-30, 1e-30], [1., 1.])
+    @test isnothing(check(0., 0., true))
+    @test isnothing(check(1., 1 + 9e-11, true))
+    @test isnothing(check(1., 2., false))
+    @test_throws DomainError check(1., 1 + 2e-10, true)
+    @test_throws DomainError check(0., 1e-30, true)
     for invalid in (-1., Inf, NaN)
-        @test_throws DomainError Obliqua.check_tidal_power(invalid, 1., false)
-        @test_throws DomainError Obliqua.check_tidal_power(1., invalid, false)
+        @test_throws DomainError check(invalid, 1., false)
+        @test_throws DomainError check(1., invalid, false)
     end
 end
 
