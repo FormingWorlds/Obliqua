@@ -13,6 +13,16 @@ stack!(out, segs) = Obliqua.stack_segments!(out, segs, [(i, i) for i in eachinde
 @testset "stacking" begin
     k1, k2, kL = 0.3 - 0.01im, 0.5 - 0.02im, -0.2 + 0.005im
 
+    @testset "Heating after the passivity fallback" begin
+        a, b = 0.5 + 0.125im, 0.25 + 0.125im
+        out = stack_out([a, b], [0., 0.]; heat0d=true)
+        k = only(stack!(out, ["solid", "fluid"]))
+        expected = a + (1 - 2a / 3) * b
+        @test k ≈ expected
+        @test vec(out.prf) ≈ fill(imag(expected) / imag(a + b), 2)
+        @test vec(out.md) ≈ vec(out.prf)
+    end
+
     @testset "one segment: unchanged" begin
         out = stack_out([k1], [kL])
         @test stack!(out, ["solid"]) == [k1]
