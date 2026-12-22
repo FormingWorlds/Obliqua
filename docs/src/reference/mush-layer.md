@@ -21,11 +21,11 @@ where:
 
 
 #### 2. Inferring Love Numbers
-To remain consistent with the energy dissipation within the global model, the imaginary part of the Tidal Love number $k_2^T$ is inferred directly from the generated power profile. For a shell with volume $V_s$, the contribution to the complex Love number is:
+To remain consistent with the energy dissipation within the global model, the imaginary part of the tidal Love number $k_n^T$ of degree $n$ is inferred directly from the generated power profile. For a shell with volume $V_s$ and heating $P_s$, in a planet of radius $R$ at forcing frequency $\omega$, the contribution to the complex Love number is:
 
-$$\text{Im}(k_{2,s}^T) = -\frac{5 R \omega}{8\pi G} (P_s V_s)$$
+$$\text{Im}(k_{n,s}^T) = -\frac{8\pi G}{(2n+1) R \omega} (P_s V_s)$$
 
-The total $k_2^T$ for the segment is the sum of these contributions across all radial shells. Note that in this interpolation mode, the load Love number $k_2^L$ is typically returned as zero (or ignored) as the model focuses purely on energy dissipation rather than structural loading response.
+The total $k_n^T$ for the segment is the sum of these contributions across all radial shells. At zero forcing frequency the heating and $k_n^T$ are zero. Note that in this interpolation mode, the load Love number $k_n^L$ is returned as zero, as the model focuses purely on energy dissipation rather than structural loading response.
 
 ---
 
