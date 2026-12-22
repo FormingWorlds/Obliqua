@@ -79,6 +79,7 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
         give_work(w)
     end
     k = ComplexF64(c.k)
+    static || record_peak!(o, σ, chain, k)
     if static
         return (k=ComplexF64(real(k), 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
                 passive=true, finite=isfinite(k))
@@ -107,6 +108,46 @@ const GRIDS_LOCK = ReentrantLock()
 const GRID_NMAX = 6
 
 """
+    PEAKS
+
+Per output folder and kind of chain (order m and sign of the spin; (-1, 0) without rotation): the frequency and size of
+the largest |Im k| among the responses of the latest call, extra goal frequencies of the next call's grid.
+"""
+const PEAKS = Dict{String,Dict{Tuple{Int,Int},NTuple{2,Float64}}}()
+const PEAKS_LOCK = ReentrantLock()
+
+# record the response k at σ of `chain` for the grid goal of the next call of the output folder of `o`
+function record_peak!(o, σ::Real, chain, k::Number)
+    hasproperty(o, :outpath) || return nothing
+    kind = chain === nothing ? (-1, 0) : (chain.m, Int(sign(chain.Ω)))
+    a = abs(imag(k))
+    lock(PEAKS_LOCK) do
+        d = get!(() -> Dict{Tuple{Int,Int},NTuple{2,Float64}}(), PEAKS, String(o.outpath))
+        (haskey(d, kind) && d[kind][2] >= a) || (d[kind] = (Float64(σ), a))
+    end
+    return nothing
+end
+
+"""
+    goal_frequencies(σs, peaks=[]) -> Vector{Float64}
+
+Frequencies of the grid goal: up to five spread over |σs| (log-spaced, one per decade, limited to 1e-9 to 1 rad/s), and
+the `peaks` inside that range unless within 2 % of another. Near a resonance Im k changes by the error of the resonance
+frequency times the quality factor, so a forcing frequency there needs its own goal.
+"""
+function goal_frequencies(σs, peaks = Float64[])
+    w = sort(unique(abs.(σs[abs.(σs) .>= 1e-18])))
+    isempty(w) && (w = [1e-6])                              # no dynamic frequency: 1e-6 rad/s
+    lo = clamp(w[1], 1e-9, 1.0); hi = clamp(w[end], lo, 1.0)
+    nb = hi / lo < 10 ? (hi > lo ? 2 : 1) : clamp(ceil(Int, log10(hi / lo)) + 1, 2, 5)
+    band = nb == 1 ? [lo] : collect(exp.(range(log(lo), log(hi), length = nb)))
+    for f in sort(collect(peaks))
+        (lo <= f <= hi && all(b -> abs(f / b - 1) > 0.02, band)) && push!(band, f)
+    end
+    return sort(band)
+end
+
+"""
     grid_chains(axial, n_max; full=true) -> tuple
 
 Chains of degrees the grid is adapted for: degree 2 without rotation (`nothing`), and in a body rotating at `axial`
@@ -123,23 +164,20 @@ end
     column_grid(p, o, σs) -> Vector{Float64}
 
 Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals Im k and the
-total heating) of the chains `o.grid_chains` at up to five frequencies spread over |σs| (log-spaced, limited to 1e-9 to
-1 rad/s). With `o.grid_edges` the interior layer edges stay nodes; without, a cell across an edge is split by its
+total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs| and
+the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges stay nodes; without, a cell across an edge is split by its
 heating densities (`layer_heating`). The first call of an output folder runs three passes from the dr_min / dr_max grid,
 the first two without rotation; later calls one pass from the previous grid (the interior changes little between steps).
 """
 function column_grid(p, o, σs)
-    # sort unique dynamic frequencies
-    w = sort(unique(abs.(σs[abs.(σs) .>= 1e-18])))
-    # if non remain, than use 1e-6 rad/s, arbitrary average
-    isempty(w) && (w = [1e-6])
-    # clamp the band to 1e-9 to 1 rad/s
-    lo = clamp(w[1], 1e-9, 1.0); hi = clamp(w[end], lo, 1.0)
-    # sample up to five log-spaced frequencies over the band, one per decade
-    nb = hi / lo < 10 ? (hi > lo ? 2 : 1) : clamp(ceil(Int, log10(hi / lo)) + 1, 2, 5)
-    band = nb == 1 ? [lo] : exp.(range(log(lo), log(hi), length = nb))
     # grids are cached per output folder
     key = String(o.outpath)
+    # goal frequencies, with the peaks of the latest call (taken here, so that this call records its own)
+    peaks = lock(PEAKS_LOCK) do
+        d = pop!(PEAKS, key, nothing)
+        d === nothing ? Float64[] : [v[1] for v in values(d)]
+    end
+    band = goal_frequencies(σs, peaks)
     # check if there is a previous grid
     prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
     # if the user wants the layer edges to stay nodes, keep them in the next grid
@@ -152,6 +190,6 @@ function column_grid(p, o, σs)
     t = @elapsed radii = adapt(prev === nothing ? adapt(nothing, 2, (nothing,)) : prev, 1, o.grid_chains)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, %d frequencies, %s) in %.2f s", length(radii), o.grid_tol,
-                   nb, prev === nothing ? "3 passes" : "1 pass from the previous grid", t)
+                   length(band), prev === nothing ? "3 passes" : "1 pass from the previous grid", t)
     return radii
 end

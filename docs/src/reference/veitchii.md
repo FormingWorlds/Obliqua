@@ -27,7 +27,9 @@ discretised and how the spectrum is evaluated:
   layer, the drag shear) are eliminated per cell and the slow solution is followed on the cell scale, so the grid does
   not have to resolve boundary layers of a few metres.
 - **Adapted grid.** The node spacing follows a tolerance on Im k and on the total heating (`grid_tol`), estimated at up
-  to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6. The
+  to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and at the
+  frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a resonance,
+  where Im k is sensitive to the resonance frequency). The
   kinks of the profile (layer centres and faces) are not nodes: the error estimate sees them, and the heating of a cell
   across a layer face is split by integrating its density up to the face. The grid of one call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational

@@ -1016,6 +1016,19 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         vol = 4π / 3 .* (rc[2:end] .^ 3 .- rc[1:end-1] .^ 3)
         @test length(q) == size(T, 3)
         @test P4 ≈ c.heating.shear .* vol rtol = 1e-12
+        # a steep cell: the quadratic through densities (1, 0.1, 0.01) dips below zero near its upper end, where it would
+        # give the upper part a negative heating (-0.0108 of a unit cell); that cell is split by volume. A milder one
+        # (1, 0.5, 0.25) keeps the quadratic. Either way no part is negative and the parts add up to the cell
+        @test FC.quadratic_part(1.0, 0.1, 0.01, 1.0) - FC.quadratic_part(1.0, 0.1, 0.01, 0.7) ≈ -0.01077 rtol = 1e-3
+        @test !FC.densities_nonneg([1.0, 0.1, 0.01, 0.0, 0.0]) && FC.densities_nonneg([1.0, 0.5, 0.25, 0.0, 0.0])
+        @test !FC.densities_nonneg([1.0, 0.5, 0.25, -0.1, 0.0])
+        for t in ([1.0, 0.1, 0.01], [1.0, 0.5, 0.25])
+            Tc = zeros(4, 5); Tc[1, 1:3] .= t
+            Pc = (2.0 - 1.0) / 6 * (t[1] + 4t[2] + t[3])
+            parts = [FC.cell_part(Pc, Tc, 0, 1.0, 2.0, lo, hi) for (lo, hi) in ((1.0, 1.7), (1.7, 2.0))]
+            @test all(>=(0), parts)
+            @test sum(parts) ≈ Pc rtol = 1e-14
+        end
     end
 
     @testset "nodes at profile steps and class boundaries, not at kinks" begin
@@ -1025,21 +1038,53 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test count(P -> P.step, fl.pieces) == 1 && length(fl.pieces) == 4
         @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
         @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
-        # the adapted grid needs no node on the kinks: with the passes of a cold start and a warm one it meets its tolerance
-        # (measured 0.67 and 0.22 of it at 1e-3 and 1e-4) with fewer nodes than knots at 1e-3
+        # the adapted grid needs no node on the kinks: as in a run (a cold start of two passes and one more, then one pass
+        # per warm call) it meets its tolerance on every call (measured at most 0.67 and 0.85 of it at 1e-3 and 1e-4 over
+        # a cold and three warm calls), with fewer nodes than knots at 1e-3; at 1e-5 one warm call missed by 1.29
         mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
         ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
+        function missed(r, tol)
+            c = FC.face_solve_column(FC.with_nodes(mk(3000, 30000), r); n = 2, cell_rule = :slaved)
+            return max(abs(imag(c.k) / imag(ref.k) - 1), abs(c.heating.P_total / ref.heating.P_total - 1)) / tol
+        end
         for tol in (1e-3, 1e-4)
-            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 4)
-            f = FC.with_nodes(mk(3000, 30000), radii); c = FC.face_solve_column(f; n = 2, cell_rule = :slaved)
-            @test max(abs(imag(c.k) / imag(ref.k) - 1), abs(c.heating.P_total / ref.heating.P_total - 1)) < tol
-            @test tol < 1e-3 || length(f.grid.r) < length(f.material.p.knots)
+            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
+            e = Float64[]
+            for _ in 1:4
+                radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 1, start = radii)
+                push!(e, missed(radii, tol))
+            end
+            @test all(<(1), e)
+            @test tol < 1e-3 || length(FC.with_nodes(mk(3000, 30000), radii).grid.r) < length(mk(3000, 30000).material.p.knots)
         end
         # chains of the grid goal: the degree alone without rotation, else also m = 2 (both spins) and m = 0, short
         @test FC.grid_chains(0.0, 20) == (nothing,) && FC.grid_chains(1e-4, 0) == (nothing,)
         cs = FC.grid_chains(1e-4, 20)
         @test cs[1] === nothing && [c.m for c in cs[2:end]] == [2, 2, 0] && [sign(c.Ω) for c in cs[2:end]] == [1, -1, 1]
         @test all(c -> maximum(c.degrees) == 6, cs[2:end]) && maximum(FC.grid_chains(1e-4, 4)[2].degrees) == 4
+    end
+
+    @testset "grid goal: spread frequencies and the peaks of the latest call" begin
+        # one frequency per decade over the forcing band (static frequencies left out), the peaks inside the band added
+        # unless within 2 % of another
+        σs = vcat(0.0, -1e-3, collect(exp10.(range(-7, -3, length = 17))))
+        g = FC.goal_frequencies(σs)
+        @test length(g) == 5 && g[1] ≈ 1e-7 && g[end] ≈ 1e-3 && g[3] ≈ 1e-5
+        gp = FC.goal_frequencies(σs, [5e-5, 1.01e-5, 5e-3])
+        @test length(gp) == 6 && any(≈(5e-5), gp) && !any(≈(1.01e-5), gp) && maximum(gp) ≈ 1e-3
+        @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6] && FC.goal_frequencies([0.0]) ≈ [1e-6]
+        # each call records, per kind of chain, the frequency of the largest |Im k|; options without an output folder
+        # record nothing
+        key = "veitchii_peaks_test"; delete!(FC.PEAKS, key)
+        o = (outpath = key,)
+        cp, cm = FC.rotating_chain(2, 2, 4; Ω = 1e-4), FC.rotating_chain(2, 2, 4; Ω = -1e-4)
+        for (σ, k) in ((1e-4, 0.3 - 0.01im), (2e-4, 0.3 - 0.05im), (3e-4, 0.3 + 0.02im))
+            FC.record_peak!(o, σ, nothing, k); FC.record_peak!(o, σ, cp, k / 2)
+        end
+        FC.record_peak!(o, 5e-4, cm, 0.3 - 0.001im); FC.record_peak!((;), 7e-4, nothing, 10.0im)
+        d = FC.PEAKS[key]
+        @test d[(-1, 0)] == (2e-4, 0.05) && d[(2, 1)][1] == 2e-4 && d[(2, -1)] == (5e-4, 0.001) && length(d) == 3
+        delete!(FC.PEAKS, key)
     end
 
     @testset "drag rates per layer: carried like the moduli, applied where dragged" begin
@@ -1256,6 +1301,14 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
         rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
         @test 0.7 < real(rf.k) < 0.9 && imag(rf.k) == 0 && all(iszero, rf.prf)
+        # a dynamic response records its |Im k| for the grid of the next call of its output folder, the static one not
+        key = "veitchii_forced_peak"; delete!(FC.PEAKS, key); op = merge(o, (outpath = key,))
+        FC.forced_response(0.0, p, op, 2, nothing)
+        @test !haskey(FC.PEAKS, key)
+        ra, rb = FC.forced_response(1e-5, p, op, 2, nothing), FC.forced_response(3e-5, p, op, 2, nothing)
+        big = abs(imag(ra.k)) >= abs(imag(rb.k)) ? (1e-5, abs(imag(ra.k))) : (3e-5, abs(imag(rb.k)))
+        @test FC.PEAKS[key][(-1, 0)] == big && abs(imag(ra.k)) != abs(imag(rb.k))
+        delete!(FC.PEAKS, key)
     end
 
     @testset "rotating chains: Coriolis coupling, energy closure, mirror symmetry" begin

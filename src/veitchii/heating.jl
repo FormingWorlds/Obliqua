@@ -284,7 +284,8 @@ end
 Heating of every interior layer [edges[l], edges[l+1]] (W per |U_T|^2) from the face heating `H`, summed over the
 channels or of one `channel` (1 to 4: shear, bulk, Darcy, drag): the cell integrals. A cell across an edge is split by
 integrating the quadratic through its Simpson densities `H.T` up to the edge (an end layer goes to the side of its
-node), and by volume where the cell has none. The parts of a cell add up to its integral.
+node), and by volume where the cell has none or where they go negative. The parts of a cell add up to its integral and
+none is negative.
 """
 function layer_heating(H, edges::AbstractVector{<:Real}; channel::Int = 0)
     rc = H.r_cells
@@ -311,11 +312,23 @@ end
 # integral over [0, s] of the quadratic through (0, t1), (1/2, t2), (1, t3)
 quadratic_part(t1, t2, t3, s) = t1 * (2s^3 / 3 - 1.5s^2 + s) + t2 * (2s^2 - 4s^3 / 3) + t3 * (2s^3 / 3 - 0.5s^2)
 
-# part [lo, hi] of the heating Pc of the cell [a, b] with the densities T of `cell_heating` (NaN: by volume)
+# whether the densities t of a cell (quadratic through t[1:3] on [0, 1], end layers t[4:5]) are nowhere negative, to
+# rounding
+function densities_nonneg(t)
+    tol = -1e-12 * maximum(abs, t)
+    (t[1] < tol || t[3] < tol || t[4] < tol || t[5] < tol) && return false
+    qa = 2t[1] - 4t[2] + 2t[3]; qb = -3t[1] + 4t[2] - t[3]   # t(s) = qa s^2 + qb s + t[1]
+    s = qa > 0 ? -qb / (2qa) : -1.0                         # interior minimum of a convex quadratic
+    return !(0 < s < 1) || t[1] + qb * s + qa * s^2 >= tol
+end
+
+# part [lo, hi] of the heating Pc of the cell [a, b] with the densities T of `cell_heating`: by integrating them, or by
+# volume where the cell has none (NaN) or where they go negative (a steep layer), so that no part is negative
 function cell_part(Pc::Real, T, channel::Int, a::Real, b::Real, lo::Real, hi::Real)
     lo == a && hi == b && return Pc
     isnan(T[1, 1]) && return Pc * (hi^3 - lo^3) / (b^3 - a^3)
     t = channel == 0 ? vec(sum(T, dims = 1)) : T[channel, :]
+    densities_nonneg(t) || return Pc * (hi^3 - lo^3) / (b^3 - a^3)
     sa, sb = (lo - a) / (b - a), (hi - a) / (b - a)
     return (b - a) * (quadratic_part(t[1], t[2], t[3], sb) - quadratic_part(t[1], t[2], t[3], sa)) +
            (lo == a ? t[4] : 0.0) + (hi == b ? t[5] : 0.0)
