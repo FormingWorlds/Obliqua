@@ -382,9 +382,10 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
           dv = b.dv)
     # Veitchii specific config for the column solver
     v = c.veitchii
+    full = v.coriolis === :full
     # optional parameters for the column solver
     ov = (moduli = moduli, visc_l = Float64(c.visc_l), cell_rule = :slaved, grid_tol = v.grid_tol,
-          grid_edges = v.grid_edges, outpath = c.outpath,
+          grid_edges = v.grid_edges, grid_chains = Veitchii.grid_chains(axial, v.n_max; full = full), outpath = c.outpath,
           kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
@@ -395,7 +396,6 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     radii = Veitchii.column_grid(pv, ov, σ_range)
 
     # Coriolis coupling: the chain of degrees of one forced mode
-    full = v.coriolis === :full
     chain(n, m, g) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, v.n_max; Ω = g * axial, full = full)
 
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call

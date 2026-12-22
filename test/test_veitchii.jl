@@ -7,7 +7,7 @@ using Obliqua.constants
 # for any node size), against
 #   1. the layer interpolation of the centre-node column (same values at the same radii) and the exact enclosed mass;
 #   2. class boundaries located on the continuous profile (fluid base, porosity threshold) and the grid built on them
-#      (a node on every knot, a double node at every interface);
+#      (a double node at every interface and profile step; every knot a node before the adaptation);
 #   3. the exact homogeneous sphere: second order with trapezoidal cells, fourth order with Hermite-Simpson cells;
 #   4. a solid | mush | fluid stack: interface conditions, energy theorem, passivity, and agreement with the
 #      centre-node solver of fluid1d_relax (column_spec / column_solve) on fine grids;
@@ -883,7 +883,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         mk(a, b) = face_stack(1e-5, a, b)
         reff = FC.face_solve_column(mk(30, 300); n = 2, cell_rule = :slaved)
         for tol in (1e-5, 1e-6)
-            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
+            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 4)
             sa = FC.face_solve_column(FC.with_nodes(mk(3000, 30000), radii); n = 2, cell_rule = :slaved)
             @test abs(imag(sa.k - reff.k)) / abs(imag(reff.k)) < tol
             @test abs(sa.heating.P_total - reff.heating.P_total) / reff.heating.P_total < tol
@@ -892,7 +892,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :other)
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :layers)
         # heating per interior layer: the layers add up to the total for any edges, and with the edges kept as nodes
-        # no cell straddles one (the layer heating is then the sum of its cells, no volume split)
+        # no cell straddles one (the layer heating is then the sum of its cells)
         st = FC.face_solve_column(mk(3000, 30000); n = 2, cell_rule = :slaved)
         edges = collect(range(st.sol.r[1], st.sol.r[end], length = 13))
         Ll = FC.layer_heating(st.heating, edges)
@@ -980,6 +980,66 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
                                                         bt)
         @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 4), B1, Cu, Du, Cl, Dl, Bt, bt)
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
+    end
+
+    @testset "heating inside cells: fluid cells of fourth order, layers across cells" begin
+        # solid | fluid stack: heating of the fluid cells against a 30 m grid. The quadratic rule falls with the fourth
+        # power of the cell size (measured 3.0e-9, 3.4e-11 at 1000, 300 m), midpoint values and node differences on the
+        # same solution with the second (6.9e-6, 7.5e-7)
+        s = stack_inputs(1e-4)
+        mk(a) = FC.face_spec(1e-4, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                             s.κ_core; merge(face_kw(a, 10a), (porosity_thresh = 1.0,))...)
+        ch = FC.Chain(2)
+        fluidcells(fs) = [i for i in eachindex(fs.grid.link) if !fs.grid.link[i] && fs.grid.types[i+1] === :fluid]
+        heat(rule, fs, sol) = sum(sum(rule(fs, sol, i, ch, fs.σ)) for i in fluidcells(fs))
+        fr = mk(30); ref = heat(FC.fluid_cell_heating, fr, FC.face_solve(fr, 2; cell_rule = :slaved))
+        errs = map((1000, 300)) do a
+            fs = mk(a); sol = FC.face_solve(fs, 2; cell_rule = :slaved)
+            (abs(heat(FC.fluid_cell_heating, fs, sol) / ref - 1), abs(heat(FC.midpoint_cell_heating, fs, sol) / ref - 1))
+        end
+        @test errs[1][1] < 1e-8 && errs[1][1] / errs[2][1] > 40
+        @test errs[1][2] > 1e-6 && errs[1][2] / errs[2][2] < 20
+        # layers whose edges are not nodes (solid | mush | fluid stack): a cell across an edge is split by its densities
+        # (measured 6.8e-6 of the total), much closer than by volume (2.9e-4); the parts add up to the total
+        c = FC.face_solve_column(face_stack(1e-5, 3000, 30000); n = 2, cell_rule = :slaved)
+        cr = FC.face_solve_column(face_stack(1e-5, 100, 1000); n = 2, cell_rule = :slaved)
+        edges = collect(range(c.sol.r[1], c.sol.r[end], length = 38))
+        L, Lr = FC.layer_heating(c.heating, edges), FC.layer_heating(cr.heating, edges)
+        byvol = merge(c.heating, (T = fill(NaN, size(c.heating.T)),))
+        err(x) = maximum(abs.(x .- Lr)) / sum(Lr)
+        @test err(L) < 2e-5 && err(FC.layer_heating(byvol, edges)) > 1e-4
+        @test sum(L) ≈ c.heating.P_total rtol = 1e-12
+        @test sum(FC.face_channel_powers(c.heating, edges)) ≈ c.heating.P_total rtol = 1e-12
+        # the densities of a cell integrate to its channels, end layers included
+        rc = c.heating.r_cells; T = c.heating.T; q = [i for i in axes(T, 3) if !isnan(T[1, 1, i])]
+        P4 = [(rc[i+1] - rc[i]) / 6 * (T[1, 1, i] + 4T[1, 2, i] + T[1, 3, i]) + T[1, 4, i] + T[1, 5, i] for i in q]
+        vol = 4π / 3 .* (rc[2:end] .^ 3 .- rc[1:end-1] .^ 3)
+        @test length(q) == size(T, 3)
+        @test P4 ≈ c.heating.shear .* vol rtol = 1e-12
+    end
+
+    @testset "nodes at profile steps and class boundaries, not at kinks" begin
+        # breakpoints: the steps of the profile and the class boundaries only; the start grid still has every knot
+        fi, fl, fy = (face_stack(1e-5, 3000, 30000; profile = p) for p in (:interpolated, :limited, :layers))
+        @test [P.cls for P in fi.pieces] == [:solid, :mush, :fluid]
+        @test count(P -> P.step, fl.pieces) == 1 && length(fl.pieces) == 4
+        @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
+        @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
+        # the adapted grid needs no node on the kinks: with the passes of a cold start and a warm one it meets its tolerance
+        # (measured 0.67 and 0.22 of it at 1e-3 and 1e-4) with fewer nodes than knots at 1e-3
+        mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
+        ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
+        for tol in (1e-3, 1e-4)
+            radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 4)
+            f = FC.with_nodes(mk(3000, 30000), radii); c = FC.face_solve_column(f; n = 2, cell_rule = :slaved)
+            @test max(abs(imag(c.k) / imag(ref.k) - 1), abs(c.heating.P_total / ref.heating.P_total - 1)) < tol
+            @test tol < 1e-3 || length(f.grid.r) < length(f.material.p.knots)
+        end
+        # chains of the grid goal: the degree alone without rotation, else also m = 2 (both spins) and m = 0, short
+        @test FC.grid_chains(0.0, 20) == (nothing,) && FC.grid_chains(1e-4, 0) == (nothing,)
+        cs = FC.grid_chains(1e-4, 20)
+        @test cs[1] === nothing && [c.m for c in cs[2:end]] == [2, 2, 0] && [sign(c.Ω) for c in cs[2:end]] == [1, -1, 1]
+        @test all(c -> maximum(c.degrees) == 6, cs[2:end]) && maximum(FC.grid_chains(1e-4, 4)[2].degrees) == 4
     end
 
     @testset "drag rates per layer: carried like the moduli, applied where dragged" begin
@@ -1259,12 +1319,12 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         call = ch(1e-4; cor_classes = unique(fs.grid.types))
         @test rel(FC.face_solve(fs, 2; cell_rule = :slaved, chain = call).k, c.k) < 1e-12
         # with the mush (the Coriolis force acts on the mixture, not on the relative melt flow): no work either,
-        # closure error measured 1.25e-3, 1.3e-4, 5.9e-7 at 3000, 1000, 300 m (σ = 5e-5)
+        # closure error measured 1.6e-3, 1.7e-4, 4.2e-6, 6.2e-8 at 3000, 1000, 300, 100 m (σ = 5e-5)
         mstack(ω, a, b) = face_stack(ω, a, b)
         @test count(==(:mush), mstack(5e-5, 1000, 10000).grid.types) > 30
         cmu = [FC.face_solve_column(mstack(5e-5, a, 10a); n = 2, cell_rule = :slaved, chain = c6).closure - 1
                for a in (1000, 300)]
-        @test abs(cmu[2]) < 2e-6 && abs(cmu[1]) / abs(cmu[2]) > 30
+        @test abs(cmu[2]) < 6e-6 && abs(cmu[1]) / abs(cmu[2]) > 30
         # fitted group cells (stiff mush, no node slaved): Ω = 0 heats as the spheroidal degrees (measured 4e-14);
         # rotating, the closure error falls with the cell size (measured -9.2e-5, -1.06e-5 at 3000, 1000 m)
         f0 = FC.face_solve_column(stiff_stack(5e-5, 1000, 10000); n = 2, FIT..., chain = ch(0.0))

@@ -19,7 +19,7 @@ discretised and how the spectrum is evaluated:
   does not depend on the input layer spacing; inside a monotone run of layers the gap at a face is closed (one fraction
   for all quantities, `common.face_closure`), so a front that rises through the layers moves continuously (`veitchii.profile = "limited"`, the default; `"layers"` keeps every
   layer constant, as `fluid1d-relax`). Class boundaries inside a layer interval are located on the profile instead of at the nearest cell face.
-- **Nodes on cell faces.** Every class boundary and every knot of the interpolation is a node; an interface between two
+- **Nodes on cell faces.** Every class boundary and every face where the profile steps is a node; an interface between two
   classes is a pair of nodes at one radius, joined by the interface conditions, and so is a step of the profile inside
   one class (all components continuous), so each cell sees its own side. The core-mantle boundary and the surface
   are nodes, so the core and surface conditions act on node states directly.
@@ -27,7 +27,9 @@ discretised and how the spectrum is evaluated:
   layer, the drag shear) are eliminated per cell and the slow solution is followed on the cell scale, so the grid does
   not have to resolve boundary layers of a few metres.
 - **Adapted grid.** The node spacing follows a tolerance on Im k and on the total heating (`grid_tol`), estimated at up
-  to five frequencies across the spectrum. The grid of one call is the start of the next call of the same output folder.
+  to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6. The
+  kinks of the profile (layer centres and faces) are not nodes: the error estimate sees them, and the heating of a cell
+  across a layer face is split by integrating its density up to the face. The grid of one call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
@@ -55,7 +57,7 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | NAME | DEFAULT | DESCRIPTION |
 | :--- | :--- | :--- |
 | `grid_tol` | `1e-3` | Tolerance of the adapted grid on Im k and on the heating. |
-| `grid_edges` | `true` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
+| `grid_edges` | `false` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`. |
 | `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
@@ -162,7 +164,7 @@ The first call in a Julia session includes about 45 s of compilation.
 
 ## Limits
 
-- With rotation, the grid is still adapted to the non-rotating degree-2 response.
+- With rotation, the grid is adapted to chains up to degree 6, not to the full chains up to `n_max`.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
 - In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the

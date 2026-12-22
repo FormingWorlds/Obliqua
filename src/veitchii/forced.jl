@@ -37,14 +37,7 @@ column_pref(n, σ, R) = (2n + 1) * R * σ / (8π * G)
 Heating power [W] of every interior layer (columns) per channel (rows: shear, bulk, Darcy, drag) from the face heating
 `H`, layers bounded by `edges`.
 """
-function face_channel_powers(H, edges)
-    z = zero(H.shear)
-    out = zeros(Float64, 4, length(edges) - 1)
-    for (j, E) in enumerate((H.shear, H.bulk, H.darcy, H.drag))
-        out[j, :] .= layer_heating((r_cells=H.r_cells, shear=E, bulk=z, darcy=z, drag=z), edges)
-    end
-    return out
-end
+face_channel_powers(H, edges) = permutedims(reduce(hcat, [layer_heating(H, edges; channel = j) for j in 1:4]))
 
 
 """
@@ -109,14 +102,31 @@ const GRIDS = Dict{String,Vector{Float64}}()
 const GRIDS_LOCK = ReentrantLock()
 
 
+# highest degree of the rotating chains in the goal of the adapted grid: longer chains give nearly the same grids at
+# several times the cost of the estimate
+const GRID_NMAX = 6
+
+"""
+    grid_chains(axial, n_max; full=true) -> tuple
+
+Chains of degrees the grid is adapted for: degree 2 without rotation (`nothing`), and in a body rotating at `axial`
+[rad/s] also the degree-2 chains of m = 2 (both signs of the spin) and m = 0 up to degree min(n_max, GRID_NMAX).
+"""
+function grid_chains(axial::Real, n_max::Int; full::Bool = true)
+    (axial == 0 || n_max < 2) && return (nothing,)
+    ch(m, g) = rotating_chain(2, m, min(n_max, GRID_NMAX); Ω = g * axial, full = full)
+    return (nothing, ch(2, 1), ch(2, -1), ch(0, 1))
+end
+
+
 """
     column_grid(p, o, σs) -> Vector{Float64}
 
 Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals Im k and the
-total heating) at up to five frequencies spread over |σs| (log-spaced, limited to 1e-9 to 1 rad/s). With
-`o.grid_edges` the interior layer edges stay nodes, so that the heating of a layer is the sum of its cells. The first
-call of an output folder runs three passes from the dr_min / dr_max grid; later calls one pass from the previous grid
-(the interior changes little between steps).
+total heating) of the chains `o.grid_chains` at up to five frequencies spread over |σs| (log-spaced, limited to 1e-9 to
+1 rad/s). With `o.grid_edges` the interior layer edges stay nodes; without, a cell across an edge is split by its
+heating densities (`layer_heating`). The first call of an output folder runs three passes from the dr_min / dr_max grid,
+the first two without rotation; later calls one pass from the previous grid (the interior changes little between steps).
 """
 function column_grid(p, o, σs)
     # sort unique dynamic frequencies
@@ -134,10 +144,12 @@ function column_grid(p, o, σs)
     prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
     # if the user wants the layer edges to stay nodes, keep them in the next grid
     keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
-    # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid
-    t = @elapsed radii, _ = adapt_nodes(ω -> face_spec_at(ω, p, o), band; tol = o.grid_tol,
-                                        passes = prev === nothing ? 3 : 1, start = prev, keep = keep,
-                                        cell_rule = o.cell_rule)
+    # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
+    # the rotating chains join on the last pass, when the grid is near its size
+    mk(ω) = face_spec_at(ω, p, o)
+    adapt(start, passes, chains) = first(adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
+                                                     keep = keep, chains = chains, cell_rule = o.cell_rule))
+    t = @elapsed radii = adapt(prev === nothing ? adapt(nothing, 2, (nothing,)) : prev, 1, o.grid_chains)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, %d frequencies, %s) in %.2f s", length(radii), o.grid_tol,
                    nb, prev === nothing ? "3 passes" : "1 pass from the previous grid", t)

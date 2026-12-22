@@ -464,13 +464,14 @@ embed_deriv(H, Hp, v, vp, slow, fast) = (z = zeros(ComplexF64, length(slow) + le
                                          z[fast] .= Hp * v .+ H * vp; z)
 
 """
-    slaved_cell_heating(fs, sol, i, inf, n, ω) -> 4-vector
+    slaved_cell_heating(fs, sol, i, inf, n, ω; T=nothing) -> 4-vector
 
 Heating channels of a cell between two slaved nodes: Simpson's rule on the reduced states (Hermite-Simpson stage
 value at the midpoint, x' = B x with the cell's reduced matrices), embedded into the full state at each point, with
-the derivative of the fast part H' x + H x' (H' inside the cell, quadratic through the nodes and the midpoint).
+the derivative of the fast part H' x + H x' (H' inside the cell, quadratic through the nodes and the midpoint). `T`:
+see `cell_heating`.
 """
-function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
+function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real; T = nothing)
     fg = fs.grid; m = fs.material; sc = fs.scales
     ch = as_chain(n); K = nblocks(ch)
     P = fs.pieces[fg.piece[i+1]]
@@ -492,15 +493,17 @@ function slaved_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
         z = embed_state(Hs[q], xq, inf.slow, inf.fast); zp = embed_deriv(Hs[q], Hps[q], xq, xp, inf.slow, inf.fast)
         ys = block_states(z, sl, sc.Sd, mts[q].ϕ, K)
         yps = block_states(zp, sl, sc.Sd, mts[q].ϕ, K)
-        wgt = ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2         # Simpson weight of r^2 dr
+        g = zeros(4)                                        # r^2 times the densities at this point
         for b in 1:K
-            out .+= wgt .* collect(point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous))
+            g .+= r^2 .* point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous)
         end
         for (tt, l) in enumerate(ch.tdeg)
             o = lay.toffs[tt]
             W = sc.Sd[2] * z[o+1]; Wp = sc.Sd[2] * zp[o+1] / sc.R0
-            out .+= wgt .* toroidal_densities(mts[q], r, l, ω, W, Wp)
+            g .+= r^2 .* toroidal_densities(mts[q], r, l, ω, W, Wp)
         end
+        out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) .* g
+        store_densities!(T, q, g)
     end
     return out
 end
@@ -515,14 +518,14 @@ function decoupled_node(y, e, slow, fast)
 end
 
 """
-    decoupled_cell_heating(fs, sol, i, inf, n, ω) -> 4-vector
+    decoupled_cell_heating(fs, sol, i, inf, n, ω; T=nothing) -> 4-vector
 
 Heating channels of a decoupled cell (`decoupled_cell`): Simpson's rule on the slow part (x^ embedded on the slow
 manifold at the nodes and the midpoint) plus the layer at each full node in closed form, as `group_layer_heating`:
 with the layer z~(s) = Q1 exp(T11 s) c (s the distance from the full node into the cell), its full states F Q1 (F =
-[M; I + H M]) and the slow state u at the node, int D(u + f) - D(u) = 2 Re(w' I1 c) + c' X c.
+[M; I + H M]) and the slow state u at the node, int D(u + f) - D(u) = 2 Re(w' I1 c) + c' X c. `T`: see `cell_heating`.
 """
-function decoupled_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
+function decoupled_cell_heating(fs, sol, i::Int, inf, n, ω::Real; T = nothing)
     fg = fs.grid; m = fs.material; sc = fs.scales
     ch = as_chain(n)
     P = fs.pieces[fg.piece[i+1]]
@@ -546,7 +549,9 @@ function decoupled_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
         u = cstate(embed_state(Hs[q], xq, slow, fast), mts[q].ϕ)
         up = cstate(embed_deriv(Hs[q], Hps[q], xq, xp, slow, fast), mts[q].ϕ; scale = sc.R0)
         us[q] = (u, up)
-        out .+= (hp / 6) * (q == 2 ? 4 : 1) * r^2 .* chain_densities(mts[q], r, ch, ω, u, up, porous)
+        g = r^2 .* chain_densities(mts[q], r, ch, ω, u, up, porous)
+        out .+= (hp / 6) * (q == 2 ? 4 : 1) .* g
+        store_densities!(T, q, g)
     end
     # layer at each full node (decaying upward from a, downward from b)
     for (e, zt, q, atf) in ((inf.ea, zta, 1, true), (inf.eb, ztb, 3, false))
@@ -580,6 +585,7 @@ function decoupled_cell_heating(fs, sol, i::Int, inf, n, ω::Real)
             acc[qq] += dot(c, X * c)
         end
         out .+= r^2 .* real.(acc)
+        T === nothing || (T[:, atf ? 4 : 5] .= r^2 .* real.(acc))
     end
     return out
 end

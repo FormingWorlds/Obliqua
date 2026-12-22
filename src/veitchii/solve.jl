@@ -4,7 +4,7 @@
 # flux state W). Differences in the discretisation:
 #   - the material is the interpolated interior profile evaluated at each node (`material_at`), with the class
 #     boundaries located exactly (`column_pieces`) instead of at the nearest cell face of the solver grid;
-#   - nodes sit on the cell faces, every knot of the interpolation and every class boundary is a node, an interface
+#   - nodes sit on the cell faces, every step of the profile and every class boundary is a node, an interface
 #     is a pair of nodes at one radius; the CMB and the surface are nodes, so the core and surface rows act on node
 #     states directly (no extrapolation over a half cell);
 #   - gravity is that of the interpolated density (exact enclosed mass).
@@ -57,7 +57,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
     m = material(p)
     pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class)
-    fg = nodes === nothing ? face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells)) : nodes_grid(pieces, nodes)
+    fg = nodes === nothing ? face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells), knots = p.knots) : nodes_grid(pieces, nodes)
     mat = node_materials(m, pieces, fg)
     check_arg(!any(i -> fg.types[i] === :fluid && iszero(mat[i].μ), eachindex(mat)),
               "face_spec: a fluid node has a zero shear modulus (give the melt μ and η)")

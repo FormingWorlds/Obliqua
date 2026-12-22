@@ -63,25 +63,25 @@ struct EndCell{EA,EB} <: GapCell
 end
 
 """
-    cell_heating(c, fs, sol, i, ch, ω; layer_tol) -> 4 channels
+    cell_heating(c, fs, sol, i, ch, ω; layer_tol, T=nothing) -> 4 channels
 
-Heating of gap i (shear, bulk, Darcy, drag; W per |U_T|^2) by the rule of its kind.
+Heating of gap i (shear, bulk, Darcy, drag; W per |U_T|^2) by the rule of its kind. A rule built on Simpson's rule
+fills the 4 x 5 matrix `T` if given: r^2 times the densities at the lower node, the middle and the upper node, and the
+end layers at the two nodes. The other rules leave it as it is.
 """
-function cell_heating(::PlainCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12)
-    # fluid cells keep the midpoint values and node differences
-    fs.pieces[fs.grid.piece[i+1]].cls === :fluid && return midpoint_cell_heating(fs, sol, i, ch, ω)
-    return simpson_cell_heating(fs, sol, i, ch, ω)
-end
-function cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12)
+cell_heating(::PlainCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    fs.pieces[fs.grid.piece[i+1]].cls === :fluid ? fluid_cell_heating(fs, sol, i, ch, ω; T = T) :
+    simpson_cell_heating(fs, sol, i, ch, ω; T = T)
+function cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing)
     fs.pieces[fs.grid.piece[i+1]].cls === :inviscid && return inviscid_cell_heating(fs, sol, i, ch, ω)
     return midpoint_cell_heating(fs, sol, i, ch, ω)
 end
-cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12) =
+cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     inviscid_cell_heating(fs, sol, i, ch, ω)
-cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12) =
-    slaved_cell_heating(fs, sol, i, c, ch, ω)
-cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12) =
-    decoupled_cell_heating(fs, sol, i, c, ch, ω)
+cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    slaved_cell_heating(fs, sol, i, c, ch, ω; T = T)
+cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    decoupled_cell_heating(fs, sol, i, c, ch, ω; T = T)
 
 """
     cell_stage(c, fs, sol, i, ch) -> non-dimensional full state

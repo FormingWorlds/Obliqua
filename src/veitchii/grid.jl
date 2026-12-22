@@ -28,41 +28,34 @@ struct FaceGrid
 end
 
 """
-    face_grid(pieces, dr_min, dr_max; min_cells=1) -> FaceGrid
+    face_grid(pieces, dr_min, dr_max; min_cells=1, knots=[], tol=1e-9) -> FaceGrid
 
-Nodes on the faces of cells inside each piece, spaced by the exponential law of Obliqua's grid (the number of cells of
-a piece is its share of that grid's cell count, at least `min_cells`, with the cells uniform in the grid coordinate),
-and a double node wherever two neighbouring pieces differ in class, drag or bulk treatment. Other neighbouring pieces
-share their breakpoint node: the material is continuous there (a kink of the interpolation).
+The grid before adaptation: nodes on the faces of cells inside each piece, spaced by the exponential law of Obliqua's
+grid (the number of cells between two breakpoints is their share of that grid's cell count, at least `min_cells`, with
+the cells uniform in the grid coordinate), and a double node wherever two neighbouring pieces differ in class, drag or
+bulk treatment or the profile steps. The `knots` of the profile inside a piece (kinks) are nodes too, unless within
+tol * R of its ends.
 """
-function face_grid(pieces::Vector{ColumnPiece}, dr_min::Real, dr_max::Real; min_cells::Int = 1)
+function face_grid(pieces::Vector{ColumnPiece}, dr_min::Real, dr_max::Real; min_cells::Int = 1,
+                   knots::AbstractVector{<:Real} = Float64[], tol::Real = 1e-9)
     check_arg(dr_max > dr_min > 0, "face_grid: need dr_max > dr_min > 0, got $dr_min, $dr_max")
     rC, R = pieces[1].lo, pieces[end].hi
     a = log(dr_max / dr_min)
     # cells of the exponential grid over the whole column (N faces, N - 1 cells)
     Ncell = Int(ceil((R - rC) / dr_min * a / (exp(a) - 1))) - 1
-    r = Float64[]; pc = Int[]; link = Bool[]
-    for (j, P) in enumerate(pieces)
-        ξlo, ξhi = exp_coordinate(P.lo, rC, R, a), exp_coordinate(P.hi, rC, R, a)
-        nc = max(min_cells, Int(ceil((ξlo - ξhi) * Ncell - 1e-9)))
-        xs = [exp_radius(ξlo + (ξhi - ξlo) * q / nc, rC, R, a) for q in 0:nc]
-        xs[1] = P.lo; xs[end] = P.hi
-        if j == 1
-            append!(r, xs); append!(pc, fill(j, nc + 1)); append!(link, fill(false, nc))
-        else
-            Q = pieces[j-1]
-            if same_treatment(Q, P)
-                # shared node at a kink: continue from the last node
-                append!(r, xs[2:end]); append!(pc, fill(j, nc)); append!(link, fill(false, nc))
-            else
-                # interface (treatment change or profile step): a second node at the breakpoint, joined by a link
-                push!(link, true)
-                append!(r, xs); append!(pc, fill(j, nc + 1)); append!(link, fill(false, nc))
-            end
+    # nodes of each piece: equal steps of the grid coordinate between its ends and the knots inside it
+    xs = map(pieces) do P
+        ks = vcat(P.lo, filter(x -> P.lo + tol * R < x < P.hi - tol * R, knots), P.hi)
+        x = [P.lo]
+        for (lo, hi) in zip(ks[1:end-1], ks[2:end])
+            ξlo, ξhi = exp_coordinate(lo, rC, R, a), exp_coordinate(hi, rC, R, a)
+            nc = max(min_cells, Int(ceil((ξlo - ξhi) * Ncell - 1e-9)))
+            append!(x, exp_radius(ξlo + (ξhi - ξlo) * q / nc, rC, R, a) for q in 1:nc-1)
+            push!(x, hi)
         end
+        x
     end
-    types = [pieces[q].cls for q in pc]
-    return FaceGrid(r, pc, types, link)
+    return grid_from_nodes(pieces, xs)
 end
 
 """

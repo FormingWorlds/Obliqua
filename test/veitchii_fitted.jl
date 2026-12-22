@@ -964,8 +964,9 @@ struct FittedCell <: GapCell
     h
     route::Symbol
 end
-cell_heating(c::FittedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12) =
-    c.nf > 0 ? fitted_cell_heating(fs, sol, i, c, ch, ω; layer_tol = layer_tol) : simpson_cell_heating(fs, sol, i, ch, ω)
+cell_heating(c::FittedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    c.nf > 0 ? fitted_cell_heating(fs, sol, i, c, ch, ω; layer_tol = layer_tol) :
+    simpson_cell_heating(fs, sol, i, ch, ω; T = T)
 cell_stage(c::FittedCell, fs, sol, i::Int, ch) = fitted_stage(fs, sol, i, c)
 cell_cost(c::FittedCell, fitted_cost::Real) = c.nf > 0 ? Float64(fitted_cost) : 1.0
 

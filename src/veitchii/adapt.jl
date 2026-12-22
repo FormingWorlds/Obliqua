@@ -313,19 +313,22 @@ Node radii for a band of forcing frequencies: `make_fs(ω)` builds the face spec
 starting grid), `start` optionally gives starting radii. Each pass estimates the error at every ω on the current radii
 (`with_nodes`, `face_error_estimate`) and builds new radii from the smallest sizes of all of them (`target_sizes`,
 `nodes_from_sizes` over the pieces of the first frequency, whose breakpoints the other frequencies add again).
+`chains` are the chains of degrees every frequency is estimated with (`nothing`: the degree alone, without rotation).
 `keep` are radii that every grid contains (e.g. the edges of the interior layers, so that no cell straddles one and the
-heating of a layer is the sum of its cells). Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and
-to `face_error_estimate`.
+heating of a layer is the sum of its cells). A cell across a kink of the profile has a lower order than the `p` assumed
+in `target_sizes`; the next pass measures that, so tolerances below about 1e-4 need three or four passes. Keyword
+arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to `face_error_estimate`.
 """
 function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = nothing, p::Real = 4,
                      hmin::Real = 10.0, hmax::Real = Inf, goal = (:imk, :heat), min_cells::Int = 1,
                      keep::AbstractVector{<:Real} = Float64[], edges = nothing, layer_floor::Real = 1e-3,
-                     layer_tol::Real = tol, kwargs...)
+                     layer_tol::Real = tol, chains = (nothing,), kwargs...)
     fss = [make_fs(ω) for ω in ωs]
     radii = vcat(start === nothing ? copy(fss[1].grid.r) : collect(Float64, start), keep)
     ests = nothing
     for _ in 1:passes
-        ests = [face_error_estimate(with_nodes(fs, radii); kwargs...) for fs in fss]
+        fsr = [with_nodes(fs, radii) for fs in fss]
+        ests = [face_error_estimate(fs; chain = ch, kwargs...) for fs in fsr for ch in chains]
         sizes = [target_sizes(e; tol = tol, p = p, hmin = hmin, hmax = hmax, goal = goal, edges = edges,
                               layer_floor = layer_floor, layer_tol = layer_tol) for e in ests]
         rC = minimum(P.lo for P in fss[1].pieces); R = maximum(P.hi for P in fss[1].pieces)

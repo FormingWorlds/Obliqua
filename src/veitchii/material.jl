@@ -5,9 +5,9 @@
 # and the parts of the complex moduli) from each centre to the face values on both sides, so a step between
 # uniform layers stays a step at their face and a smooth front moves continuously with the layer values; it does not
 # depend on the input layer spacing for a stepped input. Otherwise the values are interpolated between centres, with
-# steps at the faces marked in `step` (`profile = :layers`: a step at every face). That profile is evaluated here at any radius, so a solver can place its nodes
-# where it needs them. Its derivative jumps at every layer centre and its value may jump at a face ("knots"), so the
-# knots are returned as breakpoints: a node sits on each of them and no cell straddles one.
+# steps at the faces marked in `step` (`profile = :layers`: a step at every face). That profile is evaluated here at any
+# radius, so a solver can place its nodes where it needs them. Its derivative jumps at the layer centres and faces
+# ("knots"); only the faces where its value jumps too are breakpoints (a node on each side, no cell across them).
 #
 # Material classes (fluid, mush, solid) follow the criteria of `column_spec`, evaluated on the continuous profile. Their
 # boundaries are located by bisection and become breakpoints as well, so a class change always falls on a node.
@@ -60,7 +60,7 @@ function layer_profile(r::AbstractVector, ρ::AbstractVector, η::AbstractVector
     st = step === nothing ? fill(false, max(Nl - 1, 0)) : Vector{Bool}(step)
     check_arg(length(st) == max(Nl - 1, 0), "layer_profile: step needs one value per interior face")
     rb = Vector{Float64}(r); rc = 0.5 .* (rb[1:end-1] .+ rb[2:end])
-    # step faces are knots (exact mass, a node on each); with lim every face
+    # step faces are knots (exact mass); with lim every face
     knots = sort(vcat(rb[1], rc, rb[2:end-1][lim ? fill(true, length(st)) : st], rb[end]))
     vals = (Float64.(ρ), Float64.(η), Float64.(ϕ), Float64.(k), Float64.(κl))
     nf = max(Nl - 1, 0)
@@ -372,9 +372,10 @@ end
 """
     column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off) -> (pieces, info)
 
-Breakpoints of the column (knots of the interpolation, the base of the fluid, the base of the drag and the porosity
-threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between them, with
-the class of each piece at its midpoint:
+Breakpoints of the column (the faces where the profile steps, the base of the fluid, the base of the drag and the
+porosity threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between
+them, with the class of each piece at its midpoint. The other knots of the profile are kinks inside a piece; the
+adapted grid resolves them as far as its tolerance asks. Classes:
 - fluid: above the base of the surface-connected fluid-like region (`fluid_like`), class `fluid_class` (`:fluid`, or
   `:inviscid` without shear stress);
 - buried fluid: a fluid-like region below a solid (liquid core, basal ocean). With `buried_class = :off` it is classed
@@ -405,12 +406,19 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
     fth(v) = v.ϕ >= m.porosity_thresh
     r_pore = filter(x -> x < r_fluid, sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
 
-    # breakpoints, merged within tol * R; a crossing within tol of a knot (e.g. at a step face) is the knot
     # faces of buried fluid regions
     r_bur = buried_class === :off ? Float64[] : filter(x -> x < r_fluid, tf)
+    # faces where the profile steps; a step of the drag rates counts where a side of the face is dragged
+    bfl(v) = buried_class !== :off && ffl(v)
+    function steps(x)
+        lo, hi = values_at(m, x; below = true), values_at(m, x)
+        return stepped(lo, hi; rates = x >= r_drag || bfl(lo) || bfl(hi))
+    end
+    kn = vcat(rC, filter(steps, p.rb[2:end-1]), R)
+    # breakpoints, merged within tol * R; a crossing within tol of a step face is the face
     extra = vcat(r_fluid < R ? [r_fluid] : Float64[], r_drag < R ? [r_drag] : Float64[], r_pore, r_bur)
-    extra = filter(x -> all(abs(x - kn) > tol * R for kn in p.knots), extra)
-    bp = sort(vcat(p.knots, extra))
+    extra = filter(x -> all(abs(x - k) > tol * R for k in kn), extra)
+    bp = sort(vcat(kn, extra))
     keep = Float64[bp[1]]
     for x in bp[2:end]
         x - keep[end] > tol * R && push!(keep, x)

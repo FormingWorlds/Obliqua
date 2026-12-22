@@ -3,14 +3,18 @@
 # Channels and normalisation are those of `get_heating_profile_nodal` (shear, Biot bulk, Darcy, drag; shell means per
 # unit forcing). Each channel is a Hermitian quadratic form in the state y and its radial derivative y' at a point
 # (`point_densities`); a cell's heating is its integral times r^2 over the cell:
-#   - trapezoidal solution, and plain fluid cells: midpoint values and node differences (the displacement-based
-#     strain of `strain_parts`; second order). In a fluid y' = A y would divide the tiny Y by mu.
+#   - trapezoidal solution: midpoint values and node differences (the displacement-based strain of `strain_parts`;
+#     second order);
 #   - plain Hermite-Simpson cells in solid and mush pieces: Simpson's rule with the Hermite-Simpson stage value at the
 #     midpoint and y' = A y (fourth order, `simpson_cell_heating`);
+#   - plain Hermite-Simpson cells in fluid pieces: the same rule with the displacement derivatives of the quadratic
+#     through the node and stage values (`fluid_cell_heating`), since y' = A y would divide the tiny Y by mu;
 #   - slaved cells (`slaved_cell_heating`) and decoupled end cells (`decoupled_cell_heating`, slaved.jl): Simpson's
 #     rule on the state rebuilt from the slaving map, plus the end layer in closed form;
 #   - fitted group cells, the tests' reference rule (`fitted_cell_heating`, test/veitchii_fitted.jl): Simpson's rule
 #     on the slow part reconstructed from the slow coordinates, plus the layer of each group in closed form.
+# The rules built on Simpson's rule also store their densities (`T` of `cell_heating`), so that a cell across a layer
+# face is split by integrating them up to the face (`layer_heating`).
 
 """
     point_densities(mt, r, n, ω, y, yp, porous) -> (shear, bulk, darcy, drag)
@@ -90,12 +94,13 @@ function chain_form(mt::MaterialAt, r::Real, ch::Chain, ω::Real, X, Xp, Y, Yp, 
 end
 
 """
-    simpson_cell_heating(fs, sol, i, n, ω) -> 4-vector
+    simpson_cell_heating(fs, sol, i, n, ω; T=nothing) -> 4-vector
 
 Heating channels of a Hermite-Simpson cell without fitted modes in a solid or mush piece: Simpson's rule with the
-Hermite-Simpson stage value at the midpoint and y' = A y, summed over the degree blocks of the chain `n`.
+Hermite-Simpson stage value at the midpoint and y' = A y, summed over the degree blocks of the chain `n`. `T`: see
+`cell_heating`.
 """
-function simpson_cell_heating(fs, sol, i::Int, n, ω::Real)
+function simpson_cell_heating(fs, sol, i::Int, n, ω::Real; T = nothing)
     fg = fs.grid; m = fs.material; sc = fs.scales
     ch = as_chain(n); K = nblocks(ch)
     P = fs.pieces[fg.piece[i+1]]
@@ -115,18 +120,52 @@ function simpson_cell_heating(fs, sol, i::Int, n, ω::Real)
     for (q, (A, z, r)) in enumerate(((Aa, za, ra), (Am, zm, rm), (Ab, zb, rb)))
         ys = block_states(z, sl, sc.Sd, mts[q].ϕ, K)
         yps = block_states(A * z, sl, sc.Sd, mts[q].ϕ, K)
+        g = zeros(4)                                        # r^2 times the densities at this point
         for b in 1:K
-            out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2 .*
-                    collect(point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous))
+            g .+= r^2 .* point_densities(mts[q], r, ch.degrees[b], ω, ys[b], yps[b] ./ sc.R0, porous)
         end
         if ntor(ch) > 0
             lay = block_layout(P.cls, ch); Az = A * z
             for (t, l) in enumerate(ch.tdeg)
                 o = lay.toffs[t]
                 W = sc.Sd[2] * z[o+1]; Wp = sc.Sd[2] * Az[o+1] / sc.R0
-                out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) * r^2 .* toroidal_densities(mts[q], r, l, ω, W, Wp)
+                g .+= r^2 .* toroidal_densities(mts[q], r, l, ω, W, Wp)
             end
         end
+        out .+= ((rb - ra) / 6) * (q == 2 ? 4 : 1) .* g
+        store_densities!(T, q, g)
+    end
+    return out
+end
+
+# densities g (times r^2) of Simpson point q of a cell, kept for `layer_heating`; the end-layer columns start at zero
+store_densities!(::Nothing, q::Int, g) = nothing
+store_densities!(T, q::Int, g) = (q == 1 && (T[:, 4:5] .= 0); T[:, q] .= g; nothing)
+
+"""
+    fluid_cell_heating(fs, sol, i, n, ω; T=nothing) -> 4-vector
+
+Heating channels of a Hermite-Simpson cell of a fluid piece: Simpson's rule on the node and stage states, with the
+displacement derivatives of the quadratic through the three (fourth order). `T`: see `cell_heating`.
+"""
+function fluid_cell_heating(fs, sol, i::Int, n, ω::Real; T = nothing)
+    fg = fs.grid; sc = fs.scales
+    ch = as_chain(n)
+    P = fs.pieces[fg.piece[i+1]]
+    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb); H = rb - ra
+    rs = (ra, rm, rb)
+    mts = (fs.mat[i], material_at(fs.material, rm, P), fs.mat[i+1])
+    zs = (sol.z[i], simpson_stage(fs, sol, i, ch), sol.z[i+1])
+    X = [chain_state(zs[q], P.cls, ch, sc.Sd, mts[q].ϕ) for q in 1:3]
+    D = ((-3, 4, -1), (-1, 0, 1), (1, -4, 3))               # derivative of the quadratic at a, m, b, times H
+    out = zeros(4)
+    for q in 1:3
+        d = D[q] ./ H
+        Xp = (S = [d[1] .* X[1].S[b] .+ d[2] .* X[2].S[b] .+ d[3] .* X[3].S[b] for b in eachindex(X[q].S)],
+              T = d[1] .* X[1].T .+ d[2] .* X[2].T .+ d[3] .* X[3].T)
+        g = rs[q]^2 .* chain_densities(mts[q], rs[q], ch, ω, X[q], Xp, false)
+        out .+= (H / 6) * (q == 2 ? 4 : 1) .* g
+        store_densities!(T, q, g)
     end
     return out
 end
@@ -151,9 +190,9 @@ end
     face_heating(fs, sol, n) -> NamedTuple
 
 Heating of the face-node solution `sol` (face_solve) per cell: fields `r_cells` (cell boundaries without the links,
-for `cell_average`), `shear`, `bulk`, `darcy`, `drag` (shell-mean densities, W m^-3 per |U_T|^2) and `P_total` (W per
-|U_T|^2). The quadrature follows the kind of each cell (`cell_heating`). For a chain of degrees (the
-`chain` of `sol`) the channels are summed over the degrees.
+for `cell_average`), `shear`, `bulk`, `darcy`, `drag` (shell-mean densities, W m^-3 per |U_T|^2), `P_total` (W per
+|U_T|^2) and `T` (4 x 5 x cells, the densities of each cell for `layer_heating`). The quadrature follows the kind of
+each cell (`cell_heating`). For a chain of degrees (the `chain` of `sol`) the channels are summed over the degrees.
 """
 function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
     fg = fs.grid
@@ -162,20 +201,22 @@ function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
     r_cells, cells = cell_faces(fg)
     Nc = length(cells)
     Eμ = zeros(Nc); Eκ = zeros(Nc); El = zeros(Nc); Ed = zeros(Nc)
+    T = fill(NaN, 4, 5, Nc)
     # quadrature by the kind of each cell (cellkinds.jl)
     for (c, i) in enumerate(cells)
-        Eμ[c], Eκ[c], El[c], Ed[c] = cell_heating(sol.cellinfo[i], fs, sol, i, ch, ω; layer_tol = layer_tol)
+        Eμ[c], Eκ[c], El[c], Ed[c] = cell_heating(sol.cellinfo[i], fs, sol, i, ch, ω; layer_tol = layer_tol,
+                                                  T = view(T, :, :, c))
     end
     P_total = sum(Eμ) + sum(Eκ) + sum(El) + sum(Ed)
     dvol = 4π / 3 .* (r_cells[2:end] .^ 3 .- r_cells[1:end-1] .^ 3)
     return (r_cells = r_cells, shear = Eμ ./ dvol, bulk = Eκ ./ dvol, darcy = El ./ dvol, drag = Ed ./ dvol,
-            P_total = P_total)
+            P_total = P_total, T = T)
 end
 
 """
     midpoint_cell_heating(fs, sol, i, ch, ω) -> 4 channels
 
-Heating of a trapezoidal or fluid cell: the midpoint values and the node differences of the node states.
+Heating of a trapezoidal cell: the midpoint values and the node differences of the node states.
 """
 function midpoint_cell_heating(fs, sol, i::Int, ch, ω::Real)
     fg = fs.grid; m = fs.material
@@ -238,14 +279,17 @@ function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :trapezoid, core_
 end
 
 """
-    layer_heating(H, edges) -> Vector{Float64}
+    layer_heating(H, edges; channel=0) -> Vector{Float64}
 
-Heating of every interior layer [edges[l], edges[l+1]] (W per |U_T|^2) from the face heating `H`: the cell integrals,
-split by volume where a cell straddles an edge (as `cell_average`). Exact when every edge is a node of the grid.
+Heating of every interior layer [edges[l], edges[l+1]] (W per |U_T|^2) from the face heating `H`, summed over the
+channels or of one `channel` (1 to 4: shear, bulk, Darcy, drag): the cell integrals. A cell across an edge is split by
+integrating the quadratic through its Simpson densities `H.T` up to the edge (an end layer goes to the side of its
+node), and by volume where the cell has none. The parts of a cell add up to its integral.
 """
-function layer_heating(H, edges::AbstractVector{<:Real})
+function layer_heating(H, edges::AbstractVector{<:Real}; channel::Int = 0)
     rc = H.r_cells
-    P = (H.shear .+ H.bulk .+ H.darcy .+ H.drag) .* (4π / 3) .* (rc[2:end] .^ 3 .- rc[1:end-1] .^ 3)
+    E = channel == 0 ? H.shear .+ H.bulk .+ H.darcy .+ H.drag : (H.shear, H.bulk, H.darcy, H.drag)[channel]
+    P = E .* (4π / 3) .* (rc[2:end] .^ 3 .- rc[1:end-1] .^ 3)
     out = zeros(length(edges) - 1)
     l = 1
     for c in eachindex(P)
@@ -253,13 +297,26 @@ function layer_heating(H, edges::AbstractVector{<:Real})
         while l < length(out) && edges[l+1] <= a
             l += 1
         end
-        # share of the cell in every layer it overlaps, by volume
+        # share of the cell in every layer it overlaps
         q = l
         while q <= length(out) && edges[q] < b
             lo = max(a, edges[q]); hi = min(b, edges[q+1])
-            hi > lo && (out[q] += P[c] * (hi^3 - lo^3) / (b^3 - a^3))
+            hi > lo && (out[q] += cell_part(P[c], view(H.T, :, :, c), channel, a, b, lo, hi))
             q += 1
         end
     end
     return out
+end
+
+# integral over [0, s] of the quadratic through (0, t1), (1/2, t2), (1, t3)
+quadratic_part(t1, t2, t3, s) = t1 * (2s^3 / 3 - 1.5s^2 + s) + t2 * (2s^2 - 4s^3 / 3) + t3 * (2s^3 / 3 - 0.5s^2)
+
+# part [lo, hi] of the heating Pc of the cell [a, b] with the densities T of `cell_heating` (NaN: by volume)
+function cell_part(Pc::Real, T, channel::Int, a::Real, b::Real, lo::Real, hi::Real)
+    lo == a && hi == b && return Pc
+    isnan(T[1, 1]) && return Pc * (hi^3 - lo^3) / (b^3 - a^3)
+    t = channel == 0 ? vec(sum(T, dims = 1)) : T[channel, :]
+    sa, sb = (lo - a) / (b - a), (hi - a) / (b - a)
+    return (b - a) * (quadratic_part(t[1], t[2], t[3], sb) - quadratic_part(t[1], t[2], t[3], sa)) +
+           (lo == a ? t[4] : 0.0) + (hi == b ? t[5] : 0.0)
 end

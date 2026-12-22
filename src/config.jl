@@ -153,7 +153,7 @@ const CONFIG_KEYS = ConfigKey[
     # Veitchii
     ConfigKey(SEC_VE,  "profile",         "limited",   PROFILES,      "",           "veitchii",                          "Limited profile through the layer centres, or constant per layer"),
     ConfigKey(SEC_VE,  "grid_tol",        1e-3,        nothing,       "",           "veitchii",                          "Tolerance of the adapted grid on Im k and the heating"),
-    ConfigKey(SEC_VE,  "grid_edges",      true,        BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
+    ConfigKey(SEC_VE,  "grid_edges",      false,       BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
     ConfigKey(SEC_VE,  "coriolis",        "none",      CORIOLIS,      "",           "veitchii",                          "Coriolis force of the spin: none, full, or traditional (no radial part)"),
     ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force"),
     ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
