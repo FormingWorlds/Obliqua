@@ -26,11 +26,11 @@ using NCDatasets
     work = [Obliqua.mode_power(2, σ[i], -imag(k[i]), 1.0, R) for i in 1:3]
     prf = [work[i] / sum(dv) for i in 1:3, _ in 1:2]
     maps() = reshape(copy(prf), 3, 1, 1, 2)
-    out = (heat0d = false, kT = reshape(k, 3, 1), kL = zeros(ComplexF64, 3, 1), prf = prf, mμ = maps(), mκ = 0 .* maps(),
+    out = (kT = reshape(k, 3, 1), kL = zeros(ComplexF64, 3, 1), prf = prf, mμ = maps(), mκ = 0 .* maps(),
            ml = 0 .* maps(), mf = 0 .* maps(), md = 0 .* maps())
     dir = mktempdir()
     p, b = (N_layers = 2, r = r, ρ = ρ), (R = R, dv = dv)
-    c = (store_3D = false, outpath = dir, time = 7.0)
+    c = (store_3D = false, outpath = dir, time = 7.0, enforce_ec = true)
     heat, P, nmk_out, σ_out, k_out =
         Obliqua.output_spectrum(out, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, c, S_mass, sma)
 
@@ -43,7 +43,7 @@ using NCDatasets
 
     @testset "Net tidal heating in each shell of a 0D stack" begin
         # Keep the total work constant as the inner shell crosses the round-off limit.
-        column = merge(out, (heat0d = true, prf = copy(prf)))
+        column = merge(out, (prf = copy(prf),))
         for enforce in (true, false)
             cfg = merge(c, (time = 8.0, enforce_ec = enforce))
             spectrum() = Obliqua.output_spectrum(column, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, cfg, S_mass, sma)
@@ -67,5 +67,20 @@ using NCDatasets
             @test collect(zip(Array(ds["n"]), Array(ds["m"]), Array(ds["k"]))) == nmk
             @test Array(ds["radius"]) == r
         end
+    end
+end
+
+@testset "check_tidal_power: net power and shell heating" begin
+    check(bulk, profile, enforce) = Obliqua.check_tidal_power(bulk, profile, enforce, [profile], [1.])
+    @test isnothing(Obliqua.check_tidal_power(4., 4., true, [-1e-10, 4 + 3e-10], [3., 1.]))
+    @test_throws DomainError Obliqua.check_tidal_power(0., 0., false, [-1e-30, 1e-30], [1., 1.])
+    @test isnothing(check(0., 0., true))
+    @test isnothing(check(1., 1 + 9e-11, true))
+    @test isnothing(check(1., 2., false))
+    @test_throws DomainError check(1., 1 + 2e-10, true)
+    @test_throws DomainError check(0., 1e-30, true)
+    for invalid in (-1., Inf, NaN)
+        @test_throws DomainError check(invalid, 1., false)
+        @test_throws DomainError check(1., invalid, false)
     end
 end

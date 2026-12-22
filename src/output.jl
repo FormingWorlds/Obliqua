@@ -53,7 +53,7 @@ function output_full_spectrum(out, knms_total, nmk, σ_range, N_σ, segments, is
     P_T_blk = Float64(sum(P_T_1_blk))
     P_T_prf = Float64.([sum(P_T_1_prf[:,j]) for j in 1:size(P_T_1_prf,2)])
     P_T_prf_blk = Float64(sum(dv .* P_T_prf))
-    out.heat0d && check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
+    check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
 
     # angle-integrated channels unless the maps are stored (one-cell maps hold integrated values already)
     (c.store_3D || size(maps[1], 2) == 1) || (maps = integrate_maps(maps...))
@@ -116,7 +116,7 @@ function output_spectrum(out, knms_total, nmk, σ_range, X_hansen, N_σ, segment
     P_T_blk = sum(P_T_s_blk)                                      # total power [W]
     P_T_prf = [sum(P_T_s_prf[:,j]) for j in 1:size(P_T_s_prf,2)]  # heating profile [W m^-3]
     P_T_prf_blk = Float64.(sum(P_T_prf .* dv))
-    out.heat0d && check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
+    check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
 
     maps = (P_T_s_glb_μ, P_T_s_glb_κ, P_T_s_glb_l, P_T_s_glb_f, P_T_s_glb_d)
     # angle-integrated channels unless the maps are stored (one-cell maps hold integrated values already)

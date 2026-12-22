@@ -77,3 +77,23 @@ using Obliqua.solid0d
         @test_throws DimensionMismatch mean_cmu(μc_mismatch, r_mismatch)
     end
 end
+
+
+@testset "run_solid0d heating profile" begin
+    # The 0D model spreads the tidal work of its Love number uniformly over the volume of the segment.
+    G_si = Float64(Obliqua.constants.G)
+    r = Obliqua.prec.(collect(range(5.0e6, 6.0e6, length=5)))
+    dv = 4/3 * π .* (Float64.(r[2:end]).^3 .- Float64.(r[1:end-1]).^3)
+    R = Obliqua.prec(6.4e6)
+    ω = 2π / 3.2e4
+    work(n, ω, k) = (2n + 1) * Float64(R) * ω / (8π * G_si) * -imag(k)   # tidal work at unit forcing [W]
+    for n in (2, 3), s in (1, -1)
+        prf, kT, _ = Obliqua.run_solid0d(s * ω, fill(s == 1 ? complex(6.5e10, 1e9) : complex(6.5e10, -1e9), 4), r, Obliqua.prec(6e24), R; n=n)
+        @test length(prf) == length(r) - 1
+        @test all(x -> x ≈ prf[1], prf)                         # uniform per volume
+        @test sum(prf .* dv) ≈ work(n, s * ω, kT) rtol=1e-12   # integrates to the tidal work
+        @test prf[1] > 0                                         # passive at either sign of ω
+    end
+    prf0, _, _ = Obliqua.run_solid0d(0.0, fill(complex(6.5e10, 1e9), 4), r, Obliqua.prec(6e24), R; n=2)
+    @test all(iszero, prf0)                                      # no work at zero frequency
+end
