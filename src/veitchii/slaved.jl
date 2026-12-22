@@ -427,6 +427,9 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         P = fs.pieces[fg.piece[i+1]]
         if haskey(ends, i)
             Cu[i], Du[i], Cl[i], Dl[i], cellinfo[i] = ends[i]
+        elseif P.cls === :gas
+            Cu[i], Du[i], Cl[i], Dl[i] = gas_cell_rows(fs, A, i, ch)
+            cellinfo[i] = GasCell()
         elseif slaved[i] && slaved[i+1]
             cd = cell_slaving(i)
             ss = cd.ss; Mr = length(ss.slow)

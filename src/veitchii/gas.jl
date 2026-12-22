@@ -1,0 +1,431 @@
+# Gas class (included in module Veitchii): a hydrostatic ideal-gas column above the ground, one more piece of the
+# column (`with_gas`).
+#
+# The gas is the inviscid class with the gas law of radiative relaxation (Newtonian cooling at rate σ_C):
+#     δp = -K_eff ∇·u - S_U U,   K_eff = Γ1 p0 (iσ + σ_C) / (iσ + D σ_C),
+# with D = Γ1 (1 - ∇) and S_U = 0 when the temperature relaxes at fixed pressure (`law = :fixed_p`), and D = Γ1,
+# S_U = Γ1 p0 σ_C (dlnT/dr) / (iσ + Γ1 σ_C) when the Eulerian temperature relaxes (`:eulerian`). Its nodes keep
+# (U, Phi, X, Psi) per degree, as inviscid nodes; their piece has class :gas.
+# The background is the gas's own hydrostatic profile in x = ln(p_s / p) (`GasProfile`), under the net gravity
+# a(r) = GM / r^2 - c r of the mass below the gas and a mean centrifugal term (AGNI's net acceleration). The gas's
+# own mass enters only through the perturbed potential. With c > 0 the radial momentum row gains ρ δ U, δ = a' + 2a/r.
+# Top: the radiation condition of the local, frozen-coefficient column (no incoming free wave; the gas above the top,
+# forced by the tide, can still send energy down) and the potential of a column with no mass above it. Love numbers
+# and the tidal work are referenced to the ground radius R.
+# Not here yet: thermal forcing, the surface flux jump, grid adaptation in the gas, a radiation condition with the
+# Coriolis force (chains take the non-rotating condition per degree).
+
+# ---- profile
+
+"""
+    Pchip(x, y)
+
+Monotone piecewise cubic Hermite interpolant of y(x) (Fritsch-Butland slopes and the end rule of SciPy's
+`PchipInterpolator`). Evaluated by calling it; only inside [x[1], x[end]].
+"""
+struct Pchip
+    x::Vector{Float64}
+    y::Vector{Float64}
+    d::Vector{Float64}
+end
+
+function pchip_edge(h0, h1, m0, m1)
+    d = ((2h0 + h1) * m0 - h0 * m1) / (h0 + h1)
+    sign(d) != sign(m0) && return 0.0
+    (sign(m0) != sign(m1) && abs(d) > 3abs(m0)) && return 3m0
+    return d
+end
+
+function Pchip(x::AbstractVector, y::AbstractVector)
+    n = length(x)
+    check_arg(n >= 2 && length(y) == n && all(diff(x) .> 0), "Pchip: need increasing x and one y per x")
+    h = diff(x); m = diff(y) ./ h
+    d = fill(m[1], n)
+    if n > 2
+        for k in 2:n-1
+            m1, m2 = m[k-1], m[k]
+            if sign(m1) != sign(m2) || m1 == 0 || m2 == 0
+                d[k] = 0.0
+            else
+                w1 = 2h[k] + h[k-1]; w2 = h[k] + 2h[k-1]
+                d[k] = (w1 + w2) / (w1 / m1 + w2 / m2)
+            end
+        end
+        d[1] = pchip_edge(h[1], h[2], m[1], m[2]); d[n] = pchip_edge(h[n-1], h[n-2], m[n-1], m[n-2])
+    end
+    return Pchip(Float64.(x), Float64.(y), d)
+end
+
+# cubic Hermite on [x_j, x_j+1] with end values y and slopes d
+function hermite(x, y, d, t)
+    j = clamp(searchsortedlast(x, t), 1, length(x) - 1)
+    h = x[j+1] - x[j]; s = (t - x[j]) / h
+    return (1 + 2s) * (1 - s)^2 * y[j] + s * (1 - s)^2 * h * d[j] + s^2 * (3 - 2s) * y[j+1] + s^2 * (s - 1) * h * d[j+1]
+end
+(f::Pchip)(t::Real) = hermite(f.x, f.y, f.d, t)
+
+"""
+    GasProfile
+
+Hydrostatic ideal-gas background on levels x = ln(p_s / p) (0 at the ground): temperature, specific gas constant,
+Γ1 and ∇ = dlnT/dlnp as monotone interpolants, the radius r and dr/dx = H at the levels (r between levels by cubic
+Hermite on them), the ground pressure and radius, GM of the mass below the gas and the centrifugal coefficient c.
+"""
+struct GasProfile
+    x::Vector{Float64}
+    T::Pchip
+    Rs::Pchip
+    Γ1::Pchip
+    ∇::Pchip
+    r::Vector{Float64}
+    dr::Vector{Float64}
+    p_s::Float64
+    R::Float64
+    GM::Float64
+    cent::Float64
+end
+
+# dlnT/dx by second-order differences (first order at the ends), as numpy.gradient
+function log_gradient(x, T)
+    n = length(x); f = log.(T); g = similar(f)
+    g[1] = (f[2] - f[1]) / (x[2] - x[1]); g[n] = (f[n] - f[n-1]) / (x[n] - x[n-1])
+    for i in 2:n-1
+        h1 = x[i] - x[i-1]; h2 = x[i+1] - x[i]
+        g[i] = (-h2 / (h1 * (h1 + h2))) * f[i-1] + ((h2 - h1) / (h1 * h2)) * f[i] + (h1 / (h2 * (h1 + h2))) * f[i+1]
+    end
+    return g
+end
+
+"""
+    gas_profile(p, T; Rs, Γ1, nabla=nothing, R, GM, cent=0.0, substeps=16) -> GasProfile
+
+Gas background from levels ordered from the ground up (p decreasing): pressure [Pa], temperature [K], specific gas
+constant [J/kg/K] and Γ1 (numbers or one per level), ∇ (default dlnT/dlnp of T), ground radius R [m], GM [m^3 s^-2]
+of the mass below the gas and the centrifugal coefficient c [s^-2] of a(r) = GM / r^2 - c r. The radius follows
+dr/dx = Rs T / a(r) (RK4, `substeps` per level gap).
+"""
+function gas_profile(p::AbstractVector, T::AbstractVector; Rs, Γ1, nabla = nothing, R::Real, GM::Real,
+                     cent::Real = 0.0, substeps::Integer = 16)
+    n = length(p)
+    check_arg(n >= 3 && length(T) == n, "gas_profile: need at least three levels and one T per level")
+    check_arg(all(diff(p) .< 0) && p[end] > 0, "gas_profile: p must decrease from the ground and stay positive")
+    vec(v, s) = (check_arg(v isa Real || length(v) == n, "gas_profile: $s needs one value per level or one");
+                 v isa Real ? fill(Float64(v), n) : Float64.(v))
+    Rsv, g1v = vec(Rs, "Rs"), vec(Γ1, "Γ1")
+    check_arg(all(>(0), T) && all(>(0), Rsv) && all(>(1), g1v), "gas_profile: need T > 0, Rs > 0, Γ1 > 1")
+    check_arg(R > 0 && GM > 0 && cent >= 0, "gas_profile: need R > 0, GM > 0, cent >= 0")
+    x = log.(p[1] ./ p)
+    nab = nabla === nothing ? -log_gradient(x, T) : vec(nabla, "nabla")
+    fT, fR = Pchip(x, T), Pchip(x, Rsv)
+    accel(r) = GM / r^2 - cent * r
+    f(t, r) = fR(t) * fT(t) / accel(r)
+    r = zeros(n); r[1] = R
+    for j in 1:n-1
+        h = (x[j+1] - x[j]) / substeps; t = x[j]; y = r[j]
+        for _ in 1:substeps
+            k1 = f(t, y); k2 = f(t + h / 2, y + h / 2 * k1)
+            k3 = f(t + h / 2, y + h / 2 * k2); k4 = f(t + h, y + h * k3)
+            y += h / 6 * (k1 + 2k2 + 2k3 + k4); t += h
+        end
+        r[j+1] = y
+    end
+    check_arg(all(>(0), accel.(r)), "gas_profile: the centrifugal term exceeds gravity in the gas")
+    return GasProfile(x, fT, fR, Pchip(x, g1v), Pchip(x, nab), r, [f(x[j], r[j]) for j in 1:n], Float64(p[1]),
+                      Float64(R), Float64(GM), Float64(cent))
+end
+
+gas_radius(gp::GasProfile, x::Real) = hermite(gp.x, gp.r, gp.dr, x)
+
+# x at radius r (Newton on the Hermite radius, from the linear guess in its level gap)
+function gas_x(gp::GasProfile, r::Real)
+    check_arg(gp.r[1] <= r <= gp.r[end] * (1 + 1e-12), "gas_x: r = $r outside the gas profile")
+    j = clamp(searchsortedlast(gp.r, r), 1, length(gp.r) - 1)
+    t = gp.x[j] + (r - gp.r[j]) / (gp.r[j+1] - gp.r[j]) * (gp.x[j+1] - gp.x[j])
+    for _ in 1:20
+        b = gas_background(gp, t)
+        dt = (r - b.r) / b.H
+        t += dt
+        abs(dt) < 1e-14 * max(1.0, abs(t)) && break
+    end
+    return clamp(t, gp.x[1], gp.x[end])
+end
+
+"""
+    gas_background(gp, x) -> NamedTuple
+
+Background at x: radius, T, Rs, Γ1, ∇, net gravity a, the part δ = a' + 2a/r of its gradient not from the mass
+below (-3c), pressure, density and scale height H = Rs T / a.
+"""
+function gas_background(gp::GasProfile, x::Real)
+    T = gp.T(x); Rs = gp.Rs(x)
+    r = gas_radius(gp, x)
+    a = gp.GM / r^2 - gp.cent * r
+    p0 = gp.p_s * exp(-x)
+    return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = gp.∇(x), a = a, δ = -3gp.cent, p0 = p0,
+            ρ = p0 / (Rs * T), H = Rs * T / a)
+end
+
+# ---- gas law and the material of a gas point
+
+"""
+    gas_law(b, σ, σ_C, law) -> (K, S_U)
+
+Effective bulk modulus [Pa] and the source S_U [Pa/m] of the divergence row of background point `b`
+(`gas_background`) at forcing frequency σ and cooling rate σ_C.
+"""
+function gas_law(b, σ::Real, σ_C::Real, law::Symbol)
+    D = law === :fixed_p ? b.Γ1 * (1 - b.∇) : b.Γ1
+    den = 1im * σ + D * σ_C
+    SU = law === :fixed_p ? 0.0im : b.Γ1 * b.p0 * σ_C * (-b.∇ / b.H) / den
+    return b.Γ1 * b.p0 * (1im * σ + σ_C) / den, ComplexF64(SU)
+end
+
+"""
+    GasColumn
+
+The gas of a column: its profile, the cooling rate σ_C(x) [s^-1], the drag rates on the tangential (σ_R) and the
+radial (σ_Rr) motion [s^-1], the relaxation law (`:fixed_p`, `:eulerian`) and the top x_top.
+"""
+struct GasColumn
+    profile::GasProfile
+    σ_C::Function
+    σ_R::Float64
+    σ_Rr::Float64
+    law::Symbol
+    x_top::Float64
+end
+
+"""
+    GasAt
+
+Material of a gas point: the inviscid material (`base`: density, net gravity, K_eff, drag), the source S_U of the
+divergence row and δ of the radial momentum row (`gas_background`).
+"""
+struct GasAt
+    base::MaterialAt
+    ρ::Float64
+    g::Float64
+    Ks::ComplexF64
+    σR::Float64
+    σRr::Float64
+    SU::ComplexF64
+    δ::Float64
+end
+
+function gas_at_x(gc::GasColumn, x::Real, σ::Real; extra_cooling::Real = 0.0)
+    b = gas_background(gc.profile, x)
+    K, SU = gas_law(b, σ, gc.σ_C(x) + extra_cooling, gc.law)
+    base = MaterialAt(b.ρ, b.a, 0.0im, K, K, 0.0im, 0.0, 0.0, 0.0, 0.0, 0.0, gc.σ_R, gc.σ_Rr)
+    return GasAt(base, b.ρ, b.a, K, gc.σ_R, gc.σ_Rr, SU, b.δ)
+end
+gas_at(gc::GasColumn, r::Real, σ::Real) = gas_at_x(gc, gas_x(gc.profile, r), σ)
+
+"""
+    inviscid_parts(mt::GasAt, r, ωs, ch, sc; inertial_terms) -> (A, E)
+
+`inviscid_parts` of the inviscid material with K_eff, plus S_U / K_eff in the U row and ρ δ in the X row of every
+spheroidal block (the tangential map E is that of the inviscid material).
+"""
+function inviscid_parts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
+    P = inviscid_parts(mt.base, r, ωs, ch, sc; inertial_terms = inertial_terms)
+    Sd = sc.Sd
+    for b in 1:nblocks(ch)
+        o = 4(b - 1)
+        P.A[o+1, o+1] += sc.R0 * mt.SU / mt.Ks
+        P.A[o+3, o+1] += sc.R0 * mt.ρ * mt.δ * Sd[1] / Sd[3]
+    end
+    return P
+end
+
+node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc::Scales; inertial_terms::Bool) =
+    inviscid_parts(mt, r, ωs, Chain(n), sc; inertial_terms = inertial_terms).A
+node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool, work = nothing) =
+    inviscid_parts(mt, r, ωs, ch, sc; inertial_terms = inertial_terms).A
+function node_matrix!(X::AbstractMatrix, mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales;
+                      inertial_terms::Bool)
+    A = node_matrix(mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms)
+    M = size(A, 1)
+    X[1:M, 1:M] .= A
+    return X
+end
+
+# ---- the gas piece of a column
+
+has_gas(fs) = haskey(fs, :gas)
+
+"""
+    with_gas(fs, gp; σ_C=0.0, σ_R=0.0, σ_Rr=0.0, law=:fixed_p, x_top=15.0, per_H=20) -> face specification
+
+The column `fs` (face_spec) with a gas piece on top: profile `gp` (its ground radius is the top of `fs`), cooling
+rate σ_C [s^-1] (a number or a function of x), drag rates on the tangential (σ_R) and the radial (σ_Rr) motion
+[s^-1], relaxation `law`, top at x_top scale heights and `per_H` nodes per unit x. The gas cells are
+Hermite-Simpson cells in the buoyancy frame for every cell rule.
+"""
+function with_gas(fs, gp::GasProfile; σ_C = 0.0, σ_R::Real = 0.0, σ_Rr::Real = 0.0, law::Symbol = :fixed_p,
+                  x_top::Real = 15.0, per_H::Real = 20)
+    check_option("with_gas", "law", law, (:fixed_p, :eulerian))
+    check_arg(!has_gas(fs), "with_gas: the column has a gas piece already")
+    check_arg(0 < x_top <= gp.x[end], "with_gas: x_top = $x_top outside the profile (0, $(gp.x[end])]")
+    check_arg(σ_R >= 0 && σ_Rr >= 0 && per_H > 0, "with_gas: need σ_R >= 0, σ_Rr >= 0 and per_H > 0")
+    check_arg(σ_C isa Function || σ_C >= 0, "with_gas: σ_C = $σ_C must be >= 0 (passivity)")
+    R = fs.grid.r[end]
+    check_arg(abs(gp.R - R) <= 1e-9 * R, "with_gas: the profile starts at r = $(gp.R), the column ends at $R")
+    gc = GasColumn(gp, σ_C isa Function ? σ_C : (x -> Float64(σ_C)), Float64(σ_R), Float64(σ_Rr), law, Float64(x_top))
+    nc = max(2, ceil(Int, x_top * per_H))
+    xs = collect(range(0.0, Float64(x_top), length = nc + 1))
+    rg = [gas_radius(gp, x) for x in xs]; rg[1] = R
+    fg = fs.grid; Np = length(fs.pieces)
+    grid = FaceGrid(vcat(fg.r, rg), vcat(fg.piece, fill(Np + 1, nc + 1)), vcat(fg.types, fill(:inviscid, nc + 1)),
+                    vcat(fg.link, true, fill(false, nc)))
+    mat = Vector{Union{MaterialAt,GasAt}}(vcat(fs.mat, [gas_at_x(gc, x, fs.σ) for x in xs]))
+    P = ColumnPiece(R, rg[end], :gas, σ_R > 0 || σ_Rr > 0, false, false, false)
+    return merge(fs, (pieces = vcat(fs.pieces, P), grid = grid, mat = mat, gas = gc))
+end
+
+# forcing potential at the top node for a unit potential at the ground radius, the factor of the Love number at R and
+# the radius the Love number refers to (the top node without a gas piece)
+top_forcing(fs, l::Int) = has_gas(fs) ? (fs.grid.r[end] / fs.gas.profile.R)^l : 1
+love_scale(fs, l::Int) = has_gas(fs) ? (fs.grid.r[end] / fs.gas.profile.R)^(l + 1) : 1
+love_radius(fs) = has_gas(fs) ? fs.gas.profile.R : fs.grid.r[end]
+
+# buoyancy frame coefficients of the gas (inviscid.jl), with the net gravity
+function frame_values(gc::GasColumn, P, r::Real, sc::Scales)
+    b = gas_background(gc.profile, gas_x(gc.profile, r))
+    return b.ρ * b.a / (sc.ρ0 * sc.g0), -4π * (G / sc.G0) * b.ρ / sc.ρ0
+end
+
+"""
+    gas_cell_rows(fs, A, i, ch) -> (Cu, Du, Cl, Dl)
+
+Hermite-Simpson rows of gas cell i -> i+1, condensed in the buoyancy frame of the gas (as `inviscid_cell_rows`).
+"""
+function gas_cell_rows(fs, A::Vector, i::Int, ch::Chain)
+    fg = fs.grid; sc = fs.scales; gc = fs.gas
+    P = fs.pieces[fg.piece[i+1]]
+    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb); h = (rb - ra) / sc.R0
+    fa, fm, fb = cell_frames(gc, P, ra, rb, sc)
+    Am = frame_matrix!(node_matrix(gas_at(gc, rm, fs.σ), rm, :inviscid, fs.σ / sc.ω0, ch, sc;
+                                   inertial_terms = fs.inertial_terms), fm, ch)
+    Aa = frame_matrix!(Matrix(A[i]), fa, ch); Ab = frame_matrix!(Matrix(A[i+1]), fb, ch)
+    Cu, Du, Cl, Dl = simpson_rows(Aa, Am, Ab, h, block_layout(:inviscid, ch).upper, similar(Aa), similar(Aa))
+    frame_rows!(Cu, fa, ch); frame_rows!(Cl, fa, ch); frame_rows!(Du, fb, ch); frame_rows!(Dl, fb, ch)
+    return Cu, Du, Cl, Dl
+end
+
+"Gas cell: Hermite-Simpson in the buoyancy frame of the gas (gas.jl)."
+struct GasCell <: GapCell end
+
+cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    gas_cell_heating(fs, sol, i, ch, ω)
+
+"""
+    gas_cell_heating(fs, sol, i, n, ω) -> 4-vector
+
+Dissipation of gas cell i: the energy flux through its faces (`inviscid_flux`), split into drag (Simpson's rule on
+the tangential and radial motion, the midpoint from the cell's stage value) and the rest, radiative damping, in the
+bulk channel.
+"""
+function gas_cell_heating(fs, sol, i::Int, n, ω::Real)
+    ch = as_chain(n); K = nblocks(ch); sc = fs.scales; Sd = sc.Sd
+    ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
+    total = inviscid_flux(fs, sol, i + 1, ch) - inviscid_flux(fs, sol, i, ch)
+    fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0 || return [0.0, total, 0.0, 0.0]
+    # drag power density r^2 ρ ω^2 (σ_R L |V|^2 + σ_Rr |U|^2) / 2 at a point of state z, material mt
+    function dens(mt, r, z)
+        e = inviscid_parts(mt, r, fs.σ / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).E * z
+        s = sum(l * (l + 1) * abs2(Sd[2] * e[b]) for (b, l) in enumerate(ch.degrees)) +
+            sum((l * (l + 1) * abs2(Sd[2] * e[K+t]) for (t, l) in enumerate(ch.tdeg)); init = 0.0)
+        u = sum(abs2(Sd[1] * z[4(b-1)+1]) for b in 1:K)
+        return 0.5 * r^2 * mt.ρ * ω^2 * (mt.σR * s + mt.σRr * u)
+    end
+    zm = cell_stage(GasCell(), fs, sol, i, ch)
+    drag = (rb - ra) / 6 * (dens(fs.mat[i], ra, sol.z[i]) + 4dens(gas_at(fs.gas, rm, fs.σ), rm, zm) +
+                            dens(fs.mat[i+1], rb, sol.z[i+1]))
+    return [0.0, total - drag, 0.0, drag]
+end
+
+# Hermite-Simpson stage value of gas cell i, formed in the buoyancy frame, as a node state (non-dimensional)
+function cell_stage(::GasCell, fs, sol, i::Int, ch)
+    fg = fs.grid; sc = fs.scales; gc = fs.gas
+    P = fs.pieces[fg.piece[i+1]]
+    ωs = fs.σ / sc.ω0; kw = (inertial_terms = fs.inertial_terms,)
+    ra, rb = fg.r[i], fg.r[i+1]; h = (rb - ra) / sc.R0
+    fa, fm, fb = cell_frames(gc, P, ra, rb, sc)
+    Aa = frame_matrix!(node_matrix(fs.mat[i], ra, :inviscid, ωs, ch, sc; kw...), fa, ch)
+    Ab = frame_matrix!(node_matrix(fs.mat[i+1], rb, :inviscid, ωs, ch, sc; kw...), fb, ch)
+    za = node_to_frame(sol.z[i], fa, ch); zb = node_to_frame(sol.z[i+1], fb, ch)
+    return frame_to_node(0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb), fm, ch)
+end
+
+# ---- top of the gas
+
+# physical 4 x 4 matrix d(U, Phi, X, Psi)/dr of degree l at gas radius r
+function gas_matrix_phys(gc::GasColumn, r::Real, σ::Real, l::Int, sc::Scales, inertial_terms::Bool;
+                         extra_cooling::Real = 0.0)
+    mt = gas_at_x(gc, gas_x(gc.profile, r), σ; extra_cooling = extra_cooling)
+    A = node_matrix(mt, r, :inviscid, σ / sc.ω0, l, sc; inertial_terms = inertial_terms)
+    S = sc.Sd[[1, 5, 3, 6]]
+    return A .* S ./ transpose(S) ./ sc.R0
+end
+
+# frozen (U, ξ = X / p0) block in x and its forcing by (Phi, Psi)
+function gas_local_block(gc::GasColumn, r::Real, σ::Real, l::Int, sc::Scales, inertial_terms::Bool;
+                         extra_cooling::Real = 0.0)
+    b = gas_background(gc.profile, gas_x(gc.profile, r))
+    A = gas_matrix_phys(gc, r, σ, l, sc, inertial_terms; extra_cooling = extra_cooling)
+    H, p0 = b.H, b.p0
+    M = ComplexF64[H*A[1, 1] H*A[1, 3]*p0; H*A[3, 1]/p0 H*A[3, 3]+1]
+    F = ComplexF64[H*A[1, 2] H*A[1, 4]; H*A[3, 2]/p0 H*A[3, 4]/p0]
+    return M, F, b
+end
+
+"""
+    gas_top_rows(fs, l, forced) -> (Bt, bt)
+
+Rows on the top node of degree l (on its non-dimensional states U, Phi, X, Psi):
+- radiation: in the frozen (U, ξ) block of the top, ξ = X / p0, the component along the mode whose energy density grows
+  upward (larger real exponent; between two propagating modes, the one that grows with a little more cooling) vanishes
+  after subtracting the particular solution for the local (Phi, Psi);
+- potential: Psi + 4πGρU = (2l+1) Phi_T(r_t) / r_t, the external field of a column with no mass above the top, with
+  Phi_T(r_t) = (r_t / R)^l for a forced degree (unit at the ground radius R).
+"""
+function gas_top_rows(fs, l::Int, forced::Bool)
+    gc = fs.gas; sc = fs.scales; Sd = sc.Sd
+    rt = fs.grid.r[end]
+    M, F, b = gas_local_block(gc, rt, fs.σ, l, sc, fs.inertial_terms)
+    λ, V = eigen(M)
+    exc = real(λ[1]) >= real(λ[2]) ? 1 : 2
+    if abs(real(λ[1]) - real(λ[2])) < 1e-6
+        λd = eigvals(gas_local_block(gc, rt, fs.σ, l, sc, fs.inertial_terms; extra_cooling = 1e-6 * abs(fs.σ))[1])
+        near(w) = λd[argmin(abs.(λd .- w))]
+        exc = real(near(λ[1])) >= real(near(λ[2])) ? 1 : 2
+    end
+    ℓ = inv(V)[exc, :]
+    c = transpose(ℓ) * (M \ F)                            # ℓ (z - z_p) = 0 with z_p = -M^-1 F (Phi, Psi)
+    rad = [ℓ[1] * Sd[1], c[1] * Sd[5], ℓ[2] / b.p0 * Sd[3], c[2] * Sd[6]]
+    Bt = zeros(ComplexF64, 2, 4)
+    Bt[1, :] .= rad ./ maximum(abs, rad)
+    Bt[2, :] .= [4π * G * b.ρ * Sd[1], 0, 0, Sd[6]]
+    bt = ComplexF64[0, forced ? (2l + 1) * top_forcing(fs, l) / rt : 0]
+    return Bt, bt
+end
+
+"""
+    gas_surface(fs, sol; l=sol.n) -> NamedTuple
+
+Ground values of degree l of a column with a gas piece, per unit potential at R: the pressure change δp = -X [Pa] at
+the ground, its ratio to ρ_s (1 in the static limit of a thin column), the potential Love number at the ground
+k_g = Phi(R) - 1 (inside the gas), and the energy leaving through the top F_top [W]: the wave flux
+-(σ/2) r^2 Im[X conj(U)] and the work (σ/2) r^2 ρ Im[conj(Phi) U] of the potential on the gas crossing the top (the
+term 4πGρU of the potential row). The tidal work is the dissipation plus F_top.
+"""
+function gas_surface(fs, sol; l::Int = sol.n)
+    check_arg(has_gas(fs), "gas_surface: the column has no gas piece")
+    fg = fs.grid; N = length(fg.r)
+    ig = findfirst(i -> fs.pieces[fg.piece[i]].cls === :gas, 1:N)
+    b = something(findfirst(==(l), sol.chain.degrees), 1)
+    y = sol.ys[b]
+    dp = -y[3, ig]
+    Ft = 0.5 * fs.σ * fg.r[N]^2 * (-imag(y[3, N] * conj(y[1, N])) + fs.mat[N].ρ * imag(conj(y[5, N]) * y[1, N]))
+    return (dp = dp, ratio = dp / fs.mat[ig].ρ, k_g = y[5, ig] - 1, F_top = Ft, i_ground = ig)
+end

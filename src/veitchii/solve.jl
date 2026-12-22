@@ -166,6 +166,11 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
         end
         h = (fg.r[i+1] - fg.r[i]) / sc.R0
         P = fs.pieces[fg.piece[i+1]]
+        if P.cls === :gas
+            Cu[i], Du[i], Cl[i], Dl[i] = gas_cell_rows(fs, A, i, ch)
+            cells[i] = GasCell()
+            continue
+        end
         upper = block_layout(P.cls, ch).upper
         if cell_rule === :trapezoid
             Cu[i], Du[i], Cl[i], Dl[i] = trapezoid_rows(A[i], A[i+1], h, upper; work = work)
@@ -188,7 +193,8 @@ end
     face_boundary_rows(fs, n; core_route=:auto) -> (B1, core_info, Bt, bt)
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
-Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node. For a chain (`n` a `Chain`)
+Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node; on a gas top, the rows of
+`gas_top_rows`. For a chain (`n` a `Chain`)
 the rows of every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the
 vector of the per-degree infos.
 """
@@ -209,6 +215,7 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
         put!(row, s) = (Bt[row, loc(s)] = Sd[std_of[s]])
         foreach(j -> put!(j, rowsN[j]), eachindex(rowsN))
         l in ch.forced && (bt[findfirst(==(SΨ), rowsN)] = (2l + 1) / fg.r[N])
+        has_gas(fs) && ((Bt, bt) = gas_top_rows(fs, l, l in ch.forced))
         push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
     end
     # toroidal blocks: no traction on the mantle side of the core and at the surface (W free); an inviscid end node
@@ -338,13 +345,15 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
         end
     end
     ys, ws = face_states(fs, z, ch)
-    # Love numbers of every degree: the potential at R minus the unit forcing of a forced degree
-    ks = [ys[b][5, N] - (l in ch.forced ? 1 : 0) for (b, l) in enumerate(ch.degrees)]
+    # Love numbers of every degree: the potential at R minus the unit forcing of a forced degree (under a gas piece,
+    # the external potential at its top referred to the ground radius)
+    ks = [(ys[b][5, N] - (l in ch.forced ? top_forcing(fs, l) : 0)) * love_scale(fs, l)
+          for (b, l) in enumerate(ch.degrees)]
     hs = [fs.mat[N].g * ys[b][1, N] for b in eachindex(ch.degrees)]
     bn = something(findfirst(==(n), ch.degrees), 1)
     ts = toroidal_states(fs, z, ch)
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
-            finite = all(isfinite, z[N]), r_top = fg.r[N], nfast = nfast, cellinfo = cellinfo,
+            finite = all(isfinite, z[N]), r_top = love_radius(fs), nfast = nfast, cellinfo = cellinfo,
             rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag, A = A)
 end

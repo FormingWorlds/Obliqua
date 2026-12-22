@@ -25,6 +25,7 @@
 #   adapt.jl      error estimate and grid adaptation
 #   static.jl     equilibrium tide of a fluid column (the static response)
 #   forced.jl     response to a unit forcing at one frequency, adapted grid per output folder
+#   gas.jl        gas class: hydrostatic ideal-gas piece above the ground, gas law, top conditions
 
 if (abspath(PROGRAM_FILE) == @__FILE__)
     thisfile = @__FILE__
@@ -42,6 +43,7 @@ module Veitchii
     using Printf
 
     export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
+    export gas_profile, with_gas, gas_surface
 
     include("equations.jl")
     include("material.jl")
@@ -59,5 +61,6 @@ module Veitchii
     include("adapt.jl")
     include("static.jl")
     include("forced.jl")
+    include("gas.jl")
 
 end
