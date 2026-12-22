@@ -190,15 +190,15 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
 end
 
 """
-    face_boundary_rows(fs, n; core_route=:auto) -> (B1, core_info, Bt, bt)
+    face_boundary_rows(fs, n; core_route=:auto, heat=nothing) -> (B1, core_info, Bt, bt)
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
 Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node; on a gas top, the rows of
-`gas_top_rows`. For a chain (`n` a `Chain`)
+`gas_top_rows`, with the heating `heat` of each degree (`gas_heating`). For a chain (`n` a `Chain`)
 the rows of every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the
 vector of the per-degree infos.
 """
-function face_boundary_rows(fs, n; core_route::Symbol = :auto)
+function face_boundary_rows(fs, n; core_route::Symbol = :auto, heat = nothing)
     fg = fs.grid; sc = fs.scales
     t = fg.types; N = length(fg.r)
     ch = as_chain(n)
@@ -208,14 +208,14 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     loc(s) = findfirst(==(s), slN)
     rowsN = [s for s in (SX, SY, SΨ, SR) if s in slN]          # surface conditions present on node N
     Bs = Matrix{ComplexF64}[]; infos = Any[]; Bts = Matrix{ComplexF64}[]; bts = Vector{ComplexF64}[]
-    for l in ch.degrees
+    for (b, l) in enumerate(ch.degrees)
         B1, core_info = face_core_rows(fs, fs.σ / sc.ω0, l, t[1]; core_route = core_route)
         Bt = zeros(ComplexF64, MN ÷ 2, MN); bt = zeros(ComplexF64, MN ÷ 2)
         # X = Y = 0, Psi = (2l+1)/R for a forced degree, W = 0 on a mush (rows in physical units)
         put!(row, s) = (Bt[row, loc(s)] = Sd[std_of[s]])
         foreach(j -> put!(j, rowsN[j]), eachindex(rowsN))
         l in ch.forced && (bt[findfirst(==(SΨ), rowsN)] = (2l + 1) / fg.r[N])
-        has_gas(fs) && ((Bt, bt) = gas_top_rows(fs, l, l in ch.forced))
+        has_gas(fs) && ((Bt, bt) = gas_top_rows(fs, l, l in ch.forced, heat === nothing ? nothing : heat[b]))
         push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
     end
     # toroidal blocks: no traction on the mantle side of the core and at the surface (W free); an inviscid end node
@@ -301,6 +301,10 @@ With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to 
 hand-written kernels for small blocks), :pivoted (`henyey_pivot!`, pivoting over every row that involves a node, as
 stable as a band LU of the whole system) or :auto (:pivoted when a node has more than 8 states, i.e. for chains).
 With a `work` (`ColumnWork`) the matrices of the solve come from it and stay valid until its `reset!`.
+`heating` (a column with a gas piece only): thermal forcing of the gas, a NamedTuple (J = J(x), Q_s) for degree n or a
+Dict from degree to such (`gas_heating`), solved with the tidal forcing of the forced degrees (none with
+`forced = Int[]`); it enters the sweep as gap right-hand sides (`gas_rhs`) and the top rows. The returned `heating`
+holds it per block; `ks` then are the potentials at R of the whole response less the unit tidal forcing.
 
 # Returns
 NamedTuple: `k`, `h` (Love numbers at R), `y` (8 x N physical node profiles, standard order U, V, y3, y4, Phi, Psi,
@@ -313,12 +317,14 @@ for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, defaul
 """
 function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
                     degrees = nothing, forced = nothing, chain = nothing, timer = nothing, elimination::Symbol = :auto,
-                    work = nothing, kwargs...)
+                    work = nothing, heating = nothing, kwargs...)
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))
     check_option("face_solve", "elimination", elimination, (:auto, :henyey, :pivoted))
     check_option("face_solve", "core_route", core_route, (:auto, :ic, :interface))
     ch = chain !== nothing ? chain : degrees === nothing ? Chain(n) : Chain(degrees, forced === nothing ? [n] : forced)
     fg = fs.grid; N = length(fg.r)
+    heat = gas_heating(heating, ch, n)
+    check_arg(heat === nothing || has_gas(fs), "face_solve: heating needs a gas piece (with_gas)")
     t0 = time_ns()
     A = face_node_matrices(fs, ch; work = work)
     tick!(timer, :node_matrices, t0)
@@ -330,13 +336,14 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
                                                         kwargs...)
     end
     t0 = time_ns()
-    B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
+    B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route, heat = heat)
+    su, sl = heat === nothing ? (nothing, nothing) : gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl)
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     # chains (blocks above 8 states) need pivoting across the blocks of a node
     pivoted = elimination === :pivoted || (elimination === :auto && Mmax > SMALL_BLOCK)
-    z = pivoted ? henyey_pivot!(pivot_work(work, N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt) :
-                  henyey_solve!(HenyeyWork(N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt)
+    z = pivoted ? henyey_pivot!(pivot_work(work, N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl) :
+                  henyey_solve!(HenyeyWork(N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
     tick!(timer, :elimination, t0); t0 = time_ns()
     # slaved mush nodes: full states from the reduced ones
     if emb !== nothing
@@ -355,5 +362,6 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
             finite = all(isfinite, z[N]), r_top = love_radius(fs), nfast = nfast, cellinfo = cellinfo,
-            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag, A = A)
+            rule = cell_rule, n = n, chain = ch, ks = ks, hs = hs, ys = ys, ws = ws, ts = ts, slaving = sdiag, A = A,
+            heating = heat)
 end

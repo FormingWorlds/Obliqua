@@ -12,8 +12,12 @@
 # Top: the radiation condition of the local, frozen-coefficient column (no incoming free wave; the gas above the top,
 # forced by the tide, can still send energy down) and the potential of a column with no mass above it. Love numbers
 # and the tidal work are referenced to the ground radius R.
-# Not here yet: thermal forcing, the surface flux jump, grid adaptation in the gas, a radiation condition with the
-# Coriolis force (chains take the non-rotating condition per degree).
+# Thermal forcing (`face_solve(...; heating)`, `gas_heating`): heating J per unit mass adds S_J J / K_eff to the
+# divergence, S_J = (Γ1 - 1) ρ / (iσ + D σ_C), a source in the U row of every gas cell (a gap right-hand side of the
+# sweep) and a particular solution at the top for J ~ exp(-b_J x); a heat flux Q_s absorbed at the ground lifts the gas
+# by [U] = (Γ1 - 1) Q_s / (Γ1 p0 (iσ + σ_C)) across the ground link (Φ, Ψ and X stay continuous).
+# Not here yet: grid adaptation in the gas, a radiation condition with the Coriolis force (chains take the
+# non-rotating condition per degree).
 
 # ---- profile
 
@@ -168,16 +172,17 @@ end
 # ---- gas law and the material of a gas point
 
 """
-    gas_law(b, σ, σ_C, law) -> (K, S_U)
+    gas_law(b, σ, σ_C, law) -> (K, S_U, S_J)
 
-Effective bulk modulus [Pa] and the source S_U [Pa/m] of the divergence row of background point `b`
-(`gas_background`) at forcing frequency σ and cooling rate σ_C.
+Effective bulk modulus [Pa], the source S_U [Pa/m] of the divergence row and the pressure per unit heating
+S_J [Pa kg W^-1] of background point `b` (`gas_background`) at forcing frequency σ and cooling rate σ_C:
+X = K ∇·u - S_U U - S_J J.
 """
 function gas_law(b, σ::Real, σ_C::Real, law::Symbol)
     D = law === :fixed_p ? b.Γ1 * (1 - b.∇) : b.Γ1
     den = 1im * σ + D * σ_C
     SU = law === :fixed_p ? 0.0im : b.Γ1 * b.p0 * σ_C * (-b.∇ / b.H) / den
-    return b.Γ1 * b.p0 * (1im * σ + σ_C) / den, ComplexF64(SU)
+    return b.Γ1 * b.p0 * (1im * σ + σ_C) / den, ComplexF64(SU), (b.Γ1 - 1) * b.ρ / den
 end
 
 """
@@ -199,7 +204,7 @@ end
     GasAt
 
 Material of a gas point: the inviscid material (`base`: density, net gravity, K_eff, drag), the source S_U of the
-divergence row and δ of the radial momentum row (`gas_background`).
+divergence row, δ of the radial momentum row (`gas_background`) and S_J of the heating (`gas_law`).
 """
 struct GasAt
     base::MaterialAt
@@ -210,13 +215,14 @@ struct GasAt
     σRr::Float64
     SU::ComplexF64
     δ::Float64
+    SJ::ComplexF64
 end
 
 function gas_at_x(gc::GasColumn, x::Real, σ::Real; extra_cooling::Real = 0.0)
     b = gas_background(gc.profile, x)
-    K, SU = gas_law(b, σ, gc.σ_C(x) + extra_cooling, gc.law)
+    K, SU, SJ = gas_law(b, σ, gc.σ_C(x) + extra_cooling, gc.law)
     base = MaterialAt(b.ρ, b.a, 0.0im, K, K, 0.0im, 0.0, 0.0, 0.0, 0.0, 0.0, gc.σ_R, gc.σ_Rr)
-    return GasAt(base, b.ρ, b.a, K, gc.σ_R, gc.σ_Rr, SU, b.δ)
+    return GasAt(base, b.ρ, b.a, K, gc.σ_R, gc.σ_Rr, SU, b.δ, SJ)
 end
 gas_at(gc::GasColumn, r::Real, σ::Real) = gas_at_x(gc, gas_x(gc.profile, r), σ)
 
@@ -294,18 +300,23 @@ function frame_values(gc::GasColumn, P, r::Real, sc::Scales)
     return b.ρ * b.a / (sc.ρ0 * sc.g0), -4π * (G / sc.G0) * b.ρ / sc.ρ0
 end
 
+# frames of the nodes and the midpoint of gas cell i, its midpoint matrix in the frame and its width h (in r / R0)
+function gas_cell_mid(fs, i::Int, ch::Chain)
+    fg = fs.grid; sc = fs.scales; gc = fs.gas
+    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
+    fa, fm, fb = cell_frames(gc, fs.pieces[fg.piece[i+1]], ra, rb, sc)
+    Am = frame_matrix!(node_matrix(gas_at(gc, rm, fs.σ), rm, :inviscid, fs.σ / sc.ω0, ch, sc;
+                                   inertial_terms = fs.inertial_terms), fm, ch)
+    return fa, fm, fb, Am, (rb - ra) / sc.R0
+end
+
 """
     gas_cell_rows(fs, A, i, ch) -> (Cu, Du, Cl, Dl)
 
 Hermite-Simpson rows of gas cell i -> i+1, condensed in the buoyancy frame of the gas (as `inviscid_cell_rows`).
 """
 function gas_cell_rows(fs, A::Vector, i::Int, ch::Chain)
-    fg = fs.grid; sc = fs.scales; gc = fs.gas
-    P = fs.pieces[fg.piece[i+1]]
-    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb); h = (rb - ra) / sc.R0
-    fa, fm, fb = cell_frames(gc, P, ra, rb, sc)
-    Am = frame_matrix!(node_matrix(gas_at(gc, rm, fs.σ), rm, :inviscid, fs.σ / sc.ω0, ch, sc;
-                                   inertial_terms = fs.inertial_terms), fm, ch)
+    fa, fm, fb, Am, h = gas_cell_mid(fs, i, ch)
     Aa = frame_matrix!(Matrix(A[i]), fa, ch); Ab = frame_matrix!(Matrix(A[i+1]), fb, ch)
     Cu, Du, Cl, Dl = simpson_rows(Aa, Am, Ab, h, block_layout(:inviscid, ch).upper, similar(Aa), similar(Aa))
     frame_rows!(Cu, fa, ch); frame_rows!(Cl, fa, ch); frame_rows!(Du, fb, ch); frame_rows!(Dl, fb, ch)
@@ -323,13 +334,17 @@ cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, 
 
 Dissipation of gas cell i: the energy flux through its faces (`inviscid_flux`), split into drag (Simpson's rule on
 the tangential and radial motion, the midpoint from the cell's stage value) and the rest, radiative damping, in the
-bulk channel.
+bulk channel; under thermal forcing the work of the heating on the motion (`gas_cell_work`) is added back to it.
 """
 function gas_cell_heating(fs, sol, i::Int, n, ω::Real)
     ch = as_chain(n); K = nblocks(ch); sc = fs.scales; Sd = sc.Sd
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
     total = inviscid_flux(fs, sol, i + 1, ch) - inviscid_flux(fs, sol, i, ch)
-    fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0 || return [0.0, total, 0.0, 0.0]
+    heat = get(sol, :heating, nothing)
+    drag_on = fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0
+    zm = (heat !== nothing || drag_on) ? cell_stage(GasCell(), fs, sol, i, ch) : nothing
+    heat === nothing || (total += gas_cell_work(fs, heat, sol, i, zm))
+    drag_on || return [0.0, total, 0.0, 0.0]
     # drag power density r^2 ρ ω^2 (σ_R L |V|^2 + σ_Rr |U|^2) / 2 at a point of state z, material mt
     function dens(mt, r, z)
         e = inviscid_parts(mt, r, fs.σ / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).E * z
@@ -338,13 +353,13 @@ function gas_cell_heating(fs, sol, i::Int, n, ω::Real)
         u = sum(abs2(Sd[1] * z[4(b-1)+1]) for b in 1:K)
         return 0.5 * r^2 * mt.ρ * ω^2 * (mt.σR * s + mt.σRr * u)
     end
-    zm = cell_stage(GasCell(), fs, sol, i, ch)
     drag = (rb - ra) / 6 * (dens(fs.mat[i], ra, sol.z[i]) + 4dens(gas_at(fs.gas, rm, fs.σ), rm, zm) +
                             dens(fs.mat[i+1], rb, sol.z[i+1]))
     return [0.0, total - drag, 0.0, drag]
 end
 
-# Hermite-Simpson stage value of gas cell i, formed in the buoyancy frame, as a node state (non-dimensional)
+# Hermite-Simpson stage value of gas cell i, formed in the buoyancy frame, as a node state (non-dimensional); with the
+# heating sources of the solution `sol.heating`
 function cell_stage(::GasCell, fs, sol, i::Int, ch)
     fg = fs.grid; sc = fs.scales; gc = fs.gas
     P = fs.pieces[fg.piece[i+1]]
@@ -354,7 +369,142 @@ function cell_stage(::GasCell, fs, sol, i::Int, ch)
     Aa = frame_matrix!(node_matrix(fs.mat[i], ra, :inviscid, ωs, ch, sc; kw...), fa, ch)
     Ab = frame_matrix!(node_matrix(fs.mat[i+1], rb, :inviscid, ωs, ch, sc; kw...), fb, ch)
     za = node_to_frame(sol.z[i], fa, ch); zb = node_to_frame(sol.z[i+1], fb, ch)
-    return frame_to_node(0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb), fm, ch)
+    zm = 0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb)
+    heat = get(sol, :heating, nothing)
+    if heat !== nothing
+        M = length(zm)
+        zm .+= (h / 8) .* (gas_frame_source(fs, heat, ra, fa, ch, M) .- gas_frame_source(fs, heat, rb, fb, ch, M))
+    end
+    return frame_to_node(zm, fm, ch)
+end
+
+# ---- thermal forcing
+
+"""
+    gas_heating(heating, ch, n) -> Vector (per spheroidal block of `ch`) of (J, Q_s) or nothing
+
+Thermal forcing of a gas column per degree: `heating` is nothing, a NamedTuple (J = J(x) or nothing, Q_s) for degree
+n, or a Dict from degree to such NamedTuples. J(x) [W kg^-1] is the heating per unit mass at x = ln(p_s / p), Q_s
+[W m^-2] the heat flux absorbed at the ground; both are complex amplitudes of the e^{iσt} forcing.
+"""
+function gas_heating(heating, ch::Chain, n::Int)
+    heating === nothing && return nothing
+    d = heating isa AbstractDict ? heating : Dict(n => heating)
+    check_arg(all(in(ch.degrees), keys(d)), "gas_heating: heated degrees $(collect(keys(d))) not in $(ch.degrees)")
+    function entry(h)
+        check_arg(h isa NamedTuple && all(in((:J, :Q_s)), keys(h)), "gas_heating: give (J = J(x), Q_s = flux), got $h")
+        J = get(h, :J, nothing)
+        check_arg(J === nothing || J isa Function, "gas_heating: J must be a function of x")
+        return (J = J, Q_s = ComplexF64(get(h, :Q_s, 0.0)))
+    end
+    return [haskey(d, l) ? entry(d[l]) : nothing for l in ch.degrees]
+end
+
+# heating source of every spheroidal block at gas radius r: S_J J / K in the U row (d/d(r / R0), non-dimensional),
+# taken to the frame f (the X and Psi rows of T^-1 f); a vector of M entries
+function gas_frame_source(fs, heat, r::Real, f, ch::Chain, M::Int)
+    gc = fs.gas; sc = fs.scales
+    x = gas_x(gc.profile, r); mt = gas_at_x(gc, x, fs.σ)
+    s = zeros(ComplexF64, M)
+    for (b, (u, xs, p)) in enumerate(frame_slots(ch))
+        h = heat[b]
+        (h === nothing || h.J === nothing) && continue
+        v = sc.R0 * mt.SJ * h.J(x) / (mt.Ks * sc.Sd[1])
+        s[u] = v; s[xs] = -f[1] * v; s[p] = -f[2] * v
+    end
+    return s
+end
+
+"""
+    gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl) -> (su, sl)
+
+Gap right-hand sides of the sweep under thermal forcing `heat` (`gas_heating`), zero outside the gas: in a gas cell
+the Hermite-Simpson sum of the heating source, -(h/6 (s_a + s_b) + 2h/3 s_m + h^2/12 A_m (s_a - s_b)) in the cell's
+frame (rows C z_a + D z_b = -s); on the ground link the lift of the gas [U] by the absorbed flux Q_s.
+"""
+function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl)
+    fg = fs.grid; N = length(fg.r)
+    su = [zeros(ComplexF64, size(Cu[i], 1)) for i in 1:N-1]; sl = [zeros(ComplexF64, size(Cl[i], 1)) for i in 1:N-1]
+    up = block_layout(:inviscid, ch).upper
+    for i in 1:N-1
+        fs.pieces[fg.piece[i+1]].cls === :gas || continue
+        if fg.link[i]
+            gas_jump_rhs!(su[i], sl[i], fs, ch, heat, i, Cu[i], Du[i], Cl[i], Dl[i])
+            continue
+        end
+        fa, fm, fb, Am, h = gas_cell_mid(fs, i, ch)
+        M = size(Am, 1); ra, rb = fg.r[i], fg.r[i+1]
+        sa = gas_frame_source(fs, heat, ra, fa, ch, M); sb = gas_frame_source(fs, heat, rb, fb, ch, M)
+        sm = gas_frame_source(fs, heat, 0.5 * (ra + rb), fm, ch, M)
+        s = (h / 6) .* (sa .+ sb) .+ (2h / 3) .* sm .+ (h^2 / 12) .* (Am * (sa .- sb))
+        isup = falses(M); isup[up] .= true
+        su[i] .= .-s[isup]; sl[i] .= .-s[.!isup]
+    end
+    return su, sl
+end
+
+# lift of the gas by the ground flux, U_gas - U_ground = (Γ1 - 1) Q_s / (Γ1 p0 (iσ + σ_C)), on the U continuity row of
+# the ground link i of every heated block
+function gas_jump_rhs!(su, sl, fs, ch::Chain, heat, i::Int, Cu, Du, Cl, Dl)
+    t = fs.grid.types; b0 = gas_background(fs.gas.profile, 0.0)
+    lo, hi = block_layout(t[i], ch), block_layout(t[i+1], ch)
+    for (b, h) in enumerate(heat)
+        (h === nothing || iszero(h.Q_s)) && continue
+        j = (b0.Γ1 - 1) * h.Q_s / (b0.Γ1 * b0.p0 * (1im * fs.σ + fs.gas.σ_C(0.0))) / fs.scales.Sd[1]
+        ulo, uhi = lo.offs[b] + 1, hi.offs[b] + 1
+        found = false
+        for (C, D, s) in ((Cu, Du, su), (Cl, Dl, sl)), a in axes(C, 1)
+            (C[a, ulo] != 0 && D[a, uhi] != 0 && count(!iszero, view(C, a, :)) == 1 &&
+             count(!iszero, view(D, a, :)) == 1) || continue
+            s[a] = D[a, uhi] * j; found = true
+        end
+        check_arg(found, "gas_rhs: no U continuity row on the ground link (nodes $(t[i]), $(t[i+1]))")
+    end
+    return nothing
+end
+
+# work of the heating on the motion per unit radius at gas radius r, state z: (σ/2) r^2 Σ Im[S_J J conj(∇·u)]
+function gas_work_density(fs, heat, r::Real, z)
+    gc = fs.gas; Sd = fs.scales.Sd
+    x = gas_x(gc.profile, r); mt = gas_at_x(gc, x, fs.σ)
+    w = 0.0
+    for (b, h) in enumerate(heat)
+        (h === nothing || h.J === nothing) && continue
+        o = 4(b - 1); sj = mt.SJ * h.J(x)
+        χ = (Sd[3] * z[o+3] + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks
+        w += imag(sj * conj(χ))
+    end
+    return 0.5 * fs.σ * r^2 * w
+end
+
+# work [W] of the heating on the motion in gas cell i (Simpson's rule, midpoint from the stage value zm)
+gas_cell_work(fs, heat, sol, i::Int, zm) =
+    (fs.grid.r[i+1] - fs.grid.r[i]) / 6 * (gas_work_density(fs, heat, fs.grid.r[i], sol.z[i]) +
+                                           4gas_work_density(fs, heat, 0.5 * (fs.grid.r[i] + fs.grid.r[i+1]), zm) +
+                                           gas_work_density(fs, heat, fs.grid.r[i+1], sol.z[i+1]))
+
+"""
+    gas_heating_work(fs, sol) -> Float64
+
+Work [W] of the thermal forcing of the solution `sol` on the motion: the heating in the gas cells (`gas_cell_work`)
+and the lift of the gas by the ground flux, -(σ/2) R^2 Im[X conj([U])]. The tidal work plus this equals the
+dissipation plus the energy leaving through the top (`gas_surface`).
+"""
+function gas_heating_work(fs, sol)
+    heat = get(sol, :heating, nothing)
+    heat === nothing && return 0.0
+    fg = fs.grid; ch = sol.chain; W = 0.0
+    for i in 1:length(fg.r)-1
+        fs.pieces[fg.piece[i+1]].cls === :gas || continue
+        if fg.link[i]
+            for y in sol.ys
+                W -= 0.5 * fs.σ * fg.r[i]^2 * imag(y[3, i+1] * conj(y[1, i+1] - y[1, i]))
+            end
+        else
+            W += gas_cell_work(fs, heat, sol, i, cell_stage(GasCell(), fs, sol, i, ch))
+        end
+    end
+    return W
 end
 
 # ---- top of the gas
@@ -380,16 +530,17 @@ function gas_local_block(gc::GasColumn, r::Real, σ::Real, l::Int, sc::Scales, i
 end
 
 """
-    gas_top_rows(fs, l, forced) -> (Bt, bt)
+    gas_top_rows(fs, l, forced, h=nothing) -> (Bt, bt)
 
 Rows on the top node of degree l (on its non-dimensional states U, Phi, X, Psi):
 - radiation: in the frozen (U, ξ) block of the top, ξ = X / p0, the component along the mode whose energy density grows
   upward (larger real exponent; between two propagating modes, the one that grows with a little more cooling) vanishes
-  after subtracting the particular solution for the local (Phi, Psi);
+  after subtracting the particular solutions for the local (Phi, Psi) and, under heating `h` (`gas_heating`), for
+  J ~ exp(-b_J x) with b_J = -dlnJ/dx at the top;
 - potential: Psi + 4πGρU = (2l+1) Phi_T(r_t) / r_t, the external field of a column with no mass above the top, with
   Phi_T(r_t) = (r_t / R)^l for a forced degree (unit at the ground radius R).
 """
-function gas_top_rows(fs, l::Int, forced::Bool)
+function gas_top_rows(fs, l::Int, forced::Bool, h = nothing)
     gc = fs.gas; sc = fs.scales; Sd = sc.Sd
     rt = fs.grid.r[end]
     M, F, b = gas_local_block(gc, rt, fs.σ, l, sc, fs.inertial_terms)
@@ -407,15 +558,23 @@ function gas_top_rows(fs, l::Int, forced::Bool)
     Bt[1, :] .= rad ./ maximum(abs, rad)
     Bt[2, :] .= [4π * G * b.ρ * Sd[1], 0, 0, Sd[6]]
     bt = ComplexF64[0, forced ? (2l + 1) * top_forcing(fs, l) / rt : 0]
+    if h !== nothing && h.J !== nothing && !iszero(h.J(b.x))
+        δ = 1e-3; Jt = h.J(b.x)
+        bJ = -log(complex(h.J(b.x + δ) / h.J(b.x - δ))) / (2δ)
+        mt = gas_at_x(gc, b.x, fs.σ)
+        zJ = -((M + bJ * I) \ ComplexF64[b.H * mt.SJ * Jt / mt.Ks, 0])
+        bt[1] = transpose(ℓ) * zJ / maximum(abs, rad)
+    end
     return Bt, bt
 end
 
 """
     gas_surface(fs, sol; l=sol.n) -> NamedTuple
 
-Ground values of degree l of a column with a gas piece, per unit potential at R: the pressure change δp = -X [Pa] at
-the ground, its ratio to ρ_s (1 in the static limit of a thin column), the potential Love number at the ground
-k_g = Phi(R) - 1 (inside the gas), and the energy leaving through the top F_top [W]: the wave flux
+Ground values of degree l of a column with a gas piece, per unit forcing (unit potential at R and/or the heating of
+`face_solve`): the pressure change δp = -X [Pa] at the ground, its ratio to ρ_s (1 in the static limit of a thin
+column under the tide), the potential at the ground less the unit forcing of a tidally forced degree, k_g (inside
+the gas: the potential Love number at the ground), and the energy leaving through the top F_top [W]: the wave flux
 -(σ/2) r^2 Im[X conj(U)] and the work (σ/2) r^2 ρ Im[conj(Phi) U] of the potential on the gas crossing the top (the
 term 4πGρU of the potential row). The tidal work is the dissipation plus F_top.
 """
@@ -427,5 +586,6 @@ function gas_surface(fs, sol; l::Int = sol.n)
     y = sol.ys[b]
     dp = -y[3, ig]
     Ft = 0.5 * fs.σ * fg.r[N]^2 * (-imag(y[3, N] * conj(y[1, N])) + fs.mat[N].ρ * imag(conj(y[5, N]) * y[1, N]))
-    return (dp = dp, ratio = dp / fs.mat[ig].ρ, k_g = y[5, ig] - 1, F_top = Ft, i_ground = ig)
+    kg = y[5, ig] - (l in sol.chain.forced ? 1 : 0)
+    return (dp = dp, ratio = dp / fs.mat[ig].ρ, k_g = kg, F_top = Ft, i_ground = ig)
 end

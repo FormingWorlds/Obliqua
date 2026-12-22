@@ -14,7 +14,11 @@ using Obliqua.constants
 #   4. fourth-order convergence, the energy balance (dissipation plus the energy through the top equals the tidal
 #      work of the Love number at R), the radiative damping against its own quadrature, the σ -> -σ symmetry and the
 #      static limit k / k_g = 1 + (2n+1) H / R + O((H / R)^2);
-#   5. argument checks.
+#   5. the sweep with gap right-hand sides against a dense solve;
+#   6. thermal forcing (heating J(x), ground flux Q_s) against the prototype (julia_refs_thermal.py), the potential
+#      against Poisson's equation (Green's function of the column's own mass redistribution), the lift of the gas at
+#      the ground, superposition with the tide, the energy balance with the work of the heating and σ -> -σ;
+#   7. argument checks.
 
 const GF = Obliqua.Veitchii
 const R_G = 6.371e6
@@ -207,6 +211,155 @@ reldiff(a, b) = abs(a - b) / abs(b)
         @test 0.7 < ((coef[2] - 1) / hr[2]) / ((coef[1] - 1) / hr[1]) < 1.4     # the departure scales with H / R
     end
 
+    @testset "sweep with gap right-hand sides" begin
+        # a well-conditioned system with the block shapes of a column (six 6-state nodes, then six 4-state nodes):
+        # each node's own rows near the identity (lower rows of the gap below on its first half, upper rows of the
+        # gap above on its second half), deterministic perturbations; both eliminations against a dense solve
+        M = [fill(6, 6); fill(4, 6)]; N = length(M)
+        k = Ref(0); e() = (k[] += 1; complex(sin(1.7k[] + 0.3), cos(2.3k[] - 0.7)))
+        blk(m, n) = [0.2e() for _ in 1:m, _ in 1:n]
+        lo(m) = [Matrix(I, m ÷ 2, m ÷ 2) zeros(m ÷ 2, m ÷ 2)]
+        hi(m) = [zeros(m ÷ 2, m ÷ 2) Matrix(I, m ÷ 2, m ÷ 2)]
+        B1 = lo(6) + blk(3, 6); Bt = hi(4) + blk(2, 4); bt = [e(), e()]
+        Cu = [hi(M[i]) + blk(M[i] ÷ 2, M[i]) for i in 1:N-1]; Du = [blk(M[i] ÷ 2, M[i+1]) for i in 1:N-1]
+        Cl = [blk(M[i+1] ÷ 2, M[i]) for i in 1:N-1]; Dl = [lo(M[i+1]) + blk(M[i+1] ÷ 2, M[i+1]) for i in 1:N-1]
+        su = [[e() for _ in 1:M[i]÷2] for i in 1:N-1]; sl = [[e() for _ in 1:M[i+1]÷2] for i in 1:N-1]
+        o = cumsum([0; M]); Ad = zeros(ComplexF64, o[end], o[end]); bd = zeros(ComplexF64, o[end]); row = Ref(0)
+        function addrow!(blocks, v)
+            row[] += 1; bd[row[]] = v
+            foreach(((j, c),) -> Ad[row[], o[j]+1:o[j+1]] .= c, blocks)
+        end
+        foreach(a -> addrow!([(1, B1[a, :])], 0), axes(B1, 1))
+        for i in 1:N-1
+            foreach(a -> addrow!([(i, Cu[i][a, :]), (i + 1, Du[i][a, :])], su[i][a]), axes(Cu[i], 1))
+            foreach(a -> addrow!([(i, Cl[i][a, :]), (i + 1, Dl[i][a, :])], sl[i][a]), axes(Cl[i], 1))
+        end
+        foreach(a -> addrow!([(N, Bt[a, :])], bt[a]), axes(Bt, 1))
+        @test row[] == o[end] && cond(Ad) < 1e6                  # square and well conditioned: a meaningful reference
+        zd = Ad \ bd; zd = [zd[o[i]+1:o[i+1]] for i in 1:N]
+        zh = GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
+        zp = GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
+        @test maximum(norm.(zh .- zd)) < 1e-12 * maximum(norm.(zd))
+        @test maximum(norm.(zp .- zd)) < 1e-12 * maximum(norm.(zd))
+        # the gap right-hand sides matter (discrimination), and zero ones leave the homogeneous sweep bit-identical
+        zn = GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
+        @test maximum(norm.(zn .- zd)) > 0.1 * maximum(norm.(zd))
+        Z = [zero(v) for v in su]; Zl = [zero(v) for v in sl]
+        @test GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = Z, sl = Zl) == zn
+        @test GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = Z, sl = Zl) ==
+              GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
+        # both or neither, one entry per row
+        @test_throws DimensionMismatch GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su)
+        @test_throws DimensionMismatch GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su[2:end],
+                                                        sl = sl[2:end])
+        @test_throws DimensionMismatch GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su,
+                                                        sl = [v[1:end-1] for v in sl])
+    end
+
+    # heating J_s exp(-b_J x) [W kg^-1] that carries an absorbed flux of 1 W m^-2: J_s = g (1 + b_J) / p_s
+    jexp(bJ, ps) = (Js = GS * (1 + bJ) / ps; x -> Js * exp(-bJ * x))
+    # the column's own mass redistribution in Poisson's equation: Phi(R) = 4πG/(2l+1) R^l ∫ δρ r^(1-l) dr (no mass
+    # above the top, rigid ground), δρ = -(r^2 ρ U)'/r^2 + ρ Λ V / r integrated by parts; Simpson's rule in x
+    function green_phi(c, sol, gp, x_top; l = 2)
+        ig = GF.gas_surface(c, sol).i_ground; N = length(c.grid.r)
+        xs = range(0, x_top, length = N - ig + 1); bs = [GF.gas_background(gp, x) for x in xs]
+        r = [b.r for b in bs]; ρ = [b.ρ for b in bs]; U = sol.y[1, ig:N]; V = sol.y[2, ig:N]
+        f = @. (-(1 + l) * ρ * U + ρ * l * (l + 1) * V) * r^(-l) * [b.H for b in bs]
+        w = [i == 1 || i == length(f) ? 1 : (iseven(i) ? 4 : 2) for i in eachindex(f)]
+        s = step(xs) / 3 * sum(w .* f) - (r[end]^(1 - l) * ρ[end] * U[end] - r[1]^(1 - l) * ρ[1] * U[1])
+        return 4π * G / (2l + 1) * r[1]^l * s
+    end
+    heat_solve(c, hz; kw...) =
+        GF.face_solve(c, 2; degrees = [2], forced = Int[], heating = hz, cell_rule = :simpson, kw...)
+
+    @testset "thermal forcing against the prototype" begin
+        # (case, σ / σ_L, law, b_J (nothing: no heating), Q_s [W m^-2], prototype δp_s [Pa], prototype φ (= -Phi) at the
+        # ground, prototype U at the ground [m] with a ground flux); no tidal potential. b_J = -1/2: heating per unit
+        # mass growing upward, J at the top 1800 J_s
+        refs = ((:earth, 0.5, :fixed_p, 1.0, 0.0, -0.223657015418825 + 0.792548051412803im,
+                 2.437090223509472e-05 - 8.637450488275999e-05im, nothing),
+                (:earth, 1.5, :fixed_p, 1.0, 0.0, 0.017042068954200417 - 0.11825874607631527im,
+                 -1.861771051371892e-06 + 1.293102440130763e-05im, nothing),
+                (:earth, 0.5, :fixed_p, -0.5, 0.0, -0.46758029342007545 + 0.17101968362728107im,
+                 5.0961913239580436e-05 - 1.8619382537174435e-05im, nothing),
+                (:earth, 0.5, :fixed_p, nothing, 1.0, 0.10479857766029198 + 0.7383395223191734im,
+                 -1.142414282244683e-05 - 8.046727757778438e-05im, 0.009018111840606304 - 0.04509055920303148im),
+                (:earth, 1.5, :fixed_p, 1.0, 1.0, 0.032573841812597745 - 0.23068142270841901im,
+                 -3.5584966228580606e-06 + 2.5224015920939823e-05im, 0.0010374818931671082 - 0.015562228397506378im),
+                (:steam, 1.5, :fixed_p, 1.0, 0.0, 0.00042426392259813095 - 0.002970202857461779im,
+                 -4.7549510687212833e-08 + 3.3734630834882435e-07im, nothing),
+                (:smooth, 0.5, :eulerian, 1.0, 0.0, -0.15027294693730517 + 0.6833508419659653im,
+                 1.6375790013273046e-05 - 7.448126998899228e-05im, nothing))
+        for (name, f, law, bJ, Q, dp, φ, U) in refs
+            gp, σL = gas_case(name); ps = name === :steam ? 2.6e7 : 1e5
+            c = gas_column(gp, f * σL, σL; law = law)
+            sol = heat_solve(c, (J = bJ === nothing ? nothing : jexp(bJ, ps), Q_s = Q)); s = GF.gas_surface(c, sol)
+            @test reldiff(s.dp, dp) < 2e-7                           # <= 8e-8 at 20 nodes per H, 5e-9 at 40
+            @test reldiff(s.k_g, -φ) < 2e-7
+            U === nothing || @test reldiff(sol.y[1, s.i_ground], U) < 1e-10
+        end
+        # heating growing upward: the potential against Poisson's equation with the column's own U, V (independent of
+        # the prototype; quadrature error 2.6e-7 at 20 nodes per H), and the particular solution of the top rows,
+        # without which δp_s is 10 % off
+        gp, σL = gas_case(:earth); dp = refs[3][6]
+        c = gas_column(gp, 0.5σL, σL); hz = (J = jexp(-0.5, 1e5),)
+        sol = heat_solve(c, hz); s = GF.gas_surface(c, sol)
+        @test reldiff(green_phi(c, sol, gp, 15.0), s.k_g) < 1e-6
+        ch = GF.Chain([2], Int[]); heat = GF.gas_heating(hz, ch, 2)
+        A = GF.face_node_matrices(c, ch); Cu, Du, Cl, Dl, _, _ = GF.face_gap_rows(c, A, ch; cell_rule = :simpson)
+        B1, _, Bt, bt = GF.face_boundary_rows(c, ch; heat = heat); su, sl = GF.gas_rhs(c, ch, heat, Cu, Du, Cl, Dl)
+        bt[1] = 0
+        z0 = GF.henyey_solve!(GF.HenyeyWork(length(c.grid.r), 8), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
+        @test reldiff(-c.scales.Sd[3] * z0[s.i_ground][3], dp) > 0.01
+        # the ground flux lifts the gas by (Γ1 - 1) Q_s / (Γ1 p0 (iσ + σ_C)) above the ground
+        sq = heat_solve(c, (Q_s = 2.0 - 1.0im,)); ig = GF.gas_surface(c, sq).i_ground
+        lift = 0.4 * (2.0 - 1.0im) / (1.4 * 1e5 * (1im * 0.5σL + 0.1σL))
+        @test abs(sq.y[1, ig] - sq.y[1, ig-1] - lift) < 1e-12 * abs(lift)
+        @test abs(sq.y[1, ig-1]) < 1e-9 * abs(lift)                  # the stiff ground hardly moves
+    end
+
+    @testset "thermal forcing: superposition, energy and symmetry" begin
+        gp, σL = gas_case(:earth); hz = (J = jexp(1.0, 1e5), Q_s = 1.0)
+        c = gas_column(gp, 0.5σL, σL)
+        # tide and heating add up: Phi, Psi to rounding, the gas to 1e-8 (the stiff ground's U, V, X are the small
+        # differences across the lift and lose ~1e-16 |[U]| / |U| ~ 1e-5 here)
+        s1 = GF.face_solve(c, 2; cell_rule = :simpson); s2 = heat_solve(c, hz)
+        s3 = GF.face_solve(c, 2; heating = hz, cell_rule = :simpson); ig = GF.gas_surface(c, s3).i_ground
+        for k in (1, 2, 3, 5, 6)                                     # no shear stress in the gas
+            rg = k in (5, 6) ? axes(s3.y, 2) : (ig:size(s3.y, 2))
+            d = maximum(abs.(s3.y[k, rg] .- s1.y[k, rg] .- s2.y[k, rg])) / maximum(abs.(s3.y[k, rg]))
+            @test d < (k in (5, 6) ? 1e-12 : 1e-8)
+        end
+        @test maximum(abs.(s1.y[3, ig:end])) > 0.1 * maximum(abs.(s2.y[3, ig:end]))    # both parts count
+        @test GF.face_solve(c, 2; heating = Dict(2 => hz), cell_rule = :simpson).y == s3.y
+        @test reldiff(GF.face_solve(c, 2; heating = hz, cell_rule = :slaved).k, s3.k) < 1e-11
+        # energy: tidal work + work of the heating = dissipation + energy through the top, with the radiative damping
+        # (bulk channel, the heating's work added back) against its own quadrature (ω/2) Im K |∇·u|^2 r^2
+        for (f, forced, hh) in ((0.5, [2], hz), (1.5, [2], hz), (0.5, Int[], (J = jexp(-0.5, 1e5),)))
+            cf = gas_column(gp, f * σL, σL; σ_Rr = 0.0)
+            col = GF.face_solve_column(cf; n = 2, cell_rule = :simpson, degrees = [2], forced = forced, heating = hh)
+            s = GF.gas_surface(cf, col.sol); W = GF.gas_heating_work(cf, col.sol); H = col.heating
+            Pt = isempty(forced) ? 0.0 : col.P_tide
+            @test abs(Pt + W - H.P_total - s.F_top) < 1e-11 * (abs(Pt) + abs(W))
+            @test abs(Pt - H.P_total - s.F_top) > 0.01 * (abs(Pt) + abs(W))      # the work of the heating is needed
+            sol = col.sol; fg = cf.grid; ω = cf.σ; Sd = cf.scales.Sd; ig = s.i_ground
+            function d(r, z)
+                x = GF.gas_x(gp, r); mt = GF.gas_at_x(cf.gas, x, ω); sj = mt.SJ * hh.J(x)
+                return 0.5ω * imag(mt.Ks) * abs2((Sd[3] * z[3] + sj) / mt.Ks) * r^2
+            end
+            quad = sum((fg.r[i+1] - fg.r[i]) / 6 * (d(fg.r[i], sol.z[i]) + d(fg.r[i+1], sol.z[i+1]) +
+                       4d(0.5(fg.r[i] + fg.r[i+1]), GF.cell_stage(GF.GasCell(), cf, sol, i, sol.chain)))
+                       for i in ig:length(fg.r)-1)
+            bulk = H.bulk .* 4π / 3 .* diff(H.r_cells .^ 3)
+            @test abs(sum(bulk) / quad - 1) < 1e-6
+            @test all(>=(0), bulk)
+        end
+        # σ -> -σ with real J and Q_s: the conjugate response
+        sp = heat_solve(gas_column(gp, 0.5σL, σL), (J = jexp(-0.5, 1e5), Q_s = 1.0))
+        sm = heat_solve(gas_column(gp, -0.5σL, σL), (J = jexp(-0.5, 1e5), Q_s = 1.0))
+        @test maximum(abs.(sm.y .- conj.(sp.y))) <= 1e-14 * maximum(abs.(sp.y))
+    end
+
     @testset "argument checks" begin
         gp, σL = gas_case(:earth)
         fs = stiff_interior(σL)
@@ -226,5 +379,12 @@ reldiff(a, b) = abs(a - b) / abs(b)
                                                   GM = GM_G, cent = GM_G / R_G^3)           # no net gravity
         @test_throws ArgumentError GF.gas_surface(fs, GF.face_solve(fs, 2))                # no gas piece
         @test_throws ArgumentError GF.gas_x(gp, 0.5R_G)
+        # heating: needs a gas piece, a degree of the chain, (J = function, Q_s = number)
+        cg = gas_column(gp, σL, σL)
+        @test_throws ArgumentError GF.face_solve(fs, 2; heating = (Q_s = 1.0,))
+        @test_throws ArgumentError GF.face_solve(cg, 2; heating = Dict(3 => (Q_s = 1.0,)))
+        @test_throws ArgumentError GF.face_solve(cg, 2; heating = (Jx = x -> 1.0,))
+        @test_throws ArgumentError GF.face_solve(cg, 2; heating = (J = 1e-4,))
+        @test_throws ArgumentError GF.face_solve(cg, 2; heating = x -> 1.0)
     end
 end

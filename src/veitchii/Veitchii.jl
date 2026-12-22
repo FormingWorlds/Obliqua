@@ -43,7 +43,7 @@ module Veitchii
     using Printf
 
     export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
-    export gas_profile, with_gas, gas_surface
+    export gas_profile, with_gas, gas_surface, gas_heating_work
 
     include("equations.jl")
     include("material.jl")

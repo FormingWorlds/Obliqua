@@ -273,7 +273,8 @@ function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :trapezoid, core_
     sol = face_solve(fs, n; cell_rule = cell_rule, core_route = core_route, kwargs...)
     h = face_heating(fs, sol, sol.chain; layer_tol = layer_tol)
     ch = sol.chain
-    P_tide = sum(tidal_work(sol.ks[b], l, sol.r_top, fs.σ) for (b, l) in enumerate(ch.degrees) if l in ch.forced)
+    P_tide = sum((tidal_work(sol.ks[b], l, sol.r_top, fs.σ) for (b, l) in enumerate(ch.degrees) if l in ch.forced);
+                 init = 0.0)
     return (k = sol.k, h = sol.h, sol = sol, heating = h, P_tide = P_tide, closure = h.P_total / P_tide,
             passive = sign(fs.σ) * imag(sol.k) <= 0)
 end
