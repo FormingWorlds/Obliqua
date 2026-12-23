@@ -325,6 +325,13 @@ module common
     end
 
 
+    """Check that each layer has a finite, nonnegative Darcy permeability in m²."""
+    function check_permeability(k, ρ)
+        length(k) == length(ρ) && all(x -> isfinite(x) && x >= 0, k) ||
+            throw(ArgumentError("perm requires one finite nonnegative permeability in m² per layer"))
+    end
+
+
     """
         melt_densities(ρ, ϕ, rho_liq)
 

@@ -765,6 +765,7 @@ module Obliqua
         α  = copy(convert(Vector{precc}, alpha))
         k  = copy(convert(Vector{prec}, perm))
         ρl = common.melt_densities(ρ, ϕ, rho_liq)
+        common.check_permeability(k, ρ)
 
         # allocate zero arrays with same length and precision as r
         κl = zeros(prec, length(r))
@@ -937,6 +938,7 @@ module Obliqua
         α  = copy(convert(Vector{precc}, alpha))
         k  = copy(convert(Vector{prec}, perm))
         ρl = common.melt_densities(ρ, ϕ, rho_liq)
+        common.check_permeability(k, ρ)
         
         # allocate and fill arrays: melt bulk modulus per layer from the profile, else the scalar bulk_l
         κl = bulk_liq === nothing ? fill(prec(bulk_l), length(r)) : prec.(vcat(bulk_liq, bulk_liq[end]))
@@ -948,6 +950,7 @@ module Obliqua
             κs[i] = Ku; κd[i] = Ku; α[i] = 0.0
         end
         ϕ[nopore] .= 0.0
+        k[nopore] .= 0.0
         ηl = fill(prec(visc_l), length(r))
         
         # resample profiles onto new grid

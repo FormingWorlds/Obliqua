@@ -72,6 +72,7 @@ module fluid1d_relax
                          rho_liq=nothing, fluid_criterion::Symbol = :viscosity)
         fn = "column_spec"
         ρl = common.melt_densities(ρ, ϕ, rho_liq)
+        common.check_permeability(k, ρ)
         Nl = length(ρ)
         check_arg(ω != 0, "$fn: ω must be nonzero (a zero-frequency mode is the equilibrium tide)")
         check_arg(visc_fluid > 0, "$fn: visc_fluid = $visc_fluid must be > 0")

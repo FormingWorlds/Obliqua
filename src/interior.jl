@@ -4,7 +4,7 @@
 module interior
 
     using ..constants
-    using ..common: melt_densities
+    using ..common: check_permeability, melt_densities
 
     export get_permeability, limit_porosity, get_drained_bulk
     export Interface, interfaces_from_config, classify_layers
@@ -258,6 +258,7 @@ module interior
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
         ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : nothing
+        two_phase && check_permeability(K, ρ)
 
         # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
         length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
