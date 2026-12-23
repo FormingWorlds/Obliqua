@@ -195,10 +195,13 @@ end
     @test all(iszero, cs.ϕ) && all(iszero, cs.α)
     @test all(x -> x ≈ Ku, cs.κs) && cs.κs == cs.κd
 
-    scales(p, bulk, perm=k) = Obliqua.common.optimize_scales([R], ρ, f, [1.8], μ, bulk, Kl, Kd,
+    scales(p, bulk, perm=k, melt=f) = Obliqua.common.optimize_scales([R], ρ, melt, [1.8], μ, bulk, Kl, Kd,
         α, [1.], p, perm, ω, 2, [R, cs.M_tot, Obliqua.constants.G])
     dry = scales([0.], [complex(Ku)])
     @test scales(ϕ, Ks) ≈ dry
+    @test scales(ϕ, Ks, k, ρ) ≈ dry
+    # In a single permeable layer the porous matrix alone sets the condition number.
+    @test !isapprox(scales(ϕ, Ks, [1e-4]), scales(ϕ, Ks, [1e-4], ρ))
     @test scales([0.], [complex(Ku)], [1e-4]) ≈ dry
 end
 
