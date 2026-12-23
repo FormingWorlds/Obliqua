@@ -44,9 +44,11 @@ face_channel_powers(H, edges) = permutedims(reduce(hcat, [layer_heating(H, edges
     relaxes_static(o) -> Bool
 
 Whether the column of options `o` is a fluid at σ = 0: no shear modulus left in any layer (`o.moduli(0.0)`) and a
-liquid core. Its static response is then the equilibrium tide.
+liquid core, or a seed sphere (`o.kw.seed`, the first node's material, which then relaxes too). Its static response
+is then the equilibrium tide.
 """
-relaxes_static(o) = get(o.kw, :core, "liquid") == "liquid" && all(iszero, o.moduli(0.0).μc)
+relaxes_static(o) = (get(o.kw, :seed, false) === true || get(o.kw, :core, "liquid") == "liquid") &&
+                    all(iszero, o.moduli(0.0).μc)
 
 
 """
@@ -65,7 +67,7 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     fs = face_spec_at(ω, p, o; nodes = radii)
     Nl = length(p.ρ)
     if static && relaxes_static(o)
-        k0 = equilibrium_k(fs.material.p, fs.ρ_core, n)
+        k0 = equilibrium_k(fs.material.p, fs.ρ_core, n; seed = seeded(fs))
         return (k=ComplexF64(k0, 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
                 passive=true, finite=isfinite(k0))
     end

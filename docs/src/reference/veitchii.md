@@ -64,11 +64,39 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |
 | `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
 | `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"` (see [Classes and drag](@ref)). |
+| `seed` | `false` | Start on a seed sphere at the first layer boundary of a core-resolved profile instead of on the core (see [Seed sphere](@ref)). |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
 `visc_l`, the solid keys `dr_min` and `dr_max` (the grid before adaptation), `core`, `inertial_terms` and
-`porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`.
+`porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`. With
+`seed = true` the keys `core` and `core_props` and the core values of `[struct]` are not used.
+
+## Seed sphere
+
+By default the column starts at the first layer boundary r_C on an analytic homogeneous core of `core` (`liquid`,
+`solid`, `inertial`), with the mass and moduli of `core_props` and `[struct]`. A profile that resolves the core
+(inner and outer core as layers) instead starts near the centre: with `seed = true` the first boundary r0 is the
+radius of a seed sphere, the profile continued to the centre as a uniform sphere of the first node's material.
+
+- **Mass**: m0 = 4/3 π r0^3 ρ(r0), the density of the profile at r0, so the enclosed mass, gravity and potential are
+  those of the resolved density (the profile is flat below the first layer centre).
+- **Solution**: the analytic core of the first node's class, per degree: under a fluid, inviscid or shear-free node
+  the liquid core (`"inertial-liquid"` where finite, else the static `"liquid"` one), under a solid or mush node the
+  inertial solid core with the node's shear and bulk modulus (a mush: its undrained modulus). The seed is homogeneous,
+  so this is its exact regular solution, and the column is exact at r0 up to the stratification inside the seed: the
+  error falls as (r0/R)^5 at degree 2 (measured 2.4e-10 at r0 = 0.01 R). With `inertial_terms = false` the seed is
+  static.
+- **Rotating chains**: every degree of a chain gets its own seed rows. A solid seed takes the regular toroidal
+  solution, W = j_l(k r) with k^2 = ρ σ (σ − i σ_R) / μ; a liquid seed takes no traction (T = 0). The Coriolis force
+  inside the seed is left out.
+- **Heating**: the dissipation inside the seed is not counted; the energy closure falls short by its share (about
+  3.5e-6 in a homogeneous Maxwell sphere with r0 = 0.01 R).
+
+r0 must be positive, and the regular solutions (r0/R)^(l+2) must stay above 1e-290 for every degree l of the column
+(r0 = 1e-6 R reaches degree 46). Against the core start at the same mass, a layered body (solid or liquid inner core,
+liquid outer core, mantle) agrees to 5e-13 without rotation; with rotation the resolved liquid outer core adds its own
+Coriolis response (1e-5 to 5e-5 in k of that body), which the analytic core leaves out.
 
 ## Rotation
 
@@ -138,8 +166,10 @@ At σ = 0 a relaxing rheology (Maxwell, Andrade, Burgers, Sundberg-Cooper) keeps
 liquid core is a fluid in hydrostatic equilibrium. Its Love number is then the equilibrium tide of the density profile
 (`equilibrium_k`): the static fluid system of Saito (1974) in (y5, y6), with y1 = y5 / g, integrated by RK4 on the knots
 of the profile in about 0.4 ms. It depends on the density alone, at any compressibility, and the face solve tends to it
-as σ → 0. A column that keeps a shear modulus at σ = 0 (`elastic`, `voigt`, `none`) or has a core that is not liquid
-is solved at 1e-14 rad/s instead, with a warning. Static modes return Re k only.
+as σ → 0. On a seed sphere the integration starts at the first layer centre, with the regular solution of the uniform
+sphere below it, whatever the class of the first node. A column that keeps a shear modulus at σ = 0 (`elastic`,
+`voigt`, `none`) or has a core that is not liquid (without a seed) is solved at 1e-14 rad/s instead, with a warning.
+Static modes return Re k only.
 
 ## Classes and drag
 
@@ -231,11 +261,13 @@ The first call in a Julia session includes about 45 s of compilation.
 - With rotation, chains of order m = 1 (degree 3 or obliquity tides) give unreliable heating profiles (the energy
   closure fails in most solves), so `run_tides` refuses them; Im k is stable.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
-  out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
+  out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary; a solid seed sphere takes its
+  regular toroidal solution).
 - In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the
   mush runs are released, and their Hermite-Simpson cells across the compaction layers keep Im k but not the heating
   closure. Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
-- The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core (see Static response).
+- The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
+- A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it
   saved in the measurements of the face-node solver), and so are the inviscid cells.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
@@ -250,5 +282,5 @@ The first call in a Julia session includes about 45 s of compilation.
 
 ```@autodocs
 Modules = [Obliqua.Veitchii]
-Pages = ["veitchii/forced.jl", "veitchii/static.jl", "veitchii/solve.jl"]
+Pages = ["veitchii/forced.jl", "veitchii/static.jl", "veitchii/solve.jl", "veitchii/seed.jl"]
 ```

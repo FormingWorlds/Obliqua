@@ -181,7 +181,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
-| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
+| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. Not used by Veitchii with `veitchii.seed = true`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
 | `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
@@ -242,6 +242,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `n_max` | int or str | Optional, default `12`. Highest degree coupled by the Coriolis force; at least every degree in `n`. The cost of a solve grows faster than the square of the number of degrees. `"auto"` chooses it per frequency class: 12 above 1.2 × 2Ω, and 12 to 60 in the inertial band and below the drag rate, by the tolerance `table_rtol_k` on the sums PROTEUS forms (every degree in `n` at most 12). |
 | `fluid_class` | str | Optional, default `"fluid"`. Class of the surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress; the tangential motion follows from the other states, four states per degree). |
 | `buried_class` | str | Optional, default `"off"`. Fluid-like regions not connected to the surface (under a solid lid, between two solids, a liquid core in the column): `"off"` classes them as mush or solid; `"fluid"` or `"inviscid"` solves them as a fluid of that class, dragged at `sigma_R` over their own extent, with closed pores at their faces. |
+| `seed` | bool | Optional, default `false`. Start the column on a seed sphere at the first layer boundary, for a profile that resolves the core down to near the centre: the profile continued to the centre as a uniform sphere of the first layer's material, with the mass of its density and the analytic core of that layer's class (liquid or inertial). `core`, `core_props` and the core values of `[struct]` are then not used. See [Whole column - Veitchii](@ref) ("Seed sphere"). |
 
 ```@raw html
 </div>

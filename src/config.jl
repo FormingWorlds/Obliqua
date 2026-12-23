@@ -158,6 +158,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force, or auto (per frequency, 12 to 60)"),
     ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
     ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid or inviscid"),
+    ConfigKey(SEC_VE,  "seed",            false,       BOOLS,         "",           "veitchii",                          "Start on a seed sphere at the first layer boundary (a core-resolved profile) instead of the core"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -381,7 +382,7 @@ function veitchii_config(ve, n)
     n_max = cor === :none ? 0 : auto ? last(Veitchii.RUNGS) : Int(nm)
     return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
             coriolis = cor, n_max = n_max, auto_length = cor !== :none && auto, fluid_class = Symbol(ve("fluid_class")),
-            buried_class = Symbol(ve("buried_class")))
+            buried_class = Symbol(ve("buried_class")), seed = true_if_true(ve("seed")))
 end
 
 

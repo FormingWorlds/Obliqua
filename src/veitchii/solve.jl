@@ -22,11 +22,14 @@ Keywords that select a physical limit (`σ_R`, `σ_Rr`, `porosity_thresh`, `core
 (`dr_min`, `dr_max`, `min_cells`), the interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`,
 `fluid_criterion`) and the material profile (`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant
 per layer, `:interpolated` for tests). With `nodes` (radii) the grid is built from them as in `with_nodes`, else from
-`dr_min`, `dr_max`.
+`dr_min`, `dr_max`. With `seed` the first boundary r[1] is the radius of a seed sphere (seed.jl): the first node's
+material continued into the centre, with the mass of the profile's density there and the analytic core of the first
+node's class (`seed_core`); `m_core`, `ρ_core`, `μ_core`, `κ_core` and `core` are then not used.
 
 # Returns
 NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundaries), `grid` (FaceGrid), `mat` (material
-of every node), `scales`, `M_tot`, core values and type, `inertial_terms`, `slip`, `pores`.
+of every node), `scales`, `M_tot`, core values and type (those of the seed with `seed`), `inertial_terms`, `slip`,
+`pores`, `seed`.
 """
 function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::AbstractVector, μc::AbstractVector,
                    κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector, ηl::Real,
@@ -36,7 +39,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                    slip::Symbol = :freeslip, pores::Symbol = :open, visc_fluid::Real = 1e8,
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
                    profile::Symbol = :limited,
-                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off, nodes = nothing)
+                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off, nodes = nothing, seed::Bool = false)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
@@ -44,6 +47,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     check_option("face_spec", "slip", slip, (:freeslip, :noslip))
     check_option("face_spec", "pores", pores, (:open, :closed))
     check_option("face_spec", "profile", profile, (:limited, :layers, :interpolated))
+    check_arg(!seed || r[1] > 0, "face_spec: a seed sphere needs a first boundary r[1] > 0")
     Nl = length(ρ)
     check_arg(length(μc) == Nl && length(κc) == Nl && length(κdc) == Nl, "face_spec: the moduli need one value per layer")
     rates(s, v) = (check_arg(v isa Real || length(v) == Nl, "face_spec: $s needs one value per layer or one");
@@ -55,18 +59,22 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                                  Float64(ηl), Float64(porosity_thresh), Float64(visc_fluid), fluid_criterion)
     st = profile === :layers ? fill(true, max(Nl - 1, 0)) : nothing
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
+    seed && (p = seed_profile(p))                       # mass below r[1] from the profile's own density
     m = material(p)
     pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class)
     fg = nodes === nothing ? face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells), knots = p.knots) : nodes_grid(pieces, nodes)
     mat = node_materials(m, pieces, fg)
     check_arg(!any(i -> fg.types[i] === :fluid && iszero(mat[i].μ), eachindex(mat)),
               "face_spec: a fluid node has a zero shear modulus (give the melt μ and η)")
+    # seed: the core solution and material of the first node's class
+    seed && ((core, ρ_core, μ_core, κ_core) = seed_core(mat[1], fg.types[1]))
 
     R = p.knots[end]
     M_tot = enclosed_mass(p, R)
     return (σ = Float64(ω), material = m, pieces = pieces, info = info, grid = fg, mat = mat,
             scales = Scales(R, M_tot), M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core),
-            κ_core = ComplexF64(κ_core), core = core, inertial_terms = inertial_terms, slip = slip, pores = pores)
+            κ_core = ComplexF64(κ_core), core = core, inertial_terms = inertial_terms, slip = slip, pores = pores,
+            seed = seed)
 end
 
 """
@@ -75,11 +83,16 @@ end
 Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's I_C (with the free pore pressure
 column for a mush on the core), or the interface with the 4 x 2 static liquid core (`liquid_core_rows`). A liquid core
 is solved as "inertial-liquid" wherever that solution is finite, as in fluid1d_relax; below about 1e-11 rad/s, where
-it is not, the static liquid core is used.
+it is not, the static liquid core is used. A seed sphere (`seed_core`) is solved the same way, at zero frequency
+without `inertial_terms`.
 """
 function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = :auto)
     sc = fs.scales
     rC = fs.grid.r[1]
+    if seeded(fs)
+        seed_check(fs, n)
+        fs.inertial_terms || (ωs = 0.0)
+    end
     gC = G * fs.material.p.m_core / rC^2
     args = (ωs, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0, fs.κ_core / sc.μ0)
     # liquid core: the inertial solution where finite (it tends to the static one as ω -> 0)
@@ -189,8 +202,8 @@ end
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
 Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node. For a chain (`n` a `Chain`)
-the rows of every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the
-vector of the per-degree infos.
+the rows of every degree, block by block, and T = 0 at both ends for every toroidal block (at the bottom of a solid
+seed its regular solution, `seed_toroidal_row`); `core_info` is then the vector of the per-degree infos.
 """
 function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     fg = fs.grid; sc = fs.scales
@@ -211,10 +224,11 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
         l in ch.forced && (bt[findfirst(==(SΨ), rowsN)] = (2l + 1) / fg.r[N])
         push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
     end
-    # toroidal blocks: no traction on the mantle side of the core and at the surface (W free); an inviscid end node
-    # has no toroidal state
-    for _ in ch.tdeg
-        push!(Bs, t[1] === :inviscid ? zeros(ComplexF64, 0, 0) : ComplexF64[0 1])
+    # toroidal blocks: no traction on the mantle side of the core and at the surface (W free), the regular solution
+    # on a solid seed (`seed_toroidal_row`); an inviscid end node has no toroidal state
+    for l in ch.tdeg
+        push!(Bs, t[1] === :inviscid ? zeros(ComplexF64, 0, 0) :
+                  seeded(fs) ? seed_toroidal_row(fs, l) : ComplexF64[0 1])
         t[N] === :inviscid && (push!(Bts, zeros(ComplexF64, 0, 0)); continue)
         push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
     end

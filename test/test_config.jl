@@ -207,5 +207,14 @@ using Obliqua
             @test_throws ArgumentError Obliqua.read_config(cfg)
             o["veitchii"][key] = "inviscid"
         end
+        # seed sphere: off by default, a boolean
+        @test c.veitchii.seed === false
+        o["veitchii"]["seed"] = true
+        @test Obliqua.read_config(cfg).veitchii.seed === true
+        for bad in ("yes", 2)                     # (1 == true in Julia, so 1 passes as true)
+            o["veitchii"]["seed"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        delete!(o["veitchii"], "seed")
     end
 end

@@ -20,6 +20,7 @@
 #   sweep.jl      block recursion (Henyey) over the nodes
 #   work.jl       storage reused across the solves of a column (matrices by size, elimination storage)
 #   solve.jl      face_spec, core and surface rows, face_solve
+#   seed.jl       seed sphere at the bottom of a core-resolved column: mass, core solution and toroidal rows
 #   heating.jl    heating per channel, energy closure
 #   slaved.jl     slaved runs of mush (optionally fluid) nodes, decoupled end cells, and the gap rows of the production rule
 #   adapt.jl      error estimate and grid adaptation
@@ -55,6 +56,7 @@ module Veitchii
     include("sweep.jl")
     include("work.jl")
     include("solve.jl")
+    include("seed.jl")
     include("heating.jl")
     include("slaved.jl")
     include("adapt.jl")
