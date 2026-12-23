@@ -1068,6 +1068,43 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
     end
 
+    @testset "inertial liquid core of lost rank: static core instead" begin
+        # core solutions (regular, Bessel, slip column): with the Bessel column underflowed to zero or parallel to the
+        # regular one (high degree near 1e-11 rad/s) the inertial route gives no rows, and face_core_rows takes the
+        # static core; on the static route lost rank raises
+        fl = (core = "liquid",)
+        reg = ComplexF64[1, 0.5, 0, 0, 2, 3]; bes = ComplexF64[0.3, 0.1, 0.2, 0, 1, -1]
+        slip = ComplexF64[0, 1, 0, 0, 0, 0]
+        good = hcat(reg, bes, slip)
+        B, info = FC.core_solution_rows(fl, good, :inviscid, :ic; inertial = true)
+        @test size(B, 1) == 2 && info === nothing && opnorm(B * good[[1, 3, 4, 6], 1:2]) < 1e-12
+        B3, _ = FC.core_solution_rows(fl, good, :solid, :ic; inertial = true)
+        @test size(B3, 1) == 3 && opnorm(B3 * good) < 1e-12
+        under = hcat(reg, zeros(ComplexF64, 6), slip)
+        par = hcat(reg, 1e3 .* reg, slip)
+        for Ic in (under, par)
+            @test FC.core_solution_rows(fl, Ic, :inviscid, :ic; inertial = true) === nothing
+        end
+        @test FC.core_solution_rows(fl, par, :solid, :ic; inertial = true) === nothing
+        @test FC.core_solution_rows(fl, par, :mush, :ic; inertial = true) === nothing
+        @test_throws ErrorException FC.core_solution_rows(fl, par, :solid, :ic)
+        @test FC.left_null_rows(par; strict = false) === nothing
+        @test size(FC.left_null_rows(good; strict = false), 1) == 3
+        # the test stack at 1e-9 rad/s: the inertial core solutions lose rank from degree 49 on; there the static core
+        # (interface rows) is used, below it the inertial one
+        s = stack_inputs(1e-9)
+        fs = FC.face_spec(1e-9, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
+                          s.κ_core; face_kw(3000, 30000)...)
+        ωs = fs.σ / fs.scales.ω0; t1 = fs.grid.types[1]
+        @test t1 === :solid && fs.core == "liquid"
+        Bi, ii = FC.face_core_rows(fs, ωs, 40, t1)
+        @test size(Bi, 1) == 3 && ii === nothing
+        Bs, is = FC.face_core_rows(fs, ωs, 52, t1)
+        Bf, _ = FC.face_core_rows(fs, ωs, 52, t1; core_route = :interface)
+        @test size(Bs, 1) == 3 && is !== nothing
+        @test Bs ≈ Bf rtol = 1e-14
+    end
+
     @testset "heating inside cells: fluid cells of fourth order, layers across cells" begin
         # solid | fluid stack: heating of the fluid cells against a 30 m grid. The quadratic rule falls with the fourth
         # power of the cell size (measured 3.0e-9, 3.4e-11 at 1000, 300 m), midpoint values and node differences on the

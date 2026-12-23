@@ -83,11 +83,11 @@ radius of a seed sphere, the profile continued to the centre as a uniform sphere
 - **Mass**: m0 = 4/3 π r0^3 ρ(r0), the density of the profile at r0, so the enclosed mass, gravity and potential are
   those of the resolved density (the profile is flat below the first layer centre).
 - **Solution**: the analytic core of the first node's class, per degree: under a fluid, inviscid or shear-free node
-  the liquid core (`"inertial-liquid"` where finite, else the static `"liquid"` one), under a solid or mush node the
-  inertial solid core with the node's shear and bulk modulus (a mush: its undrained modulus). The seed is homogeneous,
-  so this is its exact regular solution, and the column is exact at r0 up to the stratification inside the seed: the
-  error falls as (r0/R)^5 at degree 2 (measured 2.4e-10 at r0 = 0.01 R). With `inertial_terms = false` the seed is
-  static.
+  the liquid core (`"inertial-liquid"` where finite and of full rank, else the static `"liquid"` one), under a solid or
+  mush node the inertial solid core with the node's shear and bulk modulus (a mush: its undrained modulus). The seed is
+  homogeneous, so this is its exact regular solution, and the column is exact at r0 up to the stratification inside
+  the seed: the error falls as (r0/R)^5 at degree 2 (measured 2.4e-10 at r0 = 0.01 R). With `inertial_terms = false`
+  the seed is static.
 - **Rotating chains**: every degree of a chain gets its own seed rows. A solid seed takes the regular toroidal
   solution, W = j_l(k r) with k^2 = ρ σ (σ − i σ_R) / μ; a liquid seed takes no traction (T = 0). The Coriolis force
   inside the seed is left out.
@@ -206,8 +206,9 @@ down to the first layer that is not fluid-like, and with `"skeleton"` also in th
 the surface. A fluid region not connected to the surface is dragged at the rate of its layers over its own extent,
 not in the loss-dominated region next to it, and its faces have closed pores (its liquid does not enter the pores of
 the mush next to it). Its faces with a solid or mush are free slip with `slip = "freeslip"`, in either orientation
-(fluid above or below). A liquid core is solved as `"inertial-liquid"` wherever that solution is finite and as the
-static `"liquid"` core below about 1e-11 rad/s.
+(fluid above or below). A liquid core is solved as `"inertial-liquid"` wherever that solution is finite and of full
+rank, and as the static `"liquid"` core otherwise: below about 1e-11 rad/s, and at high degree up to about 1e-9 rad/s
+(in the test interiors from degree 33 to 49 on), where one of its columns underflows or turns parallel to another.
 
 ## Inviscid fluid
 
@@ -283,6 +284,10 @@ The first call in a Julia session includes about 45 s of compilation.
   mush runs are released to Hermite-Simpson cells across the compaction layers, whose heating closure falls with the
   grid (5e-4 on the production grid of a Paper I mush state at 1e-9 rad/s, 9e-6 on a grid twice as fine).
   Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
+- The grid is adapted at frequencies of at least 1e-9 rad/s (`goal_frequencies`). Below about 1e-10 rad/s the
+  compaction and boundary layers outgrow that grid and the energy closure can fail by orders of magnitude (closure 10
+  at 1e-10 rad/s in a Paper I mush state, 3e-4 on a grid adapted at that frequency); run_tides then logs the closure
+  warning. A molten state of the inviscid class adapted at 1e-9 rad/s took 4.3e5 nodes (28 min, 18 GB).
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it

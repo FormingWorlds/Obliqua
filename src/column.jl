@@ -132,19 +132,20 @@ module column
 
 
     """
-        left_null_rows(J) -> Matrix
+        left_null_rows(J; strict=true) -> Matrix
 
     Rows spanning the left null space of the full-column-rank matrix J (B J = 0, as `permutedims(nullspace(transpose(J)))`),
     computed from J with every column scaled to unit norm. The scaling leaves the null space unchanged; without it the
     regular core solutions of a small core at high degree, whose norms differ by about (r_C / R)^n, fall below the rank
-    tolerance of `nullspace` and the core gets one row too many.
+    tolerance of `nullspace` and the core gets one row too many. If J has lost rank: an error, or `nothing` with
+    `strict = false`.
     """
-    function left_null_rows(J::AbstractMatrix)
+    function left_null_rows(J::AbstractMatrix; strict::Bool = true)
         Js = J ./ transpose([max(norm(c), floatmin(Float64)) for c in eachcol(J)])
         B = permutedims(nullspace(transpose(Js)))
-        size(B, 1) == size(J, 1) - size(J, 2) ||
-            error("left_null_rows: core solutions of rank $(size(J, 1) - size(B, 1)) instead of $(size(J, 2))")
-        return B
+        size(B, 1) == size(J, 1) - size(J, 2) && return B
+        strict || return nothing
+        error("left_null_rows: core solutions of rank $(size(J, 1) - size(B, 1)) instead of $(size(J, 2))")
     end
 
 end

@@ -84,9 +84,10 @@ end
 
 Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's I_C (with the free pore pressure
 column for a mush on the core), or the interface with the 4 x 2 static liquid core (`liquid_core_rows`). A liquid core
-is solved as "inertial-liquid" wherever that solution is finite, as in fluid1d_relax; below about 1e-11 rad/s, where
-it is not, the static liquid core is used. A seed sphere (`seed_core`) is solved the same way, at zero frequency
-without `inertial_terms`.
+is solved as "inertial-liquid" wherever that solution is finite and of full rank, as in fluid1d_relax; otherwise the
+static liquid core is used: below about 1e-11 rad/s, and per degree at high degree up to about 1e-9 rad/s, where a
+column of the inertial solution underflows or turns parallel to another. A seed sphere (`seed_core`) is solved the same
+way, at zero frequency without `inertial_terms`.
 """
 function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = :auto)
     sc = fs.scales
@@ -97,25 +98,37 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
     end
     gC = G * fs.material.p.m_core / rC^2
     args = (ωs, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0, fs.κ_core / sc.μ0)
-    # liquid core: the inertial solution where finite (it tends to the static one as ω -> 0)
-    Ic6 = nothing
+    # liquid core: the inertial solution where finite and of full rank (it tends to the static one as ω -> 0)
     if fs.core == "liquid" && core_route !== :interface
         Ic6 = try get_Ic(args..., "inertial-liquid", n; G0 = sc.G0, Y = Y6) catch; nothing end
-        (Ic6 !== nothing && all(isfinite, Ic6)) || (Ic6 = nothing)
+        if Ic6 !== nothing && all(isfinite, Ic6)
+            rows = core_solution_rows(fs, Ic6, t1, :ic; inertial = true)
+            rows === nothing || return rows
+        end
     end
-    if Ic6 === nothing
-        Ic6 = get_Ic(args..., fs.core, n; G0 = sc.G0, Y = Y6)
-        route = core_route === :auto ? (fs.core == "liquid" ? :interface : :ic) : core_route
-    else
-        route = :ic
-    end
+    Ic6 = get_Ic(args..., fs.core, n; G0 = sc.G0, Y = Y6)
+    return core_solution_rows(fs, Ic6, t1, core_route === :auto ? (fs.core == "liquid" ? :interface : :ic) : core_route)
+end
+
+"""
+    core_solution_rows(fs, Ic6, t1, route; inertial=false) -> (B, core_info) or nothing
+
+Rows of the core solutions Ic6 under a first node of class t1 (`face_core_rows`). With `inertial` (the inertial
+liquid core), `nothing` where those solutions have lost rank, instead of an error.
+"""
+function core_solution_rows(fs, Ic6, t1::Symbol, route::Symbol; inertial::Bool = false)
     if t1 === :inviscid
         # inviscid fluid on the core: U, Phi, X, Psi continuous with the core solutions (their slip column has none of
         # these), and on a solid core no shear traction at its surface (Y = 0)
         kp = [1, 3, 4, 6]
         cols = [c for c in 1:size(Ic6, 2) if !iszero(Ic6[kp, c])]
+        # the inertial liquid core: its regular and Bessel columns
+        inertial && length(cols) != 2 && return nothing
+        if fs.core == "liquid"
+            B = left_null_rows(Ic6[kp, cols]; strict = !inertial)
+            return B === nothing ? nothing : (B, nothing)
+        end
         I4 = Matrix{ComplexF64}(I, 4, 4)
-        fs.core == "liquid" && return left_null_rows(Ic6[kp, cols]), nothing
         return left_null_rows(vcat(Ic6[kp, cols], Ic6[[5], cols])) * vcat(I4, zeros(ComplexF64, 1, 4)), nothing
     end
     if route === :interface
@@ -129,7 +142,8 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
         Ic = zeros(ComplexF64, 8, 3); Ic[[SU, SV, SΦ, SX, SY, SΨ], :] .= Ic6
         Ic = hcat(Ic, unit8(SP))
     end
-    return left_null_rows(Ic), nothing
+    B = left_null_rows(Ic; strict = !inertial)
+    return B === nothing ? nothing : (B, nothing)
 end
 
 # add the seconds since t0 (time_ns) to timer[key]; no-op without a timer (component benchmarks, bench/components)
