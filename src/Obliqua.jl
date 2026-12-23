@@ -232,9 +232,7 @@ module Obliqua
 
     All profiles are per interior layer (length N, from the core outwards) except `radius` (N + 1 layer boundaries).
 
-    Supply `rho_liq` as a keyword for a model with melt flow. The interior model supplies
-    the intrinsic melt density in kg/m³ for every layer. The positional `rho` is the
-    bulk density in kg/m³. The Darcy permeability `perm` is in m².
+    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
 
     # Arguments
     - `omega::prec`                 : Orbital frequency of the body [rad s^-1].
@@ -253,6 +251,9 @@ module Obliqua
     - `phi::Array{prec,1}`          : Porosity (melt fraction) profile [-].
     - `perm::Array{prec,1}`         : Permeability profile [m^2].
     - `cfg::Dict`                   : Configuration parameters from dictionary.
+
+    # Keyword Arguments
+    - `rho_liq`                         : Intrinsic melt density from the interior model [kg/m³], one value per layer. Required for models with melt flow.
 
     # Returns
     - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg).
@@ -686,13 +687,11 @@ module Obliqua
     
 
     """
-        run_solid1d_mush(omega, rho, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; rho_liq, ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false)
+        run_solid1d_mush(omega, rho, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; rho_liq=nothing, ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false)
 
     Use 1D solid tides model with mush interface to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
 
-    Supply `rho_liq` as a keyword for a model with melt flow. The interior model supplies
-    the intrinsic melt density in kg/m³ for every layer. The positional `rho` is the
-    bulk density in kg/m³. The Darcy permeability `perm` is in m².
+    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency range.
@@ -712,6 +711,7 @@ module Obliqua
     - `κ_core::precc`                   : Core bulk modulus.
 
     # Keyword Arguments
+    - `rho_liq`                         : Intrinsic melt density from the interior model [kg/m³], one value per layer. Required.
     - `ncalc::Int=2000`                 : Number of sublayers.
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
     - `m::Int=2`                        : Harmonic of the true anomaly. m=2 corresponds to the semidiurnal tide, m=1 diurnal tide.
@@ -790,7 +790,7 @@ module Obliqua
 
         # set porosity to zero outside mush region (otherwise code cannot solve system)
         ϕ[1:ii-1]   .= 0.0      # zero below ii
-        # limit the mush layer melt fraction to ϕ=<0.1, as the model becomes unstable otherwise
+        # The shooting method limits the surface melt fraction to 0.3 for stability.
         ϕ[ii] = min(ϕ[ii], 0.3)
 
         # subdivide input layers such that we have ~ncalc in total
@@ -850,14 +850,12 @@ module Obliqua
 
 
     """
-        run_solid1d_mush_relax(omega, rho, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; rho_liq, dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, porosity_thresh=1e-5, optimize_scales=false, patch=false)
+        run_solid1d_mush_relax(omega, rho, radius, gravity, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; rho_liq=nothing, dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false, patch=false)
 
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
     
-    Supply `rho_liq` as a keyword for a model with melt flow. The interior model supplies
-    the intrinsic melt density in kg/m³ for every layer. The positional `rho` is the
-    bulk density in kg/m³. The Darcy permeability `perm` is in m².
+    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
 
     # Arguments
     - `omega::prec`                     : Forcing frequency range.
@@ -878,6 +876,7 @@ module Obliqua
     - `κ_core::precc`                   : Core bulk modulus.
 
     # Keyword Arguments
+    - `rho_liq`                         : Intrinsic melt density from the interior model [kg/m³], one value per layer. Required.
     - `dr_min::Int=300`                 : Minimum layer thickness in m.
     - `dr_max::Int=3000`                : Maximum layer thickness in m.
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
@@ -1419,7 +1418,7 @@ module Obliqua
     end
 
     """
-        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, R, m_core, ρ_core, μ_core, κ_core; rho_liq, dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
+        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, R, m_core, ρ_core, μ_core, κ_core; rho_liq=nothing, dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
 
     Use the 1D column model (`fluid1d_relax.jl`) to calculate kn Lovenumbers and the heating profile of the whole interior:
     one Henyey recursion from the CMB to the surface through solid, mush and fluid layers, the tidal Love number read at
@@ -1431,9 +1430,7 @@ module Obliqua
     the heating is the same). `omega` must be nonzero: `run_tides` sends a zero-frequency mode to the equilibrium tide
     (`run_solid1d_equil_relax`).
 
-    Supply `rho_liq` as a keyword for a model with melt flow. The interior model supplies
-    the intrinsic melt density in kg/m³ for every layer. The positional `rho` is the
-    bulk density in kg/m³. The Darcy permeability `perm` is in m².
+    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency [rad s^-1].
@@ -1454,6 +1451,7 @@ module Obliqua
     - `κ_core::precc`                   : Core bulk modulus [Pa].
 
     # Keyword Arguments
+    - `rho_liq`                         : Intrinsic melt density from the interior model [kg/m³], one value per layer. Required.
     - `dr_min::Int=300`                 : Minimum layer thickness in m.
     - `dr_max::Int=3000`                : Maximum layer thickness in m.
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).

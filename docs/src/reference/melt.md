@@ -17,7 +17,13 @@ Models without melt flow use the positional call.
 Supply a positive finite density for melt in every layer, even where no melt flows.
 The melt fraction must lie between 0 and 1.
 For pure melt the two densities coincide.
-Else the implied grain density must be finite and positive.
+For a layer with grains, the implied grain density must be finite and positive.
+
+The shooting model `solid1d-mush` permits melt flow only in the surface layer.
+It caps the melt fraction there at 0.3 and keeps both supplied densities.
+Use `solid1d-mush-relax` for a larger melt fraction or a buried layer.
+In `fluid1d-relax`, sub-layers interpolate the bulk density, the melt volume fraction and the melt mass per unit bulk volume.
+At zero permeability the melt stays in the pores and the frame deforms at its undrained bulk modulus.
 
 ## Why the two densities differ
 

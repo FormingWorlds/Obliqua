@@ -226,7 +226,7 @@ module common
 
 
     """
-        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
+        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq=nothing) -> NamedTuple
 
     Split every input layer into `n_sub` equal radial sub-layers and interpolate the layer values linearly in radius
     between the layer centres (flat beyond the first and last centre). The fluid class (`fluid_measure`) is evaluated
@@ -238,8 +238,11 @@ module common
     both end values share a sign and linearly otherwise, so passive moduli stay passive and moduli at -ω stay the
     conjugates of those at ω. The Biot coefficient is recomputed from the interpolated moduli by the caller.
 
+    With `rho_liq` (kg/m³), interpolate melt mass per unit bulk volume, ϕρl, and divide by the local
+    melt fraction. A dry layer contributes zero melt mass to its neighbours.
+
     # Returns
-    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, parent) on the sub-layers; `parent` is the input layer of each.
+    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, parent, ρl) on the sub-layers. `parent` is the input layer of each.
     """
     function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
                            μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
@@ -268,7 +271,7 @@ module common
     end
 
     """
-        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
+        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq=nothing) -> NamedTuple
 
     Values of the input layers (boundaries `r`) on new layers with boundaries `rs` (same span), evaluated at the centres
     of the new layers with the interpolation of `refine_layers`. With `rs` the cell faces of the solver grid every
@@ -308,8 +311,14 @@ module common
         lgs(x, y, t) = (x < 0 && y < 0) ? -lg(-x, -y, t) : lg(x, y, t)
         lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
                   for s in eachindex(rcs)]
-        return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = lin(ϕ),
-                k = lgv(k), parent = parent, ρl = isnothing(rho_liq) ? nothing : lin(rho_liq))
+        por = lin(ϕ)
+        melt = nothing
+        if !isnothing(rho_liq)
+            mass = lin(ϕ .* rho_liq)
+            melt = [iszero(por[i]) ? rho_liq[parent[i]] : mass[i] / por[i] for i in eachindex(por)]
+        end
+        return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = por,
+                k = lgv(k), parent = parent, ρl = melt)
     end
 
 
@@ -709,12 +718,13 @@ module common
             A8 = zeros(precc, 8, 8)
             worst = -Inf
             for i in eachindex(r, ρ, ρl, g, μ, Ks, Kl, Kd, α, ηl, ϕ, k)
-                args = (ω/ω0, r[i]/R0, ρ[i]/ρ0, g[i]/g0, μ[i]/μ0, Ks[i]/μ0)
-                if iszero(ϕ[i])
-                    get_A!(A6, args..., n; G0, inertial_terms)
+                args = (ω/ω0, r[i]/R0, ρ[i]/ρ0, g[i]/g0, μ[i]/μ0)
+                if iszero(ϕ[i]) || iszero(k[i])
+                    Ku = gassmann(Kd[i], Ks[i], Kl[i], ϕ[i])
+                    get_A!(A6, args..., Ku/μ0, n; G0, inertial_terms)
                     A = A6
                 else
-                    get_A!(A8, args..., ρl[i]/ρ0, Kl[i]/μ0, Kd[i]/μ0, α[i],
+                    get_A!(A8, args..., Ks[i]/μ0, ρl[i]/ρ0, Kl[i]/μ0, Kd[i]/μ0, α[i],
                            ηl[i]/(μ0/ω0), ϕ[i], k[i]/R0^2, n; G0, inertial_terms)
                     A = A8
                 end

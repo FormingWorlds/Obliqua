@@ -57,7 +57,7 @@ module fluid1d_relax
     - `n_sub=1`              : Interpolated sub-layers per input layer (`refine_layers`). The material is constant per
                                (sub-)layer, so every porosity change is a step with its own pressure-diffusion layer.
 
-    A node below the porosity threshold is solved as non-porous with the undrained (Gassmann) bulk modulus of its
+    A node with zero permeability or porosity below the threshold uses the undrained (Gassmann) bulk modulus of its
     melt-bearing frame, K_u = K_d + alpha^2 / S (common.gassmann), as both its grain and drained modulus. A poorly
     connected mush with little melt is undrained at tidal frequencies, so the bulk stiffness is continuous where a
     node crosses the threshold; without melt K_u = K_s.
@@ -108,9 +108,8 @@ module fluid1d_relax
         # the fluid heating takes displacement differences between nodes, so one fluid node cannot resolve it
         check_arg(count(fluid) != 1, "$fn: the fluid layer has a single solver node; lower dr_min to resolve it")
 
-        # below the porosity threshold: non-porous, the complex Gassmann modulus as the only bulk modulus 
-        # (K_u = K_s without melt), alpha = 0
-        nopore = ϕn .< porosity_thresh
+        # Immobile melt contributes to the undrained modulus. Fluid nodes use the same law below.
+        nopore = .!fluid .& ((ϕn .< porosity_thresh) .| iszero.(kn))
         for i in findall(nopore)
             κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
         end
