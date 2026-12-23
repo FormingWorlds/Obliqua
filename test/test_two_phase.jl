@@ -269,3 +269,16 @@ end
     @test BenchmarkInputs.melt_input(a) == (; rho_liq=a.rho)
     @test isempty(BenchmarkInputs.melt_input(a, Base))
 end
+
+@testset "Permeability in a layer with immobile melt" begin
+    # Below the porosity threshold the frame traps the melt even for a positive input permeability.
+    for φ in (0., 1e-6)
+        dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false)
+        @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false) == dry
+    end
+    args = ([3300.], [700e3, 1821.6e3], [1e21], [1e21], [6e10], [2e11], [1e11], [1e10], [0.1])
+    for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.])
+        @test_throws ArgumentError Obliqua.interior.prepare_profiles(
+            args..., perm; two_phase=true, rho_liq=[2640.])
+    end
+end
