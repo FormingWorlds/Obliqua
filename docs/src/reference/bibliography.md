@@ -10,6 +10,12 @@ Kamata, S. (2023).
 [*Poroviscoelastic Gravitational Dynamics*](https://doi.org/10.1029/2022JE007700).
 Journal of Geophysical Research, Planets, 128, e2022JE007700.
 
+## Viscoelastic tides
+
+Melini, D., Saliby, C. and Spada, G. (2022).
+[*On computing viscoelastic Love numbers for general planetary models: the ALMA3 code*](https://doi.org/10.1093/gji/ggac263).
+Geophysical Journal International, 231, 1502-1517.
+
 ## Melt transport
 
 McKenzie, D. (1984).

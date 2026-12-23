@@ -52,7 +52,7 @@ The bulk density is 3234 kg/m³.
 For melt volume fraction ``φ < 1``, the implied grain density is ``(ρ - φρ_l)/(1 - φ)``.
 Here ``ρ`` is `rho` and ``ρ_l`` is `rho_liq`, both in kg/m³.
 
-**Where this is checked.** See the [buried layer and permeability tests](../validation/porous.md).
+**Where this is checked.** See the [buried layer, heat and permeability tests](../validation/porous.md).
 
 ## Try a layer with lighter melt
 
