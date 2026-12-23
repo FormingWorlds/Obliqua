@@ -324,7 +324,7 @@ module common
 
     """Check that each layer has a finite, nonnegative Darcy permeability in m²."""
     function check_permeability(k, ρ)
-        length(k) == length(ρ) && all(x -> isfinite(x) && x >= 0, k) ||
+        length(k) == length(ρ) && all(x -> x isa Real && !(x isa Bool) && isfinite(prec(x)) && x >= 0, k) ||
             throw(ArgumentError("perm requires one finite nonnegative permeability in m² per layer"))
     end
 
@@ -334,7 +334,7 @@ module common
 
     Validate the intrinsic melt density (kg/m³) in each layer. The bulk density
     ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains,
-    and the two densities must agree to a relative difference of 1e-8.
+    and the two densities must agree to a relative difference of 1e-8. The result is then ρ.
     """
     function melt_densities(ρ, ϕ, rho_liq)
         rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
@@ -348,6 +348,7 @@ module common
                 throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
             if 1 - p < 1e-9     # no grains, up to rounding
                 isapprox(ρb, ρl[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+                ρl[i] = ρb
             else
                 grain = (ρb - p * ρl[i]) / (1 - p)
                 isfinite(grain) && grain > 0 ||

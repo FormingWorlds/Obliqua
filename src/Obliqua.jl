@@ -780,7 +780,7 @@ module Obliqua
         ηl[ii] = prec(visc_l)   # liquid viscosity
 
         # mush layer below the porosity threshold: non-porous, with the undrained (Gassmann) modulus
-        if ϕ[ii] < porosity_thresh || iszero(k[ii])
+        if ϕ[ii] < porosity_thresh || iszero(ϕ[ii]) || iszero(k[ii])
             κs[ii] = κd[ii] = solid1d_mush.common.gassmann(κd[ii], κs[ii], κl[ii], ϕ[ii]); α[ii] = 0
             ϕ[ii] = 0
         end
@@ -944,7 +944,7 @@ module Obliqua
         κl = bulk_liq === nothing ? fill(prec(bulk_l), length(r)) : prec.(vcat(bulk_liq, bulk_liq[end]))
 
         # porosity threshold: a layer below it is solved as non-porous, with the undrained (Gassmann) modulus 
-        nopore = (ϕ .< porosity_thresh) .| iszero.(k)
+        nopore = (ϕ .< porosity_thresh) .| iszero.(ϕ) .| iszero.(k)
         for i in findall(nopore)
             Ku = solid1d_mush_relax.common.gassmann(κd[i], κs[i], κl[i], ϕ[i])
             κs[i] = Ku; κd[i] = Ku; α[i] = 0.0
@@ -958,15 +958,17 @@ module Obliqua
 
         # use cell centers
         r_centers = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-        ρl = [ρl[clamp(searchsortedfirst(r, x) - 1, 1, length(ρl))] for x in r_centers]
+        lay = [clamp(searchsortedfirst(r, x) - 1, 1, length(ρl)) for x in r_centers]   # input layer, as in resample_profiles
+        ρl = ρl[lay]
 
         if any(iszero, r_centers)
             throw(ArgumentError("Expanded radius array contains zero values. Check input radius and ncalc."))
         end
 
         if optimize_scales
-            scales = common.optimize_scales(r_centers, ρ, ρl, g_grid, μc, κs, κl, κd, α, ηl, ϕ, k,
-                                            ω, n, [r[end], M_tot, G]; inertial_terms)
+            # the end cells of each layer are enough: all cells cost 100 times more and give the same k
+            q = findall(i -> i in (1, length(lay)) || lay[i-1] != lay[i+1], eachindex(lay))
+            scales = common.optimize_scales(getindex.((r_centers, ρ, ρl, g_grid, μc, κs, κl, κd, α, ηl, ϕ, k), Ref(q))..., ω, n, [r[end], M_tot, G]; inertial_terms)
         else
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end

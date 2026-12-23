@@ -110,7 +110,7 @@ module fluid1d_relax
         check_arg(count(fluid) != 1, "$fn: the fluid layer has a single solver node; lower dr_min to resolve it")
 
         # Immobile melt and fluid nodes have no Darcy flow. At pure melt the modulus is that of the liquid.
-        for i in findall(fluid .| (ϕn .< porosity_thresh) .| iszero.(kn))
+        for i in findall(fluid .| (ϕn .< porosity_thresh) .| iszero.(ϕn) .| iszero.(kn))
             κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i])
             α[i] = 0
             ϕn[i] = 0

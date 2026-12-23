@@ -254,11 +254,11 @@ module interior
         κ = convert(Vector{precc}, bulk)
         κd = convert(Vector{precc}, bulkd)
         ϕ = convert(Vector{prec}, phi)
+        two_phase && check_permeability(perm, ρ)
         K = convert(Vector{prec}, perm)
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
         ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : nothing
-        two_phase && check_permeability(K, ρ)
 
         # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
         length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
