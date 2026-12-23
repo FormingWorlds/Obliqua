@@ -31,29 +31,40 @@ end
 
 @testset "Darcy permeability for grains of radius a" begin
     # McKenzie (1984), p. 727, equations 4.3 and 4.4 with K = 1000.
+    curves = Vector{Float64}[]
     for a in (1e-3, 1e-2)
         cfg = Dict("interior_energetics" => Dict("grain_size" => a))
         φ = collect(0.:0.001:1.)
         k = Obliqua.interior.get_permeability(φ, cfg)
+        push!(curves, k)
         @test iszero(k[1])
         @test all(diff(k) .>= 0)
         @test k[11] ≈ a^2*0.01^3/(1000*0.99^2) rtol=0.003
         @test k[201] ≈ a^2*0.2^5.5/1.4 rtol=0.001
         @test k[end] ≈ 2a^2/9 rtol=0.001
     end
+    if haskey(ENV, "OBLIQUA_PLOT_DIR")
+        table = hcat(0.:0.001:1., curves...)
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "permeability.csv"), table[2:end, :], ',')
+    end
 end
 
 @testset "Tidal Love number of a buried porous layer" begin
     data = readdlm(joinpath(@__DIR__, "data", "lntools.csv"), ',', Float64; skipstart=1)
     @test size(data) == (72, 7)
-    for (α, Kl, φ, m, f, kr, ki) in eachrow(data)
+    errors = Matrix{Float64}(undef, size(data, 1), 4)
+    for (i, (α, Kl, φ, m, f, kr, ki)) in enumerate(eachrow(data))
         @testset "ρl=$f, φ=$φ, log10 mobility=$m, α=$α, Kl=$Kl GPa" begin
             k = porous_tide(f, φ, m, α, Kl*1e9)
             # LNTools includes the inertia of the melt relative to the grains.
             tol = m == -2 ? 0.03 : 0.01
             @test real(k) ≈ kr rtol=0.005
             @test imag(k) ≈ ki rtol=tol
+            errors[i, :] .= (f, m, abs(real(k)/kr - 1), abs(imag(k)/ki - 1))
         end
+    end
+    if haskey(ENV, "OBLIQUA_PLOT_DIR")
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "errors.csv"), errors, ',')
     end
 end
 
@@ -80,6 +91,12 @@ end
                 Any[3000.,true], [NaN,2800.], [3000.,Inf], [0.,2800.], [3000.,-1.],
                 [3000.,12400.], [3000.,nextfloat(12400.)])
         @test_throws ArgumentError prep(two_phase=true,rho_liq=bad)
+    end
+    @test isnothing(prep(rho_liq=[NaN, Inf]).ρl)
+    @test Obliqua.common.melt_densities(ρ, [0.,1.], ρ) == ρ
+    @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0.,1.], [3300., 3000.])
+    for p in (NaN, -Inf, Inf, -eps(), nextfloat(1.0))
+        @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], ρ)
     end
     for f in (2640., 2970., 3300., prevfloat(12400.))
         prf = prep(two_phase=true,rho_liq=[3000., f])

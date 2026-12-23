@@ -196,7 +196,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         bulkd = bulk .* (1 .- phi ./ 0.9)                      # Nur-type frame, so K_d < K_s where porous
         kl = fill(1e10, N)
         out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, bulkd, kl, phi,
-                                perm, cfg)
+                                perm, cfg; rho_liq=rho)
         σ = σ_of(out)
         R, m_core, ρc, μ_core, κ_core = core_args(cfg)
         g = Obliqua.G .* (cumsum(4π / 3 .* (radius[2:end] .^ 3 .- radius[1:end-1] .^ 3) .* rho) .+ m_core) ./
@@ -207,7 +207,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
             κc = PC.(bulk)
             κdc = CM([σ], PC.(bulkd), ζ; material="burgers", Δ=Δκ, ηK_ratio=rκ)[:, 1]
             return Obliqua.run_solid1d_mush_relax(σ, rho, radius, g, visc, μc, κc, κdc, phi, 1 .- κdc ./ κc, perm,
-                R, m_core, ρc, μ_core, κ_core; dr_min=1000, dr_max=10000, n=2, m=2, core=s["core"],
+                R, m_core, ρc, μ_core, κ_core; rho_liq=rho, dr_min=1000, dr_max=10000, n=2, m=2, core=s["core"],
                 inertial_terms=false, visc_l=Float64(o["visc_l"]), bulk_liq=kl,
                 porosity_thresh=Float64(s["porosity_thresh"]), optimize_scales=false, patch=false)[5]
         end
@@ -228,7 +228,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
             o["tables"] = tables; o["table_prior"] = false
             o["solid"]["dr_min"] = 10000; o["solid"]["dr_max"] = 100000
             return Obliqua.run_tides(omega, axial, 0.6, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
-                                     fill(1e10, N), zeros(N), zeros(N), cfg)
+                                     fill(1e10, N), zeros(N), zeros(N), cfg; rho_liq=rho)
         end
         direct, table = run_tab(false), run_tab(true)
         σ = abs.(direct[4])

@@ -76,7 +76,7 @@ end
 """run_tides on interior `a` (`interior_args`) with eccentricity `ecc` (the stored one by default) and `cfg`."""
 run_case(a, cfg; ecc = a.ecc) = Obliqua.run_tides(a.omega, a.axial, Float64(ecc), a.sma, a.S_mass, a.rho,
                                                   copy(a.radius), a.visc, a.bulk_visc, a.shear, a.bulk, a.bulkd,
-                                                  a.bulk_liq, a.phi, a.perm, cfg)
+                                                  a.bulk_liq, a.phi, a.perm, cfg; rho_liq=a.rho)
 
 """Recorded results of a run_tides return value: the Love number of the first mode with a nonzero frequency, the
 power, the number of modes."""

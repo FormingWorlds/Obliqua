@@ -68,7 +68,7 @@ mods(s, m, f) = (module_solid = s == "none" ? nothing : s, module_mushy = m == "
         function run(model, opt)
             o["module_solid"] = model; o["optimize_scales"] = opt
             return Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, zeros(length(rho)), shear, bulk,
-                                     bulkd, fill(1e9, length(rho)), phi, perm, cfg)
+                                     bulkd, fill(1e9, length(rho)), phi, perm, cfg; rho_liq=rho)
         end
         for model in ("solid1d", "solid1d-mush", "solid1d-relax", "solid1d-mush-relax")
             x, y = run(model, false), run(model, true)
@@ -95,7 +95,7 @@ mods(s, m, f) = (module_solid = s == "none" ? nothing : s, module_mushy = m == "
         bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg0)
         z = zeros(length(rho)); kl = fill(1e9, length(rho))   # melt bulk modulus [Pa]
         run(cfg) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, z, shear, bulk, bulkd,
-                                     kl, phi, perm, cfg)
+                                     kl, phi, perm, cfg; rho_liq=rho)
 
         # earlier set-up: interfaces above every viscosity so that get_layers returns one fluid segment
         cfg1 = deepcopy(cfg0)

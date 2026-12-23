@@ -243,13 +243,13 @@ module common
     """
     function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
                            μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                           ϕ::AbstractVector, k::AbstractVector)
+                           ϕ::AbstractVector, k::AbstractVector; rho_liq=nothing)
         check_arg(n_sub >= 1, "refine_layers: n_sub = $n_sub must be >= 1")
 
         # sub-layer boundaries: every input layer split into n_sub equal parts
         Nl = length(ρ)
         rs = vcat([collect(range(r[i], r[i+1]; length = n_sub + 1))[1:end-1] for i in 1:Nl]..., [r[end]])
-        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k)
+        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq)
     end
 
     """
@@ -277,7 +277,7 @@ module common
     """
     function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
                                 μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                                ϕ::AbstractVector, k::AbstractVector)
+                                ϕ::AbstractVector, k::AbstractVector; rho_liq=nothing)
         Nl = length(ρ)
         rc0 = 0.5 .* (r[1:end-1] .+ r[2:end])
         rcs = 0.5 .* (rs[1:end-1] .+ rs[2:end])
@@ -309,7 +309,35 @@ module common
         lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
                   for s in eachindex(rcs)]
         return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = lin(ϕ),
-                k = lgv(k), parent = parent)
+                k = lgv(k), parent = parent, ρl = isnothing(rho_liq) ? nothing : lin(rho_liq))
+    end
+
+
+    """
+        melt_densities(ρ, ϕ, rho_liq)
+
+    Validate the intrinsic melt density (kg/m³) in each layer. The bulk density
+    ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains.
+    """
+    function melt_densities(ρ, ϕ, rho_liq)
+        rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
+            throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer"))
+        values = Vector{prec}(undef, length(ρ))
+        for (i, (bulk, p, f)) in enumerate(zip(ρ, ϕ, rho_liq))
+            f isa Real && !(f isa Bool) && isfinite(prec(f)) && prec(f) > 0 ||
+                throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
+            values[i] = f
+            isfinite(bulk) && bulk > 0 && 0 <= p <= 1 ||
+                throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
+            if p == 1
+                bulk == values[i] || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+            else
+                grain = (bulk - p * values[i]) / (1 - p)
+                isfinite(grain) && grain > 0 ||
+                    throw(ArgumentError("rho_liq[$i] gives a nonpositive or nonfinite grain density"))
+            end
+        end
+        return values
     end
 
 
@@ -642,13 +670,13 @@ module common
 
 
     """
-        optimize_scales(r::Vector{prec}, ρs::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})
+        optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})
 
     Optimize the scaling parameters (R0, M0, G0) to minimize the condition number of the system matrix A across the radial profile for a mushy mantle model. This ensures numerical stability in solving the ODEs.
 
     # Arguments
     - `r::Vector{prec}`                  : Radial positions (m).
-    - `ρs::Vector{prec}`                 : Solid density profile (kg/m^3).
+    - `ρ::Vector{prec}`                 : Bulk density profile (kg/m^3).
     - `ρl::Vector{prec}`                 : Liquid density profile (kg/m^3).
     - `g::Vector{prec}`                  : Gravity profile (m/s^2).
     - `μ::Vector{precc}`                 : Shear modulus profile (Pa).
@@ -659,14 +687,14 @@ module common
     - `ηl::Vector{prec}`                 : Liquid viscosity profile (Pa·s).
     - `ϕ::Vector{prec}`                  : Porosity profile (dimensionless).
     - `k::Vector{prec}`                  : Permeability profile (m^2).
-    - `ω::prec`                          : Forcing frequency (Hz).
+    - `ω::prec`                          : Angular frequency (rad/s).
     - `n::Int`                           : Tidal degree.
     - `p0::Vector{prec}`                 : Initial guess for scales [R0, M0, G0].
 
     # Returns
     - `best_params::Vector{prec}`        : Optimized scales [R0, M0, G0].
     """
-    function optimize_scales(r::Vector{prec}, ρs::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})::Vector{prec}
+    function optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec}; inertial_terms=false)::Vector{prec}
 
         function objective_cond(scales)
             R0, M0, G0 = scales
@@ -676,45 +704,25 @@ module common
                 return Inf
             end
             
-            # Recalculate derived scales matching `solid1d_relax.get_scales` internals
-            ρ0 = M0 / (R0^3)
-            g0 = G0 * M0 / (R0^2)
-            ω0 = sqrt(G0 * ρ0)
-            μ0 = g0 * ρ0 * R0  # Assuming standard reference stress scale
-            
-            # Scale profiles to dimensionless forms using current trial scales
-            rs = r ./ R0
-            ρs = ρs ./ ρ0
-            gs = g ./ g0
-            μs = μ ./ μ0
-            Kss = Ks ./ μ0
-            ωs = ω / ω0 
-            ρls = ρl./ρ0
-            Kls = Kl./μ0
-            Kds = Kd./μ0
-            ηls = ηl./(μ0/ω0)
-            ks = k./R0^2
-            
-            ntotal = length(rs)
-            max_log_cond = -Inf
-            
-            tmp_A = zeros(precc, 8, 8)
-            
-            # Find worst condition number across the radial slice
-            for i in 1:ntotal
-                get_A!(tmp_A, ωs, rs[i], ρs[i], gs[i], μs[i], Kss[i], ρls[i], Kls[i], Kds[i], α[i], ηls[i], ϕ[i], ks[i], n; G0=G0)
-                c_num = log10(cond(tmp_A))
-                if c_num > max_log_cond
-                    max_log_cond = c_num
+            _, _, ω0, ρ0, _, g0, μ0, _, _ = get_scales(R0, M0, G0)
+            A6 = zeros(precc, 6, 6)
+            A8 = zeros(precc, 8, 8)
+            worst = -Inf
+            for i in eachindex(r, ρ, ρl, g, μ, Ks, Kl, Kd, α, ηl, ϕ, k)
+                args = (ω/ω0, r[i]/R0, ρ[i]/ρ0, g[i]/g0, μ[i]/μ0, Ks[i]/μ0)
+                if iszero(ϕ[i])
+                    get_A!(A6, args..., n; G0, inertial_terms)
+                    A = A6
+                else
+                    get_A!(A8, args..., ρl[i]/ρ0, Kl[i]/μ0, Kd[i]/μ0, α[i],
+                           ηl[i]/(μ0/ω0), ϕ[i], k[i]/R0^2, n; G0, inertial_terms)
+                    A = A8
                 end
+                worst = max(worst, log10(cond(A)))
             end
-            
-            return max_log_cond
+            return worst
         end
 
-        @info "Optimizing scales to minimize condition number of A..."
-
-        # Run Nelder-Mead optimization
         res = optimize(objective_cond, p0, NelderMead(), Optim.Options(iterations=500))
         
         best_params = res.minimizer

@@ -262,7 +262,7 @@ end
         α = ComplexF64.(1 .- κd ./ MI_BULK)
         prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(MI_OMEGA, copy(MI_RHO), copy(MI_RAD), zeros(3),
             Float64[1e21, 1e21, 1e15], μc, copy(MI_BULK), κd, phi, α, Float64[0, 0, MI_PERM], MI_RP, MI_MCORE, 1.0e4,
-            ComplexF64(0), ComplexF64(1.3e11); dr_min=2000, dr_max=2020, core="liquid", inertial_terms=false,
+            ComplexF64(0), ComplexF64(1.3e11); rho_liq=MI_RHO, dr_min=2000, dr_max=2020, core="liquid", inertial_terms=false,
             visc_l=1e2, bulk_l=1e9, porosity_thresh=1e-5)
         P_love = -(2*2 + 1) * MI_RP / (8π*G) * MI_OMEGA * imag(kT)
         return P_love / sum(prf .* (4π/3 .* diff(MI_RAD.^3))), kT

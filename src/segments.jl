@@ -421,7 +421,7 @@ function fluid1d_relax_response(s, p, b, mod, c)
         prf, Eμ, Eκ, El, Ed, k, _ = run_fluid1d_relax(
             σ, s.ρ, s.r, s.η, μc, κc, mo.κdc[i0:i1], mo.α[i0:i1], s.ϕ, s.K, p.κl_prf[i0:i1], b.R, b.m_core, b.ρ_core,
             mo.μ_core, mo.κ_core; dr_min=c.dr_min, dr_max=c.dr_max, n=n, m=n, core=c.core,
-            inertial_terms=true_if_true(c.inertial_terms), visc_l=Float64(c.visc_l),
+            rho_liq=p.ρl[i0:i1], inertial_terms=true_if_true(c.inertial_terms), visc_l=Float64(c.visc_l),
             porosity_thresh=Float64(c.porosity_thresh), sigma_R=Float64(c.sigma_R), visc_fluid=c.visc_fluid,
             n_sub=c.n_sub, fluid_criterion=c.fluid_criterion, slip=c.fluid_slip, pores=c.fluid_pores)
         ch = zeros(4, Nl)
@@ -581,7 +581,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d_mush(
             σ, s.ρ, s.r, s.η, μc, κc, s.κdc[:, iss], s.ϕ, s.α[:, iss], s.K, b.R, b.m_core, b.ρ_core, μ_core, κ_core;
             ncalc=c.ncalc, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms, visc_l=c.visc_l,
-            bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
+            rho_liq=p.ρl[i0:i1], bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
             optimize_scales=c.optimize_scales)
     elseif model == "solid1d-mush-relax"
         out.prf[iss, i0:i1], out.mμ[iss, :, :, i0:i1], out.mκ[iss, :, :, i0:i1], out.ml[iss, :, :, i0:i1],
@@ -589,7 +589,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
             σ, s.ρ, s.r, s.g, s.η, μc, κc, s.κdc[:, iss], s.ϕ, s.α[:, iss], s.K, b.R, b.m_core, b.ρ_core,
             μ_core, κ_core;
             dr_min=c.dr_min, dr_max=c.dr_max, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms,
-            visc_l=c.visc_l, bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
+            visc_l=c.visc_l, rho_liq=p.ρl[i0:i1], bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
             optimize_scales=c.optimize_scales, patch=s.patch)
     elseif model == "solid1d-equil-relax"
         # equilibrium (fully relaxed) tide, no heating
@@ -630,7 +630,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
                 σ, s.ρ, s.r, s.η, μc, κc, s.κdc[:, iss], s.α[:, iss], s.ϕ, s.K,
                 p.κl_prf[i0:i1], b.R, b.m_core, b.ρ_core, μ_core, κ_core;
                 dr_min=c.dr_min, dr_max=c.dr_max, n=n_i, m=m_i, core=c.core,
-                inertial_terms=true_if_true(c.inertial_terms), visc_l=Float64(c.visc_l),
+                rho_liq=p.ρl[i0:i1], inertial_terms=true_if_true(c.inertial_terms), visc_l=Float64(c.visc_l),
                 porosity_thresh=Float64(c.porosity_thresh), sigma_R=Float64(c.sigma_R), visc_fluid=c.visc_fluid,
                 n_sub=c.n_sub, fluid_criterion=c.fluid_criterion, slip=c.fluid_slip, pores=c.fluid_pores)
         end

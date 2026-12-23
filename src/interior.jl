@@ -4,6 +4,7 @@
 module interior
 
     using ..constants
+    using ..common: melt_densities
 
     export get_permeability, limit_porosity, get_drained_bulk
     export Interface, interfaces_from_config, classify_layers
@@ -25,7 +26,7 @@ module interior
     - `ϕcrit_width::Float64=0.05`       : Width of the smoothing transition around the Rumpf-Gupte to Stokes regime
 
     # Returns
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability in m².
     """
     function get_permeability(phi, cfg; ϕ0_width=0.02, ϕcrit_width=0.05)
 
@@ -62,7 +63,8 @@ module interior
             F = (1.0 - w_rg) * F_bkc + (w_rg - w_stokes) * F_rg + w_stokes * F_stokes
             
             # ensure result is strictly non-negative
-            max(F, 0.0)
+            # F relates phase velocity to pressure gradient. Darcy flux includes the melt fraction.
+            max(p * F, 0.0)
         end).(phi)
 
         return T.(perm)
@@ -76,7 +78,7 @@ module interior
     does not flow).
 
     # Arguments
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability in m².
     - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
@@ -236,14 +238,15 @@ module interior
 
     """
         prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm; two_phase=false,
-                         porosity_thresh=0.0) -> NamedTuple
+                         porosity_thresh=0.0, rho_liq=nothing) -> NamedTuple
 
-    Interior profiles in solver precision. With a two-phase model configured (`two_phase`) a positive melt bulk modulus is
-    needed in every layer; missing bulk viscosities fall back to visc / phi (phi = 0 below `porosity_thresh`). A zero inner radius is offset
-    to avoid the r = 0 singularity of the 1D models.
+    Interior profiles in solver precision. A two-phase model requires a positive melt bulk modulus (Pa)
+    and intrinsic melt density (kg/m³) in every layer. The bulk density `rho` includes both phases.
+    For a missing bulk viscosity use visc / phi, with phi = 0 below `porosity_thresh`.
+    Offset a zero inner radius to avoid the singularity of the 1D models.
     """
     function prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
-                              two_phase::Bool = false, porosity_thresh::Real = 0.0)
+                              two_phase::Bool = false, porosity_thresh::Real = 0.0, rho_liq=nothing)
         ρ = convert(Vector{prec}, rho)
         r = copy(convert(Vector{prec}, radius))     # copy: r[1] is offset below
         η = convert(Vector{prec}, visc)
@@ -254,6 +257,7 @@ module interior
         K = convert(Vector{prec}, perm)
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
+        ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : nothing
 
         # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
         length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
@@ -273,7 +277,7 @@ module interior
         # 1D models are singular at r = 0 (0D models only use r[end])
         iszero(r[1]) && (r[1] = 1e-6 * r[2])
 
-        return (ρ = ρ, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, N_layers = length(r) - 1)
+        return (ρ = ρ, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, ρl = ρl, N_layers = length(r) - 1)
     end
 
 

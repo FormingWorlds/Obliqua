@@ -333,7 +333,7 @@ using Obliqua.constants
             _, _, _, _, kT, kL = Obliqua.run_solid1d_mush_relax(
                 omega_lim, rho_lim, radius_lim, gravity_dummy_lim, visc_lim, shear_lim, bulk_lim, bulkd_lim,
                 phi_arr, alpha_arr, perm_arr,
-                R_planet_lim, mcore_lim, rhocore_lim, mucore_lim, kcore_lim;
+                R_planet_lim, mcore_lim, rhocore_lim, mucore_lim, kcore_lim; rho_liq=rho_lim,
                 dr_min=drmin_lim, dr_max=drmax_lim, n=ndeg_lim, m=2, core="liquid",
                 inertial_terms=false, visc_l=1e2, bulk_l=1e9,
                 porosity_thresh=0.0, optimize_scales=false, patch=false

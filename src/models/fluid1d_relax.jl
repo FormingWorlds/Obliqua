@@ -53,6 +53,7 @@ module fluid1d_relax
     - `visc_fluid=1e8`       : Viscosity [Pa s] below which the nodes connected to the surface are fluid, at every
                                frequency. Layers with η >~ 1e10 Pa s as fluid break the energy closure of the heating.
     - `fluid_criterion=:viscosity`: `:viscosity` (η < visc_fluid) or `:skeleton` (drained frame modulus zero)
+    - `rho_liq`              : Intrinsic melt density (kg/m³) in each input layer. Required.
     - `n_sub=1`              : Interpolated sub-layers per input layer (`refine_layers`). The material is constant per
                                (sub-)layer, so every porosity change is a step with its own pressure-diffusion layer.
 
@@ -68,8 +69,9 @@ module fluid1d_relax
                          core::String = "liquid", inertial_terms::Bool = true,
                          porosity_thresh::Real = 0.0, slip::Symbol = :freeslip, pores::Symbol = :open,
                          visc_fluid::Real = 1e8, n_sub::Integer = 1,
-                         fluid_criterion::Symbol = :viscosity)
+                         rho_liq=nothing, fluid_criterion::Symbol = :viscosity)
         fn = "column_spec"
+        ρl = common.melt_densities(ρ, ϕ, rho_liq)
         Nl = length(ρ)
         check_arg(ω != 0, "$fn: ω must be nonzero (a zero-frequency mode is the equilibrium tide)")
         check_arg(visc_fluid > 0, "$fn: visc_fluid = $visc_fluid must be > 0")
@@ -87,13 +89,14 @@ module fluid1d_relax
         lay = [clamp(searchsortedfirst(r, x) - 1, 1, Nl) for x in r_c]
 
         # material at the nodes: constant per (sub-)layer
-        src = n_sub > 1 ? refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k) :
-                          (r = r, ρ = ρ, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k)
+        src = n_sub > 1 ? refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq=ρl) :
+                          (r = r, ρ = ρ, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k, ρl = ρl)
         j = [clamp(searchsortedfirst(src.r, x) - 1, 1, length(src.ρ)) for x in r_c]   # (sub-)layer of each node
         m = (ρ = src.ρ[j], η = src.η[j], μc = src.μc[j], κc = src.κc[j], κdc = src.κdc[j], κl = src.κl[j],
              ϕ = src.ϕ[j], k = src.k[j])
         ρn = Vector{prec}(m.ρ); ηn = Vector{prec}(m.η); μn = Vector{precc}(m.μc); κln = Vector{prec}(m.κl)
         κs = Vector{precc}(m.κc); κd = Vector{precc}(m.κdc); ϕn = Vector{prec}(m.ϕ); kn = Vector{prec}(m.k)
+        ρln = common.melt_densities(ρn, ϕn, src.ρl[j])
         α = 1 .- κd ./ κs
 
         # fluid nodes: connected to the surface and selected by fluid_criterion (viscosity cutoff or failed frame);
@@ -125,7 +128,7 @@ module fluid1d_relax
         types = [fluid[q] ? :fluid : (ϕn[q] > 0 && kn[q] > 0) ? :mush : :solid for q in eachindex(r_c)]
 
         return (σ = Float64(ω), r_grid = r_grid, r_c = r_c, ρ = ρn, g = g_grid, μ = μn, κs = κs, κl = κln, κd = κd,
-                α = α, ηl = fill(prec(ηl), length(r_c)), ϕ = ϕn, k = kn, ρl = ρn .* ϕn, scales = [r[end], M_tot, G],
+                α = α, ηl = fill(prec(ηl), length(r_c)), ϕ = ϕn, k = kn, ρl = ρln, scales = [r[end], M_tot, G],
                 M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core), κ_core = ComplexF64(κ_core),
                 core = core, inertial_terms = inertial_terms, fluid = fluid, σR = σR, types = types, lay = lay,
                 slip = slip, pores = pores)

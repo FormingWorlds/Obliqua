@@ -134,7 +134,7 @@ function do_profiling(cfg_path, report_dir)
 
     @info "Executing warm-up run to isolate JIT compilation overhead..."
     try
-        Obliqua.run_tides(args...)
+        Obliqua.run_tides(args...; rho_liq=rho)
     catch e
         @warn "Warm-up run failed" exception = e
     end
@@ -145,7 +145,7 @@ function do_profiling(cfg_path, report_dir)
     
     Profile.Allocs.@profile sample_rate=0.01 begin
         Profile.@profile begin
-            power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(args...)
+            power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(args...; rho_liq=rho)
         end
     end
 
