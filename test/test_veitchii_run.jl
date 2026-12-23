@@ -147,10 +147,14 @@ using Obliqua
         @test !isempty(qa) && all(q -> q[6] in (:slow, :band, :fast), qa)
         da = [(q, v) for (q, v) in Obliqua.Veitchii.DEGREES if q[1] == oa]
         @test !isempty(da) && all(((q, v),) -> q[5] !== :fast && v.L in Obliqua.Veitchii.RUNGS, da)
-        # order m = 1 is refused with rotation (unreliable heating)
-        c1 = cfg("full"); c1["orbit"]["obliqua"]["m"] = [1, 2]
-        e1 = try run(c1); nothing catch e; e end
-        @test e1 isa ArgumentError && occursin("order m = 1", e1.msg)
+        # order m = 1: solved and passive; the degree-2 modes of order 1 carry no forcing in this coplanar orbit
+        # (P_2^1(0) = 0), so they add no power
+        c1 = cfg("full"); c1["orbit"]["obliqua"]["m"] = [0, 1, 2]
+        prf1, blk1, nmk1, σ1, k1 = run(c1)
+        i1 = [i for i in eachindex(nmk1) if nmk1[i][2] == 1 && abs(σ1[i]) > 1e-18]
+        @info "m = 1: power $(blk1 / blk - 1), |Im k| $(extrema(abs.(imag.(k1[i1]))))"
+        @test !isempty(i1) && all(sign.(σ1[i1]) .* imag.(k1[i1]) .< 0)
+        @test abs(blk1 / blk - 1) < 1e-12 && isapprox(sum(prf1 .* rho .* dv), blk1; rtol = 1e-8)
     end
 
     @testset "fluid1d-relax: tables against direct solves" begin

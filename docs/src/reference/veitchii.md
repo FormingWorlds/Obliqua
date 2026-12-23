@@ -258,8 +258,10 @@ The first call in a Julia session includes about 45 s of compilation.
   a thick ocean it converges more slowly than Im k.
 - In the fully molten state at 2 yr of the Paper I run (drag 1e-5 s^-1) the chain needs about 100 for 1e-3 in Im k of
   the main mode; `"auto"` stops at 60 there without a warning.
-- With rotation, chains of order m = 1 (degree 3 or obliquity tides) give unreliable heating profiles (the energy
-  closure fails in most solves), so `run_tides` refuses them; Im k is stable.
+- Rotating chains of order m = 1 (in a coplanar orbit only degree 3 forces them) close the energy and converge with the
+  grid as those of m = 2 on the Paper I states. Forced at degree 3 they carry the spheroidal degree 1, and in the
+  inertial band their Im k differs from the response without rotation by up to 500 times; this has not been checked
+  against an independent calculation.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary; a solid seed sphere takes its
   regular toroidal solution).
