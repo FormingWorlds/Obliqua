@@ -110,21 +110,21 @@ A wrong melt density in the flow equations changes the height of this peak.
 The melt fraction is 0.1 and both melt and grains have a density of 3300 kg/m³.
 The grains are elastic, so all heat comes from friction in the moving melt (Darcy heat).
 The solver `solid1d-mush-relax` gives the imaginary part of the tidal Love number ``k_2``.
-The heat in watts is ``-\frac{21}{2} \, \mathrm{Im}(k_2) \, (ωR)^5 e^2 / G``.
+For a moon that always turns the same side to its planet, the heat in watts is ``-\frac{21}{2} \, \mathrm{Im}(k_2) \, (ωR)^5 e^2 / G``.
 Here ``ω`` is the orbital frequency in rad/s, ``R`` the radius in m, ``e`` the eccentricity and ``G`` the gravitational constant.
 The 6 curves combine 2 Biot coefficients ``α`` with 3 bulk moduli of the melt ``K_l``.
 The Biot coefficient sets how strongly the pressure in the melt acts on the rock.
 
 **How we know the right answer.** Figure 4a of [Hay et al. (2025)](../reference/bibliography.md#Porous-tides) shows these curves.
 The authors published the values in a [data archive](https://doi.org/10.5281/zenodo.17048152).
-Two separate readings of the printed figure agree with the archive.
+Two separate readings of the printed figure agree with the archive: the median difference is at most 4 % for each curve.
 Obliqua and Love.jl, the program of the authors, have a common origin.
 This case is therefore not independent and cannot find an error that both programs share.
 LNTools, used in the section above, is an independent program.
 ALMA3 ([Melini et al., 2022](../reference/bibliography.md#Viscoelastic-tides)) is another one, for layers without melt.
 
 **Why it matters.** The peak is the largest heat that melt flow can supply in this layer.
-It decides whether melt flow or the deformation of the grains heats the mantle.
+It shows whether melt flow can heat the mantle more than the deformation of the grains.
 
 ```@raw html
 <div class="display-light-only" style="width:100%">
@@ -146,7 +146,7 @@ It decides whether melt flow or the deformation of the grains heats the mantle.
 **How to read the plot.** The left panel gives the heat in W against mobility in m²/(Pa s).
 Lines show Obliqua and dots show every third value of the authors.
 The right panel gives the height of each Obliqua peak above the published peak in percent.
-The test asserts that each peak lies within 20 % of the published height.
+The test asserts that each peak lies within 20 % of the published height and close to the published mobility.
 The curves away from the peaks are context.
 
 **Known limit.** The Obliqua peaks are 0.1 % to 11.8 % higher than the published peaks.
