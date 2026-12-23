@@ -166,7 +166,8 @@ end
         @test H / P ≈ 1.0 atol=0.03
         @test last(pc_fine(porous=3)) ≈ kT rtol=1e-10
 
-        # A buried porous layer concentrates heat near both interfaces. Its centre misses that heat.
+        # A buried porous layer concentrates heat near both interfaces. A driver that takes the value at the
+        # layer centre in place of the volume integral misses that heat, and this control shows the miss.
         H_buried, P_buried, k_buried = pc_driver(porous=2, melt_ratio=0.8)
         @test imag(k_buried) < 0
         @test H_buried / P_buried ≈ 1.0 atol=0.03

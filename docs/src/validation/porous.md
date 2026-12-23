@@ -57,12 +57,45 @@ It gives no estimate of the error in a planet.
 <details><summary>Test details</summary>
 ```
 
-- Reference. LNTools, tidal response, 72 models. The input generator is `test/data/lntools.py`.
+- Reference. The tidal response of 72 LNTools models, stored in `test/data/lntools.csv`.
 - Cases. Combine the 3 melt densities with melt fractions 0.1 and 0.3 and mobilities from 10⁻⁵ to 10⁻² m²/(Pa s) in steps of a factor of 10.
 - Material. The pairs of Biot coefficient and melt bulk modulus are (0.01, 1 GPa), (0.99, 1 GPa) and (0.99, 200 GPa).
 - Tolerance. 0.5 % for the real part. 1 % for the imaginary part except at 0.01 m²/(Pa s), where the limit is 3 %.
 - Test id. `Tidal Love number of a buried porous layer`.
 - Command. `julia --project=. test/test_two_phase.jl`.
+
+To calculate a reference value again, take `LNTools.tar.gz` from the archive (SHA-256 `3df95ee0ce04dcb8727e3af635eab97a3eac2892fd06e47384d74f96f2770d57`).
+Delete the diagnostic print and stop at line 874 of `src/mod_poro.f90`, which end every porous run.
+Build with `compile.sh`, save the block below as `model.txt` and run `prog_vargrid.exe model.txt`.
+The first lines list the lid, the porous layer, the inner mantle and the core.
+A value of -1 selects the LNTools default.
+
+```text
+4                               # Number of layers
+1821.6, 1801.6, 1751.6, 700     # Outer radius (km)
+cv, cp, cv, cl_st               # Viscoelastic, porous, viscoelastic, static liquid
+3000, -1, 3300, 7640            # Density (kg/m3)
+60, 60, 60, 0                   # Shear modulus (GPa)
+200, -1, 200, 200               # Bulk modulus (GPa)
+1e30, 1e30, 1e30, 0             # Viscosity (Pa s)
+0.1                             # Melt fraction
+3300                            # Grain density (kg/m3)
+2640                            # Melt density (kg/m3)
+200                             # Grain bulk modulus (GPa)
+-1                              # Grain shear modulus, not used
+1                               # Melt bulk modulus (GPa)
+0.0001                          # Permeability (m2)
+1.0                             # Melt viscosity (Pa s)
+0.01                            # Biot coefficient
+-1                              # Added mass coefficient
+-1                              # Viscosity correction, real part
+-1                              # Viscosity correction, imaginary part
+-1                              # Stiffness parameter, not used
+2                               # Degree
+4.11e-5                         # Angular frequency (rad/s)
+```
+
+This case gives `Re[k] = 3.67812473E-02` and `Im[k] = -3.96409508E-04` under `Tidal Love numbers`.
 
 ```@raw html
 </details>

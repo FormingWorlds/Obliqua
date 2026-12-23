@@ -695,7 +695,7 @@ module common
 
     # Arguments
     - `r::Vector{prec}`                  : Radial positions (m).
-    - `ρ::Vector{prec}`                 : Bulk density profile (kg/m^3).
+    - `ρ::Vector{prec}`                  : Bulk density profile (kg/m^3).
     - `ρl::Vector{prec}`                 : Liquid density profile (kg/m^3).
     - `g::Vector{prec}`                  : Gravity profile (m/s^2).
     - `μ::Vector{precc}`                 : Shear modulus profile (Pa).
