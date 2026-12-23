@@ -17,7 +17,7 @@ module common
     using LinearAlgebra
     using Optim
 
-    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, dfact_pow, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
@@ -918,9 +918,25 @@ module common
 
         result = one(n)
         for k in n:-2:1
-            result *= k
+            result = Base.checked_mul(result, k)   # OverflowError from 35!! on, instead of wrapping
         end
         return result
+    end
+
+
+    """
+        dfact_pow(n, x) -> (2n + 1)!! / x^n
+
+    The leading term of 1 / j_n(x): the integer (2n + 1)!! over x^n while it fits Int64 (n <= 16), from n = 17 on a
+    product of (2j + 1) / x in the type of x.
+    """
+    function dfact_pow(n::Int, x::T) where T <: Number
+        2n + 1 <= 33 && return doublefactorial(2n + 1) / x^n
+        p = one(T)
+        for j in 1:n
+            p *= (2j + 1) / x
+        end
+        return p
     end
 
     
@@ -1100,9 +1116,9 @@ module common
             @info("Using full inertial solution for core boundary conditions.")
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 
@@ -1124,9 +1140,9 @@ module common
             # this second, independent Bessel elementary solution. 
             inv_jnm, rat_nm = sbessel_inv_ratio(n, xm)
 
-            ϕl_scaled_m = doublefactorial(2n+1) / xm^n
+            ϕl_scaled_m = dfact_pow(n, xm)
             ψl_scaled_m = 2*(2n+3)/xm^2 * (inv_jnm - ϕl_scaled_m)
-            ϕlp1_scaled_m = (doublefactorial(2n+3) / xm^(n+1)) * rat_nm
+            ϕlp1_scaled_m = dfact_pow(n + 1, xm) * rat_nm
 
             pref_m = -r^(n+1) / (2n + 3)
 
@@ -1188,9 +1204,9 @@ module common
             @info("Using full inertial-liquid solution for core boundary conditions.")
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 

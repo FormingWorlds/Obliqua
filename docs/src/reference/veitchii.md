@@ -127,9 +127,10 @@ at a fixed 12 and 9.4e-4 at a fixed 40. It costs as much as 12 where 12 suffices
 a fixed 40 for the fluid state at eccentricity 0.5, where it uses 60. Over seven snapshots of that run in one output folder, from
 molten to solid, the rung descends from 60 to 12, two calls per rung, once the states solidify. There the sums
 differ from a fixed 60 by at most 2.3e-3, the size of the scatter a fixed 60 shows between identical calls (1.6e-4 to
-2.5e-3, from the adapted grid). In the fully molten
-states the response is not converged at 60 either (fixed 40 and 60 differ by 1e-2 to 2e-1 and the energy closure
-fails); `"auto"` then stays at 60 with a warning.
+2.5e-3, from the adapted grid). In the fully molten states (2 and 4307 yr) it stays at 60 and differs from a fixed
+60 by 9.1e-5 and 3.3e-3, again within the scatter there (2.0e-4 and 4.3e-3). The chain is not converged at 60 in
+those states: from 60 to 120 the main mode changes Im k by 4.2e-3 at 2 yr and 3.8e-4 at 4307 yr (inviscid class,
+refined grid), and the estimate, taken against the rung below, warns only at 4307 yr.
 
 ## Static response
 
@@ -212,6 +213,8 @@ The first call in a Julia session includes about 45 s of compilation.
 - With `n_max = "auto"`, weak damping (drag ≤ 1e-6 s^-1, or an inviscid ocean over a rigid core) leaves the inertial
   band unconverged at 60; the chain stops there with a warning. The heating profile is not part of the estimate, and in
   a thick ocean it converges more slowly than Im k.
+- In the fully molten state at 2 yr of the Paper I run (drag 1e-5 s^-1) the chain needs about 100 for 1e-3 in Im k of
+  the main mode; `"auto"` stops at 60 there without a warning.
 - With rotation, chains of order m = 1 (degree 3 or obliquity tides) give unreliable heating profiles (the energy
   closure fails in most solves), so `run_tides` refuses them; Im k is stable.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left

@@ -66,6 +66,18 @@ using Obliqua.solid1d.common
         
         # Enforce error assertion for invalid domain spaces
         @test_throws ErrorException doublefactorial(-1)
+        # 33!! is the largest that fits Int64; 35!! raises instead of wrapping
+        @test doublefactorial(33) == 6332659870762850625
+        @test_throws OverflowError doublefactorial(35)
+    end
+
+    @testset "dfact_pow: (2n + 1)!! / x^n of the inertial cores" begin
+        # exact BigInt double factorial over x^n, including degrees where (2n + 1)!! exceeds Int64 (n >= 17)
+        for n in (0, 2, 17, 40, 100), x in (3.0 + 0.5im, 0.4 + 250.0im)
+            ref = prod(big(2j + 1) for j in 0:n) / Complex{BigFloat}(x)^n
+            @test dfact_pow(n, x) ≈ ComplexF64(ref) rtol = 1e-13
+        end
+        @test dfact_pow(3, Complex{BigFloat}(2, 1)) isa Complex{BigFloat}
     end
 
     @testset "sbessel_inv_ratio: scaled Bessel functions of the inertial cores" begin
@@ -469,6 +481,39 @@ end
                         end
                     end
                 end
+            end
+        end
+    end
+
+
+    @testset "Compatibility: Core Basis Ic vs Motion Matrix A (inertial, high degree)" begin
+        # n = 17: (2n + 1)!! exceeds Int64; the wrapped integer put both Bessel columns off the ODE by 2-10
+        ρ0, μ0, K0, R0 = 5500.0, 6e10, 2e11, 6.371e6
+        gu(r) = (4/3) * π * G * ρ0 * r
+        for n in (17, 24), ω_val in (0.0, 1e-5), r in (0.25 * R0, 0.5 * R0)
+            A = zeros(ComplexF64, 6, 6)
+            get_A!(A, ω_val, r, ρ0, gu(r), ComplexF64(μ0), ComplexF64(K0), n; G0=1.0, inertial_terms=true)
+            dr = 1e-5 * r
+            Ic, Ip, Im = (get_Ic(ω_val, s, ρ0, gu(s), ComplexF64(μ0), ComplexF64(K0), "inertial", n; G0=1.0)
+                          for s in (r, r + dr, r - dr))
+            for c in (1, 2, 3)
+                @test projected_ode_residual(A, Ic[:, c], Ip[:, c], Im[:, c], dr) < 1e-5
+            end
+        end
+    end
+
+    @testset "Compatibility: Core Basis Ic vs Motion Matrix A (inertial-liquid, high degree)" begin
+        # degrees where (2n + 1)!! exceeds Int64; with the wrapped integer the Bessel column missed the ODE by 0.1-1.7
+        ρ0, K0, R0 = 5500.0, 2e11, 6.371e6
+        gu(r) = (4/3) * π * G * ρ0 * r
+        for n in (17, 24, 32), ω_val in (1e-4, 1e-3), r in (0.25 * R0, 0.5 * R0)
+            A = zeros(ComplexF64, 6, 6)
+            get_A!(A, ω_val, r, ρ0, gu(r), ComplexF64(0.0), ComplexF64(K0), n; G0=1.0, inertial_terms=true)
+            dr = 1e-6 * r
+            Ic, Ip, Im = (get_Ic(ω_val, s, ρ0, gu(s), ComplexF64(0.0), ComplexF64(K0), "inertial-liquid", n; G0=1.0)
+                          for s in (r, r + dr, r - dr))
+            for c in (1, 2)
+                @test projected_ode_residual(A, Ic[:, c], Ip[:, c], Im[:, c], dr; rows=[1,3,4,5,6]) < 1e-6
             end
         end
     end
