@@ -22,7 +22,7 @@ Supply a positive finite density for melt in every layer, even where no melt flo
 The melt fraction must lie between 0 and 1.
 Supply a finite, nonnegative `perm` in each layer.
 A permeability threshold in a layer interface refers to Darcy permeability in m².
-For pure melt use the same numerical value for both densities.
+In pure melt both densities describe the same liquid, so they must agree to 1 part in 10⁸.
 `run_tides` requires a finite positive `bulk_liq` in every layer of a model with melt flow.
 For a zero `bulk_visc` the code uses `visc / (phi + 1e-15)` with `phi` set to zero below the porosity threshold.
 For a layer with grains, the implied grain density must be finite and positive.

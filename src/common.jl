@@ -293,10 +293,7 @@ module common
         # find the bracketing layers for each sub-layer centre
         for (s, x) in enumerate(rcs)
             j = clamp(searchsortedlast(rc0, x), 1, Nl)
-            # An odd subdivision puts a centre on the input sample, up to rounding of the two faces.
-            if !isnothing(rho_liq) && abs(x - rc0[parent[s]]) <= eps(rc0[parent[s]])
-                a[s] = b[s] = parent[s]
-            elseif x <= rc0[1] || Nl == 1
+            if x <= rc0[1] || Nl == 1
                 a[s] = b[s] = 1
             elseif x >= rc0[end]
                 a[s] = b[s] = Nl
@@ -336,7 +333,8 @@ module common
         melt_densities(ρ, ϕ, rho_liq)
 
     Validate the intrinsic melt density (kg/m³) in each layer. The bulk density
-    ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains.
+    ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains,
+    and the two densities must agree to a relative difference of 1e-8.
     """
     function melt_densities(ρ, ϕ, rho_liq)
         rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
@@ -348,8 +346,8 @@ module common
             ρl[i] = f
             isfinite(ρb) && ρb > 0 && 0 <= p <= 1 ||
                 throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
-            if p == 1
-                ρb == ρl[i] || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+            if 1 - p < 1e-9     # no grains, up to rounding
+                isapprox(ρb, ρl[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
             else
                 grain = (ρb - p * ρl[i]) / (1 - p)
                 isfinite(grain) && grain > 0 ||
