@@ -1,0 +1,113 @@
+using DelimitedFiles, Test, Obliqua
+
+"""Tidal response of a porous mantle over a liquid core, in SI units."""
+function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false)
+    r = lid ? [700e3, 1751.6e3, 1801.6e3, 1821.6e3] : [700e3, 1521.6e3, 1821.6e3]
+    ρ = lid ? [3300., 3300., 3000.] : [3300., 3300.]
+    ρ[2] = (1-φ)*3300 + φ*f
+    N = length(ρ)
+    melt = fill(3300., N)
+    melt[2] = f
+    por = zeros(N)
+    por[2] = φ
+    k = zeros(N)
+    k[2] = 10.0^logmob
+    biot = zeros(ComplexF64, N)
+    biot[2] = α
+    Ks = fill(complex(200e9), N)
+    Kd = (1 .- biot) .* Ks
+    mc = 4π/3 * r[1]^3 * 7640.
+    ω = 4.11e-5
+    args = (fill(1e30, N), fill(complex(60e9), N), Ks, Kd, por, biot, k,
+            last(r), mc, 7640., complex(0.), complex(200e9))
+    opts = (; rho_liq=melt, inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales)
+    if shoot
+        @assert !lid
+        return Obliqua.run_solid1d_mush(ω, ρ, r, args...; opts..., ncalc=4000)[2]
+    end
+    g = Obliqua.constants.G .* (mc .+ cumsum(4π/3 .* diff(r.^3) .* ρ)) ./ r[2:end].^2
+    return Obliqua.run_solid1d_mush_relax(ω, ρ, r, g, args...; opts..., dr_min=100, dr_max=1000)[5]
+end
+
+@testset "Darcy permeability for grains of radius a" begin
+    # McKenzie (1984), p. 727, equations 4.3 and 4.4 with K = 1000.
+    for a in (1e-3, 1e-2)
+        cfg = Dict("interior_energetics" => Dict("grain_size" => a))
+        φ = collect(0.:0.001:1.)
+        k = Obliqua.interior.get_permeability(φ, cfg)
+        @test iszero(k[1])
+        @test all(diff(k) .>= 0)
+        @test k[11] ≈ a^2*0.01^3/(1000*0.99^2) rtol=0.003
+        @test k[201] ≈ a^2*0.2^5.5/1.4 rtol=0.001
+        @test k[end] ≈ 2a^2/9 rtol=0.001
+    end
+end
+
+@testset "Tidal Love number of a buried porous layer" begin
+    data = readdlm(joinpath(@__DIR__, "data", "lntools.csv"), ',', Float64; skipstart=1)
+    @test size(data) == (72, 7)
+    for (α, Kl, φ, m, f, kr, ki) in eachrow(data)
+        @testset "ρl=$f, φ=$φ, log10 mobility=$m, α=$α, Kl=$Kl GPa" begin
+            k = porous_tide(f, φ, m, α, Kl*1e9)
+            # LNTools includes the inertia of the melt relative to the grains.
+            tol = m == -2 ? 0.03 : 0.01
+            @test real(k) ≈ kr rtol=0.005
+            @test imag(k) ≈ ki rtol=tol
+        end
+    end
+end
+
+@testset "Shooting and relaxation for a porous surface layer" begin
+    for f in (3300., 2970., 2640.), φ in (0.1, 0.3), m in (-6, -4)
+        @testset "ρl=$f, φ=$φ, log10 mobility=$m" begin
+            a = porous_tide(f, φ, m, 0.5, 1e10; lid=false, shoot=true)
+            b = porous_tide(f, φ, m, 0.5, 1e10; lid=false)
+            @test real(a) ≈ real(b) rtol=0.001
+            @test imag(a) ≈ imag(b) rtol=0.001
+        end
+    end
+end
+
+@testset "Melt density in a layered mantle" begin
+    ρ = [3300., 3100.]
+    φ = [0., 0.25]
+    args = (ρ, [700e3, 1500e3, 1800e3], fill(1e21,2), fill(1e22,2), fill(6e10,2),
+            fill(2e11,2), [2e11,1e11], fill(1e10,2), φ, [0.,1e-4])
+    prep(;opts...) = Obliqua.interior.prepare_profiles(args...; opts...)
+    @test prep().ρ == ρ
+    @test_throws "rho_liq" prep(two_phase=true)
+    for bad in (nothing, true, 2800., [3000.], [1.,2.,3.], ["3000","2800"],
+                Any[3000.,true], [NaN,2800.], [3000.,Inf], [0.,2800.], [3000.,-1.],
+                [3000.,12400.], [3000.,nextfloat(12400.)])
+        @test_throws ArgumentError prep(two_phase=true,rho_liq=bad)
+    end
+    for f in (2640., 2970., 3300., prevfloat(12400.))
+        prf = prep(two_phase=true,rho_liq=[3000., f])
+        @test prf.ρl == [3000., f]
+        @test prf.ρ == ρ
+    end
+end
+@testset "Dry and undrained surface layers" begin
+    r = [700e3, 1521.6e3, 1821.6e3]
+    mc = 4π/3 * first(r)^3 * 7640.
+    for f in (3300., 2970., 2640.), φ in (0., 0.1, 0.3)
+        ρ = [3300., (1-φ)*3300 + φ*f]
+        # With no Darcy flux the pressure increment is -α times the volume strain divided by storage.
+        Ku = iszero(φ) ? 200e9 : 100e9 + 0.5^2 / (φ/1e10 + (0.5-φ)/200e9)
+        b = Obliqua.run_solid1d(4.11e-5, ρ, r, fill(1e30,2), fill(complex(60e9),2),
+            complex.([200e9, Ku]), last(r), mc, 7640., complex(0.), complex(200e9);
+            ncalc=4000, inertial_terms=false)[2]
+        for shoot in (false,true)
+            k = porous_tide(f, φ, -Inf, 0.5, 1e10; lid=false, shoot)
+            @test k ≈ b rtol=0.005
+        end
+    end
+end
+
+@testset "Scale optimisation for a dry layer beneath a mush" begin
+    for f in (2640., 3300.)
+        x = porous_tide(f, 0.1, -4, 0.99, 1e9)
+        y = porous_tide(f, 0.1, -4, 0.99, 1e9; scales=true)
+        @test y ≈ x rtol=1e-8
+    end
+end
