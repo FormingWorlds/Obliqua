@@ -781,12 +781,18 @@ cplx1(v) = complex(v[1], v[2])
         # face, test.toml's 300/3000 m grid leaves a ~4 % closure error there; 100/1000 m: < 0.5 %)
         cfg["orbit"]["obliqua"]["solid"]["dr_min"] = 100
         cfg["orbit"]["obliqua"]["solid"]["dr_max"] = 1000
-        run_col() = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear,
-                                      bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg; rho_liq=rho)
+        run_col(melt=rho) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear,
+                                      bulk, bulkd, fill(bulk_l, length(rho)), phi, perm, cfg; rho_liq=melt)
         dv = 4π / 3 .* (radius[2:end] .^ 3 .- radius[1:end-1] .^ 3)
         # without rescaling, the heating of the solution itself closes the energy budget to the discretisation error
         prf_raw, blk_raw, _, _, _ = run_col()
         @test abs(sum(prf_raw .* rho .* dv) / blk_raw - 1) < 2e-2
+        @test_throws "rho_liq" run_col(nothing)
+        # Keep the bulk density and set the melt density to 80 % of the grain density.
+        light = rho .* (0.8 ./ (1 .- 0.2 .* phi))
+        prf_light, blk_light, _, _, _ = run_col(light)
+        @test abs(sum(prf_light .* rho .* dv) / blk_light - 1) < 2e-2
+        @test !isapprox(blk_light, blk_raw)
         cfg["orbit"]["obliqua"]["enforce_ec"] = true
         # the caller's arrays are not changed: the radius keeps its CMB value
         r_in = copy(radius)

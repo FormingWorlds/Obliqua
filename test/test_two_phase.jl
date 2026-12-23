@@ -128,3 +128,37 @@ end
         @test y ≈ x rtol=1e-8
     end
 end
+
+@testset "Phase masses on refined layers" begin
+    r = [3000e3, 4500e3, 6000e3]
+    μ = fill(complex(60e9), 2)
+    Ks = fill(complex(200e9), 2)
+    kl = fill(1e10, 2)
+    for (ϕ, f) in (([0.1, 0.9], [4200., 2600.]), ([0., 1.], [9500., 2640.]))
+        ρ = (1 .- ϕ) .* 3500 .+ ϕ .* f
+        m = Obliqua.common.refine_layers(2, r, ρ, fill(1e20, 2), μ, Ks, Ks/2, kl, ϕ,
+                                         [0., 1e-4]; rho_liq=f)
+        @test m.ϕ ≈ [ϕ[1], 0.75ϕ[1]+0.25ϕ[2], 0.25ϕ[1]+0.75ϕ[2], ϕ[2]]
+        @test m.ρ .- m.ϕ .* m.ρl ≈ (1 .- m.ϕ) .* 3500
+        @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) == m.ρl
+    end
+end
+
+@testset "Immobile melt at finite porosity" begin
+    ρ, f, ϕ = [3168.], [2640.], [0.2]
+    ω = 4.11e-5
+    R = 1821.6e3
+    μ, Ks, Kd = [complex(60e9)], [complex(200e9)], [complex(100e9)]
+    Kl, α, k = [1e10], [complex(0.5)], [0.]
+    Ku = 100e9 + 0.5^2 / (0.2/1e10 + 0.3/200e9)
+    core = (4π/3*700e3^3*7640., 7640., complex(0.), complex(200e9))
+    cs = Obliqua.fluid1d_relax.column_spec(ω, [700e3, R], ρ, [1e30], μ, Ks, Kd, α, Kl,
+                                            1., ϕ, k, core...; rho_liq=f)
+    @test all(==(:solid), cs.types)
+    @test all(iszero, cs.ϕ) && all(iszero, cs.α)
+    @test all(x -> x ≈ Ku, cs.κs) && cs.κs == cs.κd
+
+    scales(p, bulk) = Obliqua.common.optimize_scales([R], ρ, f, [1.8], μ, bulk, Kl, Kd,
+        α, [1.], p, k, ω, 2, [R, cs.M_tot, Obliqua.constants.G])
+    @test scales(ϕ, Ks) ≈ scales([0.], [complex(Ku)])
+end
