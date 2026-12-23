@@ -96,7 +96,7 @@ version = "1.0"
             t_width     = 3e-2      # Arbitrary smoothing width for the mushy layer from the fluid
 
 [struct]
-    core_density = 10738.33         # Core density used for the core solution vector. This is the mean density of the Earth's core.
+    core_density = 10738.33         # Core density used for the core solution vector. This is close to the mean density of the Earth's core.
     core_shear   = 0.0
     core_bulk    = 5e11
 
