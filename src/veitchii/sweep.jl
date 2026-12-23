@@ -212,6 +212,21 @@ PivotWork(N::Integer, Mmax::Integer) =
               Matrix{ComplexF64}(undef, Mmax, Mmax), Array{ComplexF64,3}(undef, Mmax, Mmax, max(N - 1, 1)),
               Vector{LinearAlgebra.BlasInt}(undef, Mmax))
 
+# rows 1:m of [T W] (columns 1:Mi of T, 1:Mn of W) and of rv (when given) scaled to a largest entry of one
+function equilibrate_rows!(T, W, rv, m::Int, Mi::Int, Mn::Int)
+    @inbounds for a in 1:m
+        s = 0.0
+        for b in 1:Mi; s = max(s, abs2(T[a, b])); end
+        for b in 1:Mn; s = max(s, abs2(W[a, b])); end
+        s > 0 || continue
+        f = 1 / sqrt(s)
+        for b in 1:Mi; T[a, b] *= f; end
+        for b in 1:Mn; W[a, b] *= f; end
+        rv === nothing || (rv[a] *= f)
+    end
+    return nothing
+end
+
 """
     henyey_pivot!(ws, B1, Cu, Du, Cl, Dl, Bt, bt; su=nothing, sl=nothing) -> Vector of node states
 
@@ -221,6 +236,8 @@ z_{i+1} only) are stacked and factorised in the columns of z_i (LAPACK getrf); t
 z_i = R_i z_{i+1}, the other rows (as many as the lower rows of gap i) act on z_{i+1} alone and are carried on. These
 are the candidate pivot rows of a band LU with partial pivoting of the whole system, so the sweep is as stable as
 that, at about the cost of `henyey_solve!` (one tall factorisation, two triangular solves and one product per node).
+Every stacked row is first scaled to a largest entry of one (`equilibrate_rows!`): the rows carry different units, and
+without the scaling full-Coriolis gas chains had 1e5 times larger residuals and errors of order one in U.
 `henyey_solve!` pivots within block row i only, which loses digits when the blocks of a node are strongly coupled
 (rotating chains with a large spin parameter 2Ω/σ, not in this version). Gap right-hand sides `su`, `sl` as in
 `henyey_solve!`: they are stacked and carried with the rows.
@@ -270,6 +287,7 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
                 end
             end
         end
+        equilibrate_rows!(T, W, rv, m, Mi, Mn)
         Tv = view(T, 1:m, 1:Mi); pv = view(ipiv, 1:Mi)
         LAPACK.getrf!(Tv, pv; check = false)
         # the same row interchanges on the columns of z_{i+1}
@@ -325,6 +343,7 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
             rhs[c+a] = bt[a]
         end
     end
+    equilibrate_rows!(X, X, rhs, MN, MN, 0)
     pv = view(ipiv, 1:MN)
     LAPACK.getrf!(X, pv; check = false)
     LAPACK.getrs!('N', X, pv, rhs)
