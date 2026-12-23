@@ -28,7 +28,11 @@ def check_legend(fig, legend):
 
 
 def love(data):
-    """Plot peak relative errors for each mobility and melt density."""
+    """Plot peak relative errors for each mobility and melt density.
+
+    The columns of `data` are the melt density (kg/m³), the log10 mobility and the relative errors of the
+    real and imaginary parts. The limits (%) are the tolerances in `test_two_phase.jl`.
+    """
     plt.rcParams["svg.fonttype"] = "none"
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.1))
     fig.subplots_adjust(left=0.105, right=0.97, top=0.73, bottom=0.21, wspace=0.29)
@@ -70,6 +74,7 @@ def darcy(data):
     for j, mm in enumerate((1, 10)):
         x, y = data[:, 0], data[:, j + 1]
         ax.loglog(x, y, label=f"{mm} mm")
+        # McKenzie (1984), equations 4.3 and 4.4, at 0.01 and 0.2; the Stokes limit in pure melt
         ref = (mm * 1e-3) ** 2 * np.array(
             [0.01**3 / (1000 * 0.99**2), 0.2**5.5 / 1.4, 2 / 9]
         )
