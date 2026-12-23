@@ -150,11 +150,13 @@ The test asserts that each peak lies within 20 % of the published height and clo
 The curves away from the peaks are context.
 
 **Known limit.** The Obliqua peaks are 0.1 % to 11.8 % higher than the published peaks.
-The cause is the sign of 3 terms in the condition at the surface of the liquid core.
-Equation S5.15 in the supplement of the paper and Love.jl give these terms a positive sign.
-Equation S4.6 of the same supplement leads to the negative sign, which Obliqua uses in its [core matrix](../reference/solid-phase.md).
-With the 3 positive signs, Obliqua gives the published peaks to 0.05 %.
-With the 3 negative signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 m²/(Pa s).
+The cause is a sign convention for the gravitational potential at the surface of the liquid core.
+Equation S5.15 in the supplement of the paper takes the potential with the opposite sign from equation S4.6.
+Obliqua and Love.jl use S4.6 in the mantle.
+With S4.6, the 3 potential terms at the core need a minus sign, as in the [core matrix](../reference/solid-phase.md) of Obliqua.
+Love.jl uses the plus signs of S5.15.
+With plus signs, Obliqua gives the published peaks to 0.05 % but fails the comparison with LNTools above.
+With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 m²/(Pa s).
 Away from the peaks the difference reaches 24 %, where the heat is about 3700 times below the peak.
 
 ```@raw html
