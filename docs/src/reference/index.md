@@ -58,7 +58,7 @@ that check it. Click a box to open its page.
      "viaKeys": ["[veitchii] fluid_class = \"inviscid\"", "[veitchii] buried_class = \"inviscid\" (liquid core, basal ocean)"],
      "text": "Four states per spheroidal degree in the fluid. Its cells are condensed in the buoyancy frame X − ρgU, Ψ + 4πGρU, an exact change of variables whose fast pair is the drag-limited buoyancy wave of the profile; the heating is the energy flux through the cell faces.",
      "keys": ["[veitchii] fluid_class, buried_class", "[fluid] sigma_R or [solid] inertial_terms (one is needed)"],
-     "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, buoyancy frame", "test_veitchii.jl: inviscid fluid, buried liquid region"]},
+     "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, buoyancy frame", "test_veitchii.jl: inviscid fluid, buried liquid region", "test_veitchii.jl: resolved core (liquid core classes, static Love number against Clairaut-Radau, closure and grid convergence, rotating chains)"]},
 
     {"id": "nonrot", "parent": "column", "title": "Non-rotating column", "tag": "drag-poro-viscoelastic", "sub": "fluid1d-relax, veitchii", "page": "reference/solid/fluid1d_relax",
      "via": "no rotation",

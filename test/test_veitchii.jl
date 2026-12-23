@@ -16,7 +16,13 @@ using Obliqua.constants
 #   6. the static response: the equilibrium tide against the homogeneous sphere, a Clairaut-Radau integration and the
 #      face solve as σ -> 0;
 #   7. the inviscid fluid class: Kelvin modes of a fluid sphere, a fluid shell with drag (Ogilvie 2009), rotating
-#      shells, the buoyancy frame of its cells, and a buried liquid region.
+#      shells, the buoyancy frame of its cells, and a buried liquid region;
+#   8. columns that resolve the core (res/interior_data/core_*.json: a liquid core under a solid mantle and lid, PREM
+#      with a solid inner core under a solid and under a molten mantle): classes of the liquid core, the static Love
+#      number against Clairaut-Radau, the molten column as σ -> 0, energy closure, passivity, grid convergence and
+#      rotating chains.
+
+using JSON
 
 const FC = Obliqua.Veitchii                  # face-node column
 const CC = Obliqua.fluid1d_relax             # centre-node column (Paper I)
@@ -142,6 +148,86 @@ end
 centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
                    s.κ_core; stack_kw(dmin, dmax)...))
+
+"""
+Core-resolved test interior `name` (res/interior_data/core_<name>.json): layers from a seed sphere through the core to
+the surface, merged from the core-resolved profiles (provenance in its "source" entry), with the orbit of the source.
+"""
+core_data(name) = JSON.parsefile(joinpath(RES_DIR, "interior_data", "core_$name.json"))
+core_layers(d) = count(x -> x in ("inner_core", "outer_core"), d["region"])
+"""Radius of the top of region `reg` ("inner_core", "outer_core") of core interior `d`; the seed radius without it."""
+function core_top(d, reg)
+    j = findlast(==(reg), d["region"])
+    return Float64(d["radius"][j === nothing ? 1 : j + 1])
+end
+
+"""
+Face specification of core interior `d` at ω: Maxwell shear from the layer shear modulus and viscosity (`visc_core`
+replaces the viscosity of the outer core), elastic grain, drained and melt moduli, drag 1e-5 s^-1 wherever the column is
+dragged, the seed as the core (liquid under a liquid core, the inertial solid in an inner core), no mush (porosity
+threshold 1: a partly molten mantle is a solid of its undrained modulus).
+"""
+function core_face(d, ω; buried_class = :inviscid, fluid_class = :inviscid, profile = :limited, dr = (20_000, 100_000),
+                   visc_core = nothing)
+    v(k) = Float64.(d[k])
+    η = v("visc")
+    visc_core === nothing || (η = [d["region"][j] == "outer_core" ? visc_core : η[j] for j in eachindex(η)])
+    r = v("radius"); ρs = Float64(d["core_density"]); μs = Float64(d["core_shear"])
+    return FC.face_spec(ω, r, v("density"), η, ComplexF64.(maxwellf.(v("shear"), η, ω)), ComplexF64.(v("bulk")),
+                        ComplexF64.(v("bulkd")), v("bulk_liq"), 1.0, v("phi"), v("perm"), 4π / 3 * r[1]^3 * ρs, ρs,
+                        ComplexF64(μs), ComplexF64(Float64(d["core_bulk"])); σ_R = 1e-5, dr_min = dr[1],
+                        dr_max = dr[2], core = μs > 1e3 ? "inertial" : "liquid", porosity_thresh = 1.0,
+                        visc_fluid = 1e8, profile = profile, fluid_class = fluid_class, buried_class = buried_class)
+end
+
+"""
+Clairaut-Radau k_n of the layers of core interior `d` as constant steps over its uniform seed: r η' = n(n+1) -
+6 (ρ/ρ̄)(η+1) - η(η-1), η = n - 2 in the seed, k_n = (n+1-η(R)) / (n+η(R)); RK4 with `sub` steps per layer, the enclosed
+mass from the layers. `ncore` > 0 replaces the seed and the first ncore layers by one uniform sphere of their mass.
+"""
+function radau_layers(d, n; sub = 64, ncore = 0)
+    rb = Float64.(d["radius"]); ρ = Float64.(d["density"])
+    m = 4π / 3 * rb[1]^3 * Float64(d["core_density"])
+    if ncore > 0
+        m += sum(4π / 3 * ρ[j] * (rb[j+1]^3 - rb[j]^3) for j in 1:ncore)
+        rb, ρ = rb[ncore+1:end], ρ[ncore+1:end]
+    end
+    η = Float64(n - 2)
+    for j in eachindex(ρ)
+        a = rb[j]; h = (rb[j+1] - a) / sub; mj = m
+        # ρ / ρ̄ inside layer j, with the mass mj below its base
+        f(r, e) = (n * (n + 1) - 6 * ρ[j] * r^3 / (3mj / 4π + ρ[j] * (r^3 - a^3)) * (e + 1) - e * (e - 1)) / r
+        for i in 1:sub
+            r = a + (i - 1) * h
+            k1 = f(r, η); k2 = f(r + h / 2, η + h / 2 * k1)
+            k3 = f(r + h / 2, η + h / 2 * k2); k4 = f(r + h, η + h * k3)
+            η += h / 6 * (k1 + 2k2 + 2k3 + k4)
+        end
+        m += 4π / 3 * ρ[j] * (rb[j+1]^3 - a^3)
+    end
+    return (n + 1 - η) / (n + η)
+end
+
+"""
+The mantle of core interior `d` at ω on a uniform liquid core of the mass of the seed and the core layers: the column
+that starts at the CMB, as the Paper I column (moduli and drag as `core_face`).
+"""
+function uniform_core_face(d, ω)
+    v(k) = Float64.(d[k]); nc = core_layers(d); r = v("radius"); ρ = v("density"); s = nc+1:length(ρ)
+    mc = 4π / 3 * r[1]^3 * Float64(d["core_density"]) + sum(4π / 3 * ρ[j] * (r[j+1]^3 - r[j]^3) for j in 1:nc)
+    η = v("visc")[s]
+    return FC.face_spec(ω, r[nc+1:end], ρ[s], η, ComplexF64.(maxwellf.(v("shear")[s], η, ω)), ComplexF64.(v("bulk")[s]),
+                        ComplexF64.(v("bulkd")[s]), v("bulk_liq")[s], 1.0, v("phi")[s], v("perm")[s], mc,
+                        mc / (4π / 3 * r[nc+1]^3), ComplexF64(0.1), ComplexF64(v("bulk_liq")[nc]); σ_R = 1e-5,
+                        dr_min = 20_000, dr_max = 100_000, core = "liquid", porosity_thresh = 1.0, visc_fluid = 1e8)
+end
+
+"""Heating power of every cell of a column solve over 4π (W per |U_T|^2), and the cell faces."""
+cell_power(c) = (H = c.heating;
+    ((H.shear .+ H.bulk .+ H.darcy .+ H.drag) .* (H.r_cells[2:end] .^ 3 .- H.r_cells[1:end-1] .^ 3) ./ 3, H.r_cells))
+"""The face specification `fs` with every cell of its grid split into `q` equal cells."""
+split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i], fs.grid.r[i+1], length = q + 1))
+                                                    for i in 1:length(fs.grid.r)-1 if !fs.grid.link[i]]))
 
 
 @testset "column_face" begin
@@ -1675,5 +1761,172 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # slow class: below the drag rate the coupling is set by 2Ω / γ = 50, not by σ: m = 2 at γ / 30 is off by a
         # fifth at 12 (measured 0.20), why the slow class takes its length from the sums as the band does
         @test rel(imk(γ / 30, 2, 12), imk(γ / 30, 2, 40)) > 0.05
+    end
+
+    # Columns that resolve the core (core_face): azd_lid, an Aragog mantle under a cold lid over a Zalmoxis liquid-iron
+    # core down to the seed; prem_solid and prem_molten, PREM with a solid inner core (5e14 Pa s) and a liquid outer
+    # core under a solid or a molten mantle. Drag 1e-5 s^-1, also in the core.
+
+    @testset "resolved core: classes of the liquid core for each buried_class" begin
+        for name in ("azd_lid", "prem_solid")
+            d = core_data(name)
+            ri, rc = core_top(d, "inner_core"), core_top(d, "outer_core")
+            for bc in (:off, :fluid, :inviscid)
+                fs = core_face(d, 1e-5; buried_class = bc)
+                liq = filter(P -> ri < 0.5 * (P.lo + P.hi) < rc, fs.pieces)
+                above = filter(P -> P.lo >= rc, fs.pieces); below = filter(P -> P.hi <= ri, fs.pieces)
+                @test length(liq) + length(above) + length(below) == length(fs.pieces)
+                @test length(below) == (name == "prem_solid" ? 1 : 0) && !isempty(above)
+                # mantle, lid and inner core: solids of their undrained modulus, not dragged
+                @test all(P -> P.cls === :solid && P.undrained && !P.dragged && !P.buried, vcat(above, below))
+                if bc === :off
+                    # no buried class: porosity 1 reaches the threshold, so a mush, not dragged, pores open to the
+                    # mantle
+                    @test all(P -> P.cls === :mush && !P.dragged && !P.buried, liq)
+                    @test FC.link_pores(liq[end], above[1], :open) === :open
+                else
+                    # one dragged fluid piece of that class from the ICB (or the seed) to the CMB, pores closed at both
+                    @test length(liq) == 1 && liq[1].cls === bc && liq[1].dragged && liq[1].buried
+                    @test isapprox(liq[1].lo, ri; rtol = 1e-9) && isapprox(liq[1].hi, rc; rtol = 1e-9)
+                    @test FC.link_pores(liq[1], above[1], :open) === :closed
+                    @test isempty(below) || FC.link_pores(below[end], liq[1], :open) === :closed
+                    @test count(==(bc), fs.grid.types) > 10
+                end
+            end
+        end
+        # molten mantle: the outer core joins the magma ocean, one surface-connected fluid of fluid_class, dragged down
+        # to the inner core; buried_class changes nothing
+        d = core_data("prem_molten"); ri = core_top(d, "inner_core")
+        key(fs) = [(P.lo, P.hi, P.cls, P.dragged, P.buried) for P in fs.pieces]
+        f0 = core_face(d, 1e-5; buried_class = :off)
+        @test all(bc -> key(core_face(d, 1e-5; buried_class = bc)) == key(f0), (:fluid, :inviscid))
+        @test all(P -> P.hi <= ri ? (P.cls === :solid && !P.dragged) : (P.cls === :inviscid && P.dragged), f0.pieces)
+        @test !any(P -> P.buried, f0.pieces) && isapprox(f0.info.r_fluid, ri; rtol = 1e-9)
+        @test count(P -> P.cls === :fluid, core_face(d, 1e-5; fluid_class = :fluid).pieces) == length(f0.pieces) - 1
+    end
+
+    @testset "resolved core: static Love number against Clairaut-Radau" begin
+        # Saito's static system (equilibrium_k) on the layers as constant steps, against Clairaut's equation in Radau's
+        # form on the same steps (radau_layers, 64 RK4 steps per layer: converged to 1e-13) and against a scipy LSODA
+        # integration of it at rtol 1e-12 (pinned k2, k3, and k2 on a uniform core of the core's mass). Measured: Saito
+        # with 4 steps per knot 1.6e-10 and 2.1e-10 from Radau, the two Radau integrations 5e-12 apart
+        ref = (azd_lid = (0.898042206695, 0.455902044512, 0.903872733),
+               prem_molten = (0.934295603726, 0.466566302737, 0.941922759))
+        for (name, (k2r, k3r, kur)) in pairs(ref)
+            d = core_data(String(name)); ρs = Float64(d["core_density"])
+            pl = core_face(d, 1e-6; profile = :layers).material.p
+            k2, k3 = radau_layers(d, 2), radau_layers(d, 3)
+            @test abs(k2 - k2r) < 1e-10 && abs(k3 - k3r) < 1e-10
+            @test abs(FC.equilibrium_k(pl, ρs, 2) - k2) < 1e-9 && abs(FC.equilibrium_k(pl, ρs, 3) - k3) < 1e-9
+            @test abs(FC.equilibrium_k(pl, ρs, 2; sub = 16) - k2) < 2e-12
+            # the limited profile of the column (its default) moves k by measured -4.9e-5 and -7.0e-5
+            @test abs(FC.equilibrium_k(core_face(d, 1e-6).material.p, ρs, 2) - k2) < 1e-4
+            # discrimination: the column that starts at the CMB on a uniform core of the same mass is 5.8e-3 and
+            # 7.6e-3 higher, far outside every tolerance above
+            ku = radau_layers(d, 2; ncore = core_layers(d))
+            @test abs(ku - kur) < 1e-8 && ku - k2 > 5e-3
+        end
+    end
+
+    @testset "resolved core: molten column tends to the equilibrium tide" begin
+        # PREM with a molten mantle (inviscid magma ocean and outer core, viscous solid inner core): as σ -> 0 the face
+        # solve tends to the equilibrium tide of its own profile, about as σ^2 (measured -2.3e-5 and -2.5e-6 at 1e-6
+        # and 3e-7 rad/s; at 1e-7 rad/s below 6e-7, the grid error of Re k on grids adapted to Im k)
+        d = core_data("prem_molten"); ρs = Float64(d["core_density"])
+        ke = FC.equilibrium_k(core_face(d, 1e-6).material.p, ρs, 2)
+        cs = map((1e-6, 1e-7)) do σ
+            mk(ω) = core_face(d, ω)
+            radii, _ = FC.adapt_nodes(mk, (σ,); tol = 1e-4, passes = 3, cell_rule = :slaved)
+            FC.face_solve_column(FC.with_nodes(mk(σ), radii); n = 2, cell_rule = :slaved)
+        end
+        dk = [real(c.k) - ke for c in cs]
+        @test abs(dk[2]) < 2e-6 && abs(dk[1]) > 10 * abs(dk[2])
+        @test all(c -> c.passive && imag(c.k) < 0 && abs(c.closure - 1) < 1e-5, cs)
+        # the dissipation falls with σ below the drag rate (Im k -3.7e-5 and -5.0e-6, measured)
+        @test abs(imag(cs[2].k)) < abs(imag(cs[1].k)) / 3
+        # against the Clairaut-Radau value of the layers: within the difference of the two profiles (measured 7.0e-5)
+        @test abs(real(cs[2].k) - 0.934295603726) < 2e-4
+        # discrimination: on a uniform core (Clairaut-Radau 0.941922759) and with the solid mantle (prem_solid,
+        # 0.2983 at 1e-7 rad/s) k lies 7.6e-3 and 0.64 away
+        csol = FC.face_solve_column(core_face(core_data("prem_solid"), 1e-7); n = 2, cell_rule = :slaved)
+        @test 0.941922759 - real(cs[2].k) > 5e-3 && real(cs[2].k) - real(csol.k) > 0.5
+    end
+
+    @testset "resolved core: energy closure, passivity, grid convergence" begin
+        for name in ("azd_lid", "prem_solid", "prem_molten")
+            d = core_data(name); Ω, no = Float64(d["axial"]), Float64(d["omega"])
+            ri, rc = core_top(d, "inner_core"), core_top(d, "outer_core")
+            # orbital and semidiurnal frequency of the source orbit; cells of 20 to 100 km (174 to 186 nodes) split in
+            # 2 and 4
+            for σ in (no, 2 * (Ω - no))
+                fs = core_face(d, σ)
+                cs = [FC.face_solve_column(split_cells(fs, q); n = 2, cell_rule = :slaved) for q in (1, 2, 4)]
+                # fourth-order cells: the change of Im k falls 9 to 16 times per halving (measured), to below 3e-5 of
+                # Im k from x2 to x4
+                e = abs.(diff(imag.(getfield.(cs, :k))))
+                @test e[1] > 6 * e[2] && e[2] < 1e-4 * abs(imag(cs[3].k))
+                # the heating is the tidal work, the closure error falling at fourth order too (measured at most
+                # 9.4e-4 on x1 and 2.9e-6 on x4 in the PREM columns, below 4e-9 on x1 in azd_lid)
+                @test abs(cs[1].closure - 1) > 8 * abs(cs[2].closure - 1) && abs(cs[3].closure - 1) < 1e-5
+                # passive, and no cell heats negatively (the smallest cell at least 7e-10 of the largest, measured)
+                for c in cs
+                    E, _ = cell_power(c)
+                    @test c.passive && imag(c.k) < 0 && minimum(E) > -1e-8 * maximum(E)
+                end
+                # channels by class: the liquid core heats only by drag (no shear stress, elastic bulk), the inner core
+                # only by shear (viscous, not dragged), the mantle by drag only where molten
+                H = cs[2].heating; rm = 0.5 .* (H.r_cells[1:end-1] .+ H.r_cells[2:end])
+                oc = ri .< rm .< rc; ic = rm .< ri; ma = rm .> rc
+                @test all(iszero, H.shear[oc]) && all(iszero, H.bulk[oc]) && all(iszero, H.darcy[oc])
+                @test sum(H.drag[oc]) > 0 && all(iszero, H.drag[ic]) && (count(ic) == 0 || sum(H.shear[ic]) > 0)
+                @test name == "prem_molten" ? sum(H.drag[ma]) > 0 : all(iszero, H.drag[ma])
+            end
+        end
+    end
+
+    @testset "resolved core: against a uniform core and a viscous liquid" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        for name in ("azd_lid", "prem_solid")
+            d = core_data(name); σ = Float64(d["omega"])
+            ci = FC.face_solve_column(split_cells(core_face(d, σ), 2); n = 2, cell_rule = :slaved)
+            # the viscous fluid class at 1e2 Pa s (liquid iron is near 1e-2; 1e2 keeps the shear layers thick enough
+            # for these grids), on a grid adapted to 1e-4: the same response as the inviscid core
+            mk(ω) = core_face(d, ω; buried_class = :fluid, visc_core = 1e2, dr = (50_000, 200_000))
+            radii, _ = FC.adapt_nodes(mk, (σ,); tol = 1e-4, passes = 3, cell_rule = :slaved)
+            fv = FC.with_nodes(mk(σ), radii)
+            cv = FC.face_solve_column(fv; n = 2, cell_rule = :slaved)
+            @test count(==(:fluid), fv.grid.types) > 10 && abs(cv.closure - 1) < 1e-4 && cv.passive
+            @test rel(imag(cv.k), imag(ci.k)) < 2e-3 && rel(cv.k, ci.k) < 1e-3
+            # the column that starts at the CMB on a uniform liquid core of the core's mass (the Paper I column): Re k
+            # 2.7e-3 and 3.3e-3 higher, Im k 0.47 and 0.089 of the resolved one (that core is lossless), measured
+            cu = FC.face_solve_column(split_cells(uniform_core_face(d, σ), 2); n = 2, cell_rule = :slaved)
+            @test real(cu.k) - real(ci.k) > 2e-3 && imag(cu.k) / imag(ci.k) < 0.6
+        end
+    end
+
+    @testset "resolved core: rotating chains" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        for name in ("azd_lid", "prem_solid", "prem_molten")
+            d = core_data(name); Ω, no = Float64(d["axial"]), Float64(d["omega"])
+            ch(L; s = 1) = FC.rotating_chain(2, 2, L; Ω = s * Ω)
+            # fast class (σ = 3Ω): n_max 6 within 1e-5 of 12 in Im k (measured 4e-10, 1.6e-6 and 9e-9 against 20)
+            ff = core_face(d, 3Ω)
+            c6, c12, c0 = (FC.face_solve_column(ff; n = 2, cell_rule = :slaved, chain = c)
+                           for c in (ch(6), ch(12), nothing))
+            @test FC.degree_class(3Ω, Ω, 1e-5) === :fast && rel(imag(c6.k), imag(c12.k)) < 1e-5
+            # the rotation matters there (measured 2.1e-2, 6.9e-3, 2.0e-2 in k)
+            @test rel(c6.k, c0.k) > 1e-3
+            # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω)
+            cm = FC.face_solve_column(core_face(d, -3Ω); n = 2, cell_rule = :slaved, chain = ch(6; s = -1))
+            @test rel(conj(cm.k), c6.k) < 1e-12
+            # every class (slow 5e-7, band at the orbital and semidiurnal frequency, fast) and both signs of the spin
+            # at n_max 6: the Coriolis force does no work, so the closure is that of the grid; passive, no negative cell
+            for σ in (5e-7, no, 2 * (Ω - no), 3Ω), s in (1, -1)
+                c = FC.face_solve_column(split_cells(core_face(d, σ), 2); n = 2, cell_rule = :slaved,
+                                         chain = ch(6; s = s))
+                E, _ = cell_power(c)
+                @test abs(c.closure - 1) < 2e-4 && c.passive && imag(c.k) < 0 && minimum(E) > -1e-6 * maximum(E)
+            end
+        end
     end
 end
