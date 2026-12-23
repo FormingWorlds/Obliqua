@@ -338,6 +338,10 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
 
     # response function for this model
     rot = s.model == "veitchii" && c.veitchii.coriolis !== :none && get(spec, :axial, 0.0) != 0
+    # rotating chains of order m = 1 (degree 3, obliquity) give unreliable heating profiles
+    rot && any(t -> t[2] == 1, nmk) &&
+        throw(ArgumentError("veitchii: rotating chains of order m = 1 give unreliable heating; " *
+                            "remove 1 from `m` or set `veitchii.coriolis = \"none\"`"))
     resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0) :
            s.model == "fluid1d-relax" ? fluid1d_relax_response(s, p, b, mod, c) :
            throw(ArgumentError("solve_spectrum_segment!: no table response for $(s.model)"))

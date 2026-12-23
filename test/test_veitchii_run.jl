@@ -147,6 +147,10 @@ using Obliqua
         @test !isempty(qa) && all(q -> q[6] in (:slow, :band, :fast), qa)
         da = [(q, v) for (q, v) in Obliqua.Veitchii.DEGREES if q[1] == oa]
         @test !isempty(da) && all(((q, v),) -> q[5] !== :fast && v.L in Obliqua.Veitchii.RUNGS, da)
+        # order m = 1 is refused with rotation (unreliable heating)
+        c1 = cfg("full"); c1["orbit"]["obliqua"]["m"] = [1, 2]
+        e1 = try run(c1); nothing catch e; e end
+        @test e1 isa ArgumentError && occursin("order m = 1", e1.msg)
     end
 
     @testset "fluid1d-relax: tables against direct solves" begin

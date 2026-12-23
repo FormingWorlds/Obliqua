@@ -212,6 +212,8 @@ The first call in a Julia session includes about 45 s of compilation.
 - With `n_max = "auto"`, weak damping (drag ≤ 1e-6 s^-1, or an inviscid ocean over a rigid core) leaves the inertial
   band unconverged at 60; the chain stops there with a warning. The heating profile is not part of the estimate, and in
   a thick ocean it converges more slowly than Im k.
+- With rotation, chains of order m = 1 (degree 3 or obliquity tides) give unreliable heating profiles (the energy
+  closure fails in most solves), so `run_tides` refuses them; Im k is stable.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
 - In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the
