@@ -135,6 +135,18 @@ using Obliqua
         # traditional approximation: close to the full force here (measured 2.3e-7 in the power), not identical
         _, blkt, _, _, kt = run(cfg("traditional"))
         @test 0 < abs(blkt / blk - 1) < 1e-5 && kt != k
+        # chain length per frequency class ("auto", 12 to 60): the rotation is a small change here, so it agrees with
+        # chain length 6; one table per (n, m, sign of σ, class), a rung per slow and band group
+        oa = mktempdir()
+        ca = cfg("full"; o = oa); ca["orbit"]["obliqua"]["veitchii"]["n_max"] = "auto"
+        prfa, blka, _, _, ka = run(ca)
+        @info "auto against chain length 6: power $(blka / blk - 1), Im k $(maximum(abs.(imag.(ka[live]) ./ imag.(k[live]) .- 1)))"
+        @test abs(blka / blk - 1) < 1e-4 && isapprox(sum(prfa .* rho .* dv), blka; rtol = 1e-8)
+        @test all(sign.(σ[live]) .* imag.(ka[live]) .<= 0)
+        qa = [q for q in keys(Obliqua.PRIORS) if q[1] == oa]
+        @test !isempty(qa) && all(q -> q[6] in (:slow, :band, :fast), qa)
+        da = [(q, v) for (q, v) in Obliqua.Veitchii.DEGREES if q[1] == oa]
+        @test !isempty(da) && all(((q, v),) -> q[5] !== :fast && v.L in Obliqua.Veitchii.RUNGS, da)
     end
 
     @testset "fluid1d-relax: tables against direct solves" begin

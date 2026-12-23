@@ -61,7 +61,7 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `grid_tol` | `1e-3` | Tolerance of the adapted grid on Im k and on the heating. |
 | `grid_edges` | `false` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
-| `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`. |
+| `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |
 | `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
 | `buried_class` | `"off"` | Fluid-like regions below a solid: `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"`. |
 
@@ -88,6 +88,48 @@ shear and drag channels.
 
 Cost per solve on the test stack of the unit tests (1000 m grid, slaved rule), against 0.013 s for the degree alone:
 0.15 s at `n_max = 6`, 0.66 s at 12, 2.6 s at 20. In that stack (2Ω/σ = 20) Im k changes by 2e-5 from `n_max = 8` to 12.
+
+### Chain length
+
+How many degrees a chain needs depends on the forcing frequency. Above the inertial range the Coriolis coupling is weak
+and the chain converges within a few degrees; in the inertial band σ < 2Ω the forced flow reaches high degrees, and
+below the drag rate σ_R the coupling is set by 2Ω/σ_R rather than by σ. With `n_max = "auto"` the forcing frequencies
+of every group (n, m, sign of σ) are split into three classes, each with its own frequency table:
+
+| CLASS | FREQUENCIES | CHAIN LENGTH |
+| :--- | :--- | :--- |
+| slow | \|σ\| ≤ σ_R / 10 | 12, 20, 30, 40 or 60, from the sums |
+| band | σ_R / 10 < \|σ\| < 1.2 × 2Ω | 12, 20, 30, 40 or 60, from the sums |
+| fast | \|σ\| ≥ 1.2 × 2Ω | 12 |
+
+σ_R is the smallest drag rate of any layer. Every group is first solved at chain length 12. For a slow or band group the
+shares of its modes in the five sums PROTEUS forms from the Love numbers (`sum_coefficients`: power, spin torque, the two
+orbit rates and the plain mean) give the weights of an error estimate: at up to three frequencies of largest share,
+plus the highest frequency of the group, the change of Im k from the next shorter chain (8 below 12), averaged with
+these shares and scaled by the share of the group. The chain grows one rung at a time until the estimate is within
+`table_rtol_k` for every sum, the tolerance of the frequency tables on the same sums; at 60 it stops with a warning.
+The group is then solved again at that length. Each group meets the tolerance on its own, so with several groups near it
+their errors can add.
+
+The rung of every group is kept per output folder and starts the next call. It descends one rung after two calls in a
+row with the estimate below a tenth of the tolerance; a rung that has to climb back right after descending is kept
+for ten calls. A solve that fails at a longer chain ends the climb (or the final solve) at the rung below, with a
+warning.
+
+On three snapshots of a Paper I run (fluid, mush and thin-ocean states, drag 1e-5 s^-1, real spin and a 5 h day),
+chain length 12 is within 8.3e-5 of the longest converged chain in Im k at σ ≤ σ_R / 10 and within 5.7e-6 at
+σ ≥ 1.2 × 2Ω. On the inviscid fluid shell of the unit tests (spin 0.2 Ωd, drag 0.04 Ω) the fast class holds too
+(1.4e-7), but at σ_R / 30 chain length 12 is 20 % off: there the slow class climbs.
+
+With the production tables, on the same three snapshots under six forcing spectra (eccentricity 0 to 0.9, real spin
+and a 5 h day), `"auto"` keeps the five sums within 5.8e-4 of chain length 60 with tight tables, against up to 2.2e-2
+at a fixed 12 and 9.4e-4 at a fixed 40. It costs as much as 12 where 12 suffices (mush and thin-ocean states) and 2.4 times
+a fixed 40 for the fluid state at eccentricity 0.5, where it uses 60. Over seven snapshots of that run in one output folder, from
+molten to solid, the rung descends from 60 to 12, two calls per rung, once the states solidify. There the sums
+differ from a fixed 60 by at most 2.3e-3, the size of the scatter a fixed 60 shows between identical calls (1.6e-4 to
+2.5e-3, from the adapted grid). In the fully molten
+states the response is not converged at 60 either (fixed 40 and 60 differ by 1e-2 to 2e-1 and the energy closure
+fails); `"auto"` then stays at 60 with a warning.
 
 ## Static response
 
@@ -167,6 +209,9 @@ The first call in a Julia session includes about 45 s of compilation.
 ## Limits
 
 - With rotation, the grid is adapted to chains up to degree 6, not to the full chains up to `n_max`.
+- With `n_max = "auto"`, weak damping (drag ≤ 1e-6 s^-1, or an inviscid ocean over a rigid core) leaves the inertial
+  band unconverged at 60; the chain stops there with a warning. The heating profile is not part of the estimate, and in
+  a thick ocean it converges more slowly than Im k.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary).
 - In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the

@@ -351,6 +351,12 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     so = (tables = tables_on(s.model, c, spec), rtol_k = c.table_rtol_k, rtol_h = c.table_rtol_h, dx0 = c.table_dx0,
           prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model,
           rot = rot)
+    # chain length per frequency class: the slow edge at the weakest drag of any layer
+    if rot && c.veitchii.auto_length
+        σt = filter(>(0), vec(layer_drag([0.0], p, c).σt))
+        σR = isempty(σt) ? 0.0 : minimum(σt)
+        so = merge(so, (classify = σ -> Veitchii.degree_class(σ, spec.axial, σR),))
+    end
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
     s.model == "veitchii" && Veitchii.free_work!()
@@ -373,7 +379,8 @@ end
 
 Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the grid adapted for this call (from the
 previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
-rotating chain of (n, m) up to `c.veitchii.n_max`, spinning at g * axial (`solve_spectrum!` passes g = -1 for σ < 0).
+rotating chain of (n, m) up to degree L (default `c.veitchii.n_max`), spinning at g * axial (`solve_spectrum!` passes
+g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`).
 """
 function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     moduli(ω) = moduli_at(ω, p, c, mod)
@@ -396,10 +403,10 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     radii = Veitchii.column_grid(pv, ov, σ_range)
 
     # Coriolis coupling: the chain of degrees of one forced mode
-    chain(n, m, g) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, v.n_max; Ω = g * axial, full = full)
+    chain(n, m, g, L) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, L; Ω = g * axial, full = full)
 
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call
-    return (n, σ; m = -1, g = 1) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g))
+    return (n, σ; m = -1, g = 1, L = v.n_max) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g, L))
 end
 
 

@@ -19,6 +19,8 @@ solved on its own, at the relaxed limit, and gives Re k only.
 With the Coriolis force of Veitchii (`veitchii.coriolis`) the response also depends on the order m and on the sign of σ:
 one table per (n, m, sign of σ), a mode at σ < 0 solved at |σ| with the spin reversed, k(σ; Ω) = conj k(-σ; -Ω), and
 one table for both signs at m = 0, where the response is even in Ω.
+With `veitchii.n_max = "auto"` each of these groups is split further by frequency class (slow, inertial band, fast),
+one table per class at its own chain length (see [Veitchii: chain length](@ref "Chain length")).
 
 #### Sampling
 

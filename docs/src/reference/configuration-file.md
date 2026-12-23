@@ -239,7 +239,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `grid_tol` | float | Optional, default `1e-3`. Tolerance of the adapted grid on Im k and the heating. |
 | `grid_edges` | bool | Optional, default `false`. Keep the interior layer edges as grid nodes. |
 | `coriolis` | str | Optional, default `"none"`. Coriolis force of the spin (`axial`): `"none"`, `"full"`, or `"traditional"` (the tangential part only). With the force on, each mode (n, m) couples the spheroidal degrees of the parity of n and the toroidal degrees of the other parity up to `n_max`, and the response depends on m and on the sign of the forcing frequency. |
-| `n_max` | int | Optional, default `12`. Highest degree coupled by the Coriolis force; at least every degree in `n`. The cost of a solve grows faster than the square of the number of degrees. |
+| `n_max` | int or str | Optional, default `12`. Highest degree coupled by the Coriolis force; at least every degree in `n`. The cost of a solve grows faster than the square of the number of degrees. `"auto"` chooses it per frequency class: 12 above 1.2 × 2Ω, and 12 to 60 in the inertial band and below the drag rate, by the tolerance `table_rtol_k` on the sums PROTEUS forms (every degree in `n` at most 12). |
 | `fluid_class` | str | Optional, default `"fluid"`. Class of the surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress; the tangential motion follows from the other states, four states per degree). |
 | `buried_class` | str | Optional, default `"off"`. Fluid-like regions below a solid (a liquid core in the column, a basal magma ocean): `"off"` classes them as mush or solid; `"fluid"` or `"inviscid"` solves them as a dragged fluid of that class, with closed pores at their faces. |
 

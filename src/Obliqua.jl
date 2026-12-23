@@ -63,6 +63,7 @@ module Obliqua
     include("rheology.jl")    # S3: complex moduli at the forcing frequencies
     include("segments.jl")    # S4-S5: models per segment, solving, stacking
     include("driver.jl")      #        threads and frequency tables of the segment solves
+    include("chainlength.jl") #        chain length per frequency class (Veitchii)
     include("output.jl")      # S6: heating, netCDF
 
     # Export submodules (mostly for autodoc purposes)

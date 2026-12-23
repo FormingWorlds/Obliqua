@@ -155,7 +155,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "grid_tol",        1e-3,        nothing,       "",           "veitchii",                          "Tolerance of the adapted grid on Im k and the heating"),
     ConfigKey(SEC_VE,  "grid_edges",      false,       BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
     ConfigKey(SEC_VE,  "coriolis",        "none",      CORIOLIS,      "",           "veitchii",                          "Coriolis force of the spin: none, full, or traditional (no radial part)"),
-    ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force"),
+    ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force, or auto (per frequency, 12 to 60)"),
     ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
     ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid or inviscid"),
     # structure and interior
@@ -362,17 +362,25 @@ end
 """
     veitchii_config(ve, n) -> NamedTuple
 
-Veitchii options from the getter `ve` of its table; with the Coriolis force on, `n_max` must be an integer at least
-every forcing degree `n`.
+Veitchii options from the getter `ve` of its table. With the Coriolis force on, `n_max` is an integer at least every
+forcing degree `n` (one chain length for all frequencies), or "auto": the chain length per frequency class
+(`Veitchii.degree_class`), `n_max` then the longest rung and every degree in `n` at most `Veitchii.L_LOW`.
 """
 function veitchii_config(ve, n)
     cor = Symbol(ve("coriolis")); nm = ve("n_max")
+    auto = nm == "auto"
     if cor !== :none
-        nm isa Real && isinteger(nm) && nm >= maximum(n) ||
-            throw(ArgumentError("Config: `$SEC_VE.n_max` = $(repr(nm)) must be an integer >= every degree in n = $n"))
+        if auto
+            maximum(n) <= Veitchii.L_LOW ||
+                throw(ArgumentError("Config: `$SEC_VE.n_max` = \"auto\" needs every degree in n = $n at most $(Veitchii.L_LOW)"))
+        else
+            nm isa Real && isinteger(nm) && nm >= maximum(n) ||
+                throw(ArgumentError("Config: `$SEC_VE.n_max` = $(repr(nm)) must be \"auto\" or an integer >= every degree in n = $n"))
+        end
     end
+    n_max = cor === :none ? 0 : auto ? last(Veitchii.RUNGS) : Int(nm)
     return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
-            coriolis = cor, n_max = cor === :none ? 0 : Int(nm), fluid_class = Symbol(ve("fluid_class")),
+            coriolis = cor, n_max = n_max, auto_length = cor !== :none && auto, fluid_class = Symbol(ve("fluid_class")),
             buried_class = Symbol(ve("buried_class")))
 end
 

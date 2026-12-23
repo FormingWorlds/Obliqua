@@ -1587,4 +1587,93 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test_throws ArgumentError FC.face_solve(buried(1e-5, 50000; buried_class = :inviscid, σ_R = 0.0,
                                                         inertial_terms = false), 2; cell_rule = :slaved)
     end
+
+    @testset "chain length per frequency: classes, rungs, probes, estimate, rung state" begin
+        # classes: slow at |σ| <= σ_R / 10, fast at |σ| >= 1.2 x 2Ω (both edges inclusive), the inertial band between
+        Ω, σR = 1e-4, 1e-5
+        se, fe = FC.SLOW_FACTOR * σR, FC.FAST_FACTOR * 2Ω
+        @test FC.degree_class(se, Ω, σR) === :slow && FC.degree_class(nextfloat(se), Ω, σR) === :band
+        @test FC.degree_class(prevfloat(fe), Ω, σR) === :band && FC.degree_class(fe, Ω, σR) === :fast
+        # the edge values themselves: 1e-6 and 2.4e-4 rad/s here (a factor 1 or 2 on either side would move them)
+        @test [FC.degree_class(x, Ω, σR) for x in (0.9e-6, 1.1e-6, 2.3e-4, 2.5e-4)] == [:slow, :band, :band, :fast]
+        # odd in nothing: the sign of σ and of the spin do not change the class; σ = 0 is slow
+        @test FC.degree_class(-1.5e-4, -Ω, σR) === :band && FC.degree_class(0.0, Ω, σR) === :slow
+        # slow wins where the edges cross (strong drag, slow spin); without spin, all above the slow edge is fast
+        @test FC.degree_class(5e-4, Ω, 1e-2) === :slow && FC.degree_class(1e-5, 0.0, σR) === :fast
+        # rungs: 8 below the first, the last above itself, any other length refused
+        @test FC.L_LOW == 12 && FC.rung_below(12) == 8 && FC.rung_below(40) == 30
+        @test FC.rung_above(12) == 20 && FC.rung_above(60) == 60
+        @test_throws ArgumentError FC.rung_below(25)
+        @test_throws ArgumentError FC.rung_above(8)
+
+        # probes: largest shares until 90 % of the band share (here two frequencies), plus the highest frequency
+        a = [1.0, 2.0, 3.0, 4.0, 5.0]
+        @test FC.band_probes(a, reshape([0.6, 0.35, 0.03, 0.01, 0.01], :, 1)) == [1, 2, 5]
+        # at most three by share (0.8 < 0.9 after three), the highest added as a fourth
+        @test FC.band_probes(a, reshape([0.31, 0.29, 0.2, 0.1, 0.1], :, 1)) == [1, 2, 3, 5]
+        # the highest frequency already a share probe: not added twice
+        @test FC.band_probes([1.0, 2.0, 3.0], reshape([0.05, 0.05, 0.9], :, 1)) == [3]
+        # power on one low frequency, the plain mean (second column) spread evenly: the top probe carries the latter
+        w = [0.97 0.25; 0.01 0.25; 0.01 0.25; 0.01 0.25]
+        @test FC.band_probes([1.0, 2.0, 3.0, 4.0], w) == [1, 4]
+        @test FC.band_probes(Float64[], zeros(0, 5)) == Int[]
+
+        # estimate: a small share with a large change passes 1e-3, a full share with a change of 2e-3 does not
+        @test FC.band_estimate([0.5], fill(1e-4, 1, 1), [1e-4]) ≈ 5e-5
+        @test FC.band_estimate([2e-3], fill(1.0, 1, 1), [1.0]) > 1e-3
+        # share-weighted mean (1.09e-3), not the largest change (1e-2) or the plain mean (5.05e-3)
+        e = [1e-2, 1e-4]
+        @test FC.band_estimate(e, reshape([0.1, 0.9], :, 1), [1.0]) ≈ 1.09e-3 rtol = 1e-12
+        # largest over the sums, each scaled by the band share; a sum without probe share adds nothing
+        @test FC.band_estimate(e, [0.1 0.5; 0.9 0.5], [1.0, 0.4]) ≈ 0.4 * 5.05e-3 rtol = 1e-12
+        @test FC.band_estimate(e, [0.1 0.0; 0.9 0.0], [1.0, 0.0]) ≈ 1.09e-3 rtol = 1e-12
+
+        # rung state: a 1 / L^2 change climbs from 12 to the first rung within the tolerance (3.5e-3, 1.3e-3, 5.6e-4)
+        tol = 1e-3
+        st = FC.DegreeState()
+        L, est = FC.choose_rung!(st, L -> 0.5 / L^2, tol)
+        @test (L, st.L) == (30, 30) && est ≈ 0.5 / 900
+        # the next call starts there and stays (5.6e-4 is not quiet)
+        @test FC.choose_rung!(st, L -> 0.5 / L^2, tol)[1] == 30 && st.quiet == 0
+        # never within the tolerance: the last rung
+        @test FC.choose_rung!(FC.DegreeState(), L -> 1.0, tol) == (60, 1.0)
+        # quiet: after two calls the rung descends one, and the call after starts there
+        st = FC.DegreeState(40, 0, 0, false)
+        @test [FC.choose_rung!(st, L -> 1e-5, tol)[1] for _ in 1:3] == [40, 40, 30]
+        # a descent that has to climb back (30 is not within the tolerance) is held: the start rung of the next call
+        # stays 40 for ten calls before the next try; every call uses 40
+        st = FC.DegreeState(40, 0, 0, false)
+        bounce(L) = L >= 40 ? 1e-5 : 2e-3
+        used = Int[]; start = Int[]
+        for _ in 1:15
+            push!(used, FC.choose_rung!(st, bounce, tol)[1]); push!(start, st.L)
+        end
+        @test all(==(40), used)
+        @test start == vcat([40, 30], fill(40, 10), [30, 40, 40])
+        # failed solves: a failed longer rung ends the climb below it; a failed start falls back to the first rung
+        st = FC.DegreeState(30, 0, 0, false)
+        @test FC.choose_rung!(st, L -> L >= 40 ? NaN : 2e-3, tol) == (30, 2e-3)
+        st = FC.DegreeState(40, 0, 0, false)
+        @test FC.choose_rung!(st, L -> L >= 40 ? NaN : 1e-4, tol) == (12, 1e-4)
+    end
+
+    @testset "chain length per frequency: inviscid shell with drag and spin" begin
+        # Coriolis coupling across degrees on a fluid shell over a rigid core (41 nodes), spin 0.2 Ωd, drag 0.04 Ω
+        rel(a, b) = abs(a - b) / abs(b)
+        ρ = 5000.0; Ωd = sqrt(4π / 3 * Gc_face() * ρ); Ω = 0.2 * Ωd; γ = 0.04 * Ω
+        imk(σ, m, L) = imag(FC.face_solve_column(fluid_shell(σ, γ, 100000); n = 2, cell_rule = :simpson,
+                                                 chain = FC.rotating_chain(2, m, L; Ω = Ω)).k)
+        @test FC.degree_class(1.25 * 2Ω, Ω, γ) === :fast && FC.degree_class(2Ω, Ω, γ) === :band
+        @test FC.degree_class(γ / 30, Ω, γ) === :slow
+        for m in (2, 0)
+            # fast class: chain length 12 within 1e-6 of 40 (measured 9.3e-8 for m = 2, 1.4e-7 for m = 0 at 1.2 x 2Ω)
+            @test rel(imk(1.25 * 2Ω, m, 12), imk(1.25 * 2Ω, m, 40)) < 1e-6
+            # band at 2Ω: 12 misses by 2e-3 (measured 2.0e-3, 2.2e-3), 30 is within 1e-5 (9.3e-7, 6.3e-7)
+            k40 = imk(2Ω, m, 40)
+            @test rel(imk(2Ω, m, 12), k40) > 1e-3 && rel(imk(2Ω, m, 30), k40) < 1e-5
+        end
+        # slow class: below the drag rate the coupling is set by 2Ω / γ = 50, not by σ: m = 2 at γ / 30 is off by a
+        # fifth at 12 (measured 0.20), why the slow class takes its length from the sums as the band does
+        @test rel(imk(γ / 30, 2, 12), imk(γ / 30, 2, 40)) > 0.05
+    end
 end

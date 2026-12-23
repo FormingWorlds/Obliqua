@@ -180,11 +180,19 @@ using Obliqua
         @test c.veitchii.coriolis === :none && c.veitchii.n_max == 0
         o["veitchii"]["coriolis"] = "traditional"; o["veitchii"]["n_max"] = 6
         c = Obliqua.read_config(cfg)
-        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6
-        for bad in (1, 6.5, "6")
+        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6 && !c.veitchii.auto_length
+        for bad in (1, 6.5, "6", "Auto")
             o["veitchii"]["n_max"] = bad
             @test_throws ArgumentError Obliqua.read_config(cfg)
         end
+        # "auto": chain length per frequency class, n_max the longest rung; unused without the Coriolis force
+        o["veitchii"]["n_max"] = "auto"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.auto_length && c.veitchii.n_max == 60 == last(Obliqua.Veitchii.RUNGS)
+        o["veitchii"]["coriolis"] = "none"
+        c = Obliqua.read_config(cfg)
+        @test !c.veitchii.auto_length && c.veitchii.n_max == 0
+        o["veitchii"]["coriolis"] = "traditional"
         o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
         @test_throws ArgumentError Obliqua.read_config(cfg)
         # fluid classes: viscous surface fluid and no buried fluid by default
