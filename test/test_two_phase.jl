@@ -4,9 +4,10 @@ using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
 heating profile in W/m³. The porous layer has the melt density `f`, melt fraction `φ`, Biot coefficient `α`, melt
 bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s, so `logmob` is also the log10
-mobility. The layer lies at the surface or, with `lid`, below 20 km of rock.
+mobility. The layer lies at the surface or, with `lid`, below 20 km of rock. The relaxation solver gives the result, or
+the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only).
 """
-function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false, opts...)
+function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false, scales=false, heat=false, opts...)
     r = lid ? [700e3, 1751.6e3, 1801.6e3, 1821.6e3] : [700e3, 1521.6e3, 1821.6e3]
     ρ = lid ? [3300., 3300., 3000.] : [3300., 3300.]
     ρ[2] = (1-φ)*3300 + φ*f
@@ -30,6 +31,11 @@ function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false,
         @assert !lid
         out = Obliqua.run_solid1d_mush(ω, ρ, r, args...; opts..., ncalc=4000)
         return heat ? (out[2], out[1]) : out[2]
+    end
+    if column
+        spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, args[1:4]..., biot, fill(Kl, N), 1., por, k, args[9:12]...;
+                                                 rho_liq=melt, dr_min=100, dr_max=1000)
+        return Obliqua.fluid1d_relax.solve_column(spec).k
     end
     g = Obliqua.constants.G .* (mc .+ cumsum(4π/3 .* diff(r.^3) .* ρ)) ./ r[2:end].^2
     out = Obliqua.run_solid1d_mush_relax(ω, ρ, r, g, args...; opts..., dr_min=100, dr_max=1000)
@@ -64,8 +70,10 @@ end
         @testset "ρl=$f, φ=$φ, log10 mobility=$m, α=$α, Kl=$Kl GPa" begin
             k = porous_tide(f, φ, m, α, Kl*1e9)
             tol = m == -2 ? 0.03 : 0.01
-            @test real(k) ≈ kr rtol=0.005
-            @test imag(k) ≈ ki rtol=tol
+            for x in (k, porous_tide(f, φ, m, α, Kl*1e9; column=true))
+                @test real(x) ≈ kr rtol=0.005
+                @test imag(x) ≈ ki rtol=tol
+            end
             errors[i, :] .= (f, m, abs(real(k)/kr - 1), abs(imag(k)/ki - 1))
         end
     end
@@ -83,6 +91,10 @@ end
             @test imag(a) ≈ imag(b) rtol=0.001
         end
     end
+    # The same agreement with the inertia terms.
+    a, b = (porous_tide(2640., 0.1, -4, 0.5, 1e10; lid=false, shoot, inertial_terms=true) for shoot in (true, false))
+    @test real(a) ≈ real(b) rtol=0.001
+    @test imag(a) ≈ imag(b) rtol=0.001
 end
 
 @testset "Melt density in a layered mantle" begin
