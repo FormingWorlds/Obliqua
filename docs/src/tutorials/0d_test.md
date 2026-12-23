@@ -17,38 +17,41 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 
 ```json
 {
-    "omega": 1.0e-06,       // Orbital frequency in rad/s
-    "axial": 1.0e-06,       // Axial rotation frequency in rad/s
-    "ecc": 0.1,             // Orbital eccentricity
-    "sma": 1.82e7,          // Semi-major axis in meters
-    "S_mass": 6e24,         // Mass of the central body in kg
-    "density": [            // Radial density profile in kg/m^3
-        3500.0,             // Solid mantle density
-        3500.0              // Molten crust density
+    "omega": 1.0e-06,
+    "axial": 1.0e-06,
+    "ecc": 0.1,
+    "sma": 1.82e7,
+    "S_mass": 6e24,
+    "ncalc": 100,
+    "density": [
+        3500.0,
+        3500.0
     ],
-    "radius": [             // Radial radius profile in meters
-        480000.0,           // Radius of the iron core in meters
-        995613.0,           // Radius of the solid mantle in meters
-        1650000.0           // Radius of the molten crust in meters (i.e. the surface)
+    "radius": [
+        480000.0,
+        995613.0,
+        1650000.0
     ],
-    "visc": [               // Viscosity profile in Pa.s
-        1e22,               // Viscosity of the solid mantle in Pa.s
-        1e2                 // Viscosity of the molten crust in Pa.s
+    "visc": [
+        1e22,
+        1e2
     ],
-    "shear": [              // Shear modulus profile in Pa
-        65857968278.256905, // Shear modulus of the solid mantle in Pa
-        10.0                // Shear modulus of the molten crust in Pa
+    "shear": [
+        65857968278.256905,
+        10.0
     ],
-    "bulk": [               // Bulk modulus profile in Pa
-        147739735943.7933,  // Bulk modulus of the solid mantle in Pa
-        1000000000.0        // Bulk modulus of the molten crust in Pa
+    "bulk": [
+        147739735943.7933,
+        1000000000.0
     ],
-    "phi": [                // Porosity profile (dimensionless)
-        0.0,                // Porosity of the solid mantle (dimensionless)
-        1.0                 // Porosity of the molten crust (dimensionless
+    "phi": [
+        0.0,
+        1.0
     ]
 }
 ```
+
+The frequencies `omega` (orbit) and `axial` (rotation) are in rad/s. The semi-major axis `sma` and the `radius` array are in m, the mass of the central body `S_mass` is in kg, `density` is in kg/m³, `visc` is in Pa s, and the moduli `shear` and `bulk` are in Pa. The eccentricity `ecc` and the porosity `phi` have no unit. Each array starts at the solid mantle and ends at the molten crust. `radius` has one more entry, because it lists the layer boundaries from the top of the iron core to the surface.
 
 The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
 
@@ -167,9 +170,13 @@ perm      = Obliqua.interior.get_permeability(phi, cfg)
 perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
+# Bulk viscosity (Pa s) and bulk modulus of the melt (Pa)
+bulk_visc = visc ./ (phi .+ 1e-15)
+bulk_liq  = fill(1e9, length(rho))
+
 # Run tidal calculation
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 

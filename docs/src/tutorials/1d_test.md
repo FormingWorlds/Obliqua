@@ -132,9 +132,13 @@ perm      = Obliqua.interior.get_permeability(phi, cfg)
 perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
+# Bulk viscosity (Pa s) and bulk modulus of the melt (Pa)
+bulk_visc = visc ./ (phi .+ 1e-15)
+bulk_liq  = fill(1e9, length(rho))
+
 # Run tidal calculation
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
@@ -164,17 +168,15 @@ julia --project run_earth.jl
 At this point, the function will return several outputs in the terminal:
 
 ```bash
-[ Info: Loading interior from JSON file: res/interior_data/1d_test_earth.json
+[ Info: Loading interior from JSON file: /path/to/Obliqua/res/interior_data/1d_test_earth.json
 [ Info: Using configuration 'Earth'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
-[ Info: Smoothing complex modulus profiles to avoid sharp jumps in viscosity...
-[ Info: Smoothing between indices 15 and 20 (r = 3.14531757e6 to 3.21782745e6 m)
-[ Info: Writing results to /home/marijn/LovePy/fwlLove.jl/out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.4659699632690844e14
-[ Info: Obtained bulk heating: 2.4659699632690838e14
+[ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
+[ Info: Expected bulk heating: 2.880894172592364e14
+[ Info: Obtained bulk heating: 2.880894172592364e14
 ```
 
-First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Next, the complex modulus profiles are smoothed to avoid sharp jumps in viscosity, which can cause numerical instabilities. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
+First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 

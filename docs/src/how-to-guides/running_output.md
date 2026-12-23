@@ -112,7 +112,7 @@ Given these parameters, the `Obliqua.run_tides` function can be called as follow
 ```julia
 # call the desired model
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, density, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, density, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
