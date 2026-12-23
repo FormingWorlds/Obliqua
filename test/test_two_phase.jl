@@ -1,4 +1,4 @@
-using DelimitedFiles, LinearAlgebra, Logging, Test, Obliqua
+using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
 """Tidal response of a porous mantle over a liquid core, in SI units."""
 function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false)
