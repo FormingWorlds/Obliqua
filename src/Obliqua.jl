@@ -251,7 +251,7 @@ module Obliqua
     - `cfg::Dict`                   : Configuration parameters from dictionary.
 
     # Returns
-    - `power_prf::Array{Float64,1}`      : Radial profile of tidal heating (W/m³).
+    - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg).
     - `power_blk::Float64`               : Total tidal power integrated over the interior (W).
     - `nmk::Array{Tuple{Int,Int,Int},1}` : List of tidal modes (n, m, k) considered in the calculation.
     - `σ_range::Array{Float64,1}`        : Frequencies at which the Love number `k_n` was evaluated.
@@ -298,7 +298,7 @@ module Obliqua
 
         # S5: total Love number from the segments, then the passivity check (segments.jl)
         knms_total = stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
-        passivity_clamp!(knms_total, σ_range, N_σ)
+        passivity_clamp!(knms_total, σ_range, N_σ, out)
 
         # S6: heating, netCDF output, return values (output.jl)
         if c.spectrum == "full"
@@ -342,6 +342,22 @@ module Obliqua
             @warn "Negative tidal heating density on the solver grid ($(round(100 * neg / tot, sigdigits=3)) % of the integrated magnitude); set to zero." maxlog=10
         end
         return max.(Ef, 0.0)
+    end
+
+
+    """
+        uniform_heating(omega, kn_T, radius, R, n) -> Vector{Float64}
+
+    Heating profile of a 0D segment [W m^-3 per unit forcing, |U|^2 = 1]: the tidal work of its Love number `kn_T` at
+    forcing frequency `omega`, spread uniformly per volume over the shells `radius` (from bottom to top of the segment).
+    A 0D model does not resolve where in the segment the energy is dissipated; uniform per volume is its assumption.
+    `R` is the planet radius at which `kn_T` is defined. Zero at zero frequency.
+    """
+    function uniform_heating(omega::Real, kn_T::Number, radius::AbstractVector, R::Real, n::Integer)::Vector{Float64}
+        r = Float64.(radius)
+        V = 4/3 * π * (r[end]^3 - r[1]^3)
+        P = mode_power(n, omega, -imag(kn_T), 1.0, Float64(R))
+        return fill(P / V, length(r) - 1)
     end
 
 
@@ -391,27 +407,32 @@ module Obliqua
 
 
     """
-        run_solid0d(μc, radius, mass_tot; n=2)
+        run_solid0d(omega, μc, radius, mass_tot, R; n=2)
 
-    Calculate kn Lovenumbers in the 0D solid.
+    Calculate kn Lovenumbers in the 0D solid, and its heating profile, uniform per volume (`uniform_heating`).
 
     # Arguments
-    - `μc::Array{precc,1}`              : Forcing frequency range.
+    - `omega::Float64`                  : Forcing frequency [rad s^-1].
+    - `μc::Array{precc,1}`              : Complex shear modulus profile of the segment at `omega` [Pa].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
-    - `mass_tot::Float64`               : Total mass of planet.
+    - `mass_tot::Float64`               : Mass enclosed by the top of the segment [kg].
+    - `R_planet::prec`                  : Planet radius [m].
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
 
     # Returns
+    - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
     - `kn_T::ComplexF64`                : Complex Tidal kn Lovenumber.
     - `kn_L::ComplexF64`                : Complex Load kn Lovenumber.
     """
-    function run_solid0d( μc::Array{precc,1},
+    function run_solid0d( omega::Float64,
+                        μc::Array{precc,1},
                         radius::Array{prec,1},
-                        mass_tot::prec;
+                        mass_tot::prec,
+                        R_planet::prec;
                         n::Int64=2
-                        )::Tuple{ComplexF64,ComplexF64}
+                        )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
         μc = convert(Vector{precc}, μc)
@@ -426,7 +447,7 @@ module Obliqua
         # get kn Lovenumbers
         kn_T, kn_L = solid0d.compute_solid_lovenumbers(μc_mean, mass_tot, R, n)
 
-        return ComplexF64(kn_T), ComplexF64(kn_L)
+        return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
     end
 
@@ -1069,15 +1090,16 @@ module Obliqua
 
 
     """
-        run_fluid0d(omega, rho, radius, ρ_ratio; n=2, sigma_R=1e-3, g_top=nothing)
+        run_fluid0d(omega, rho, radius, ρ_ratio, R; n=2, sigma_R=1e-3, g_top=nothing)
 
-    Calculate kn Lovenumbers in the 0D fluid.
+    Calculate kn Lovenumbers in the 0D fluid, and its heating profile, uniform per volume (`uniform_heating`).
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency.
     - `rho::Array{prec,1}`              : Density profile of the planet.
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `ρ_ratio::prec`                   : Mean density of the fluid layer over the mean density enclosed by its outer radius (1 for a homogeneous body).
+    - `R_planet::prec`                  : Planet radius [m].
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
@@ -1085,17 +1107,19 @@ module Obliqua
     - `g_top::Union{Nothing,Float64}=nothing` : Gravitational acceleration at the top of the fluid segment (m/s^2), 
 
     # Returns
+    - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
     - `kn_T::ComplexF64`                : Complex Tidal kn Lovenumber.
     - `kn_L::ComplexF64`                : Complex Load kn Lovenumber.
     """
     function run_fluid0d( omega::Float64,
                         rho::Array{prec,1},
                         radius::Array{prec,1},
-                        ρ_ratio::prec;
+                        ρ_ratio::prec,
+                        R_planet::prec;
                         n::Int64=2,
                         sigma_R::Float64=1e-3,
                         g_top::Union{Nothing,Float64}=nothing
-                        )::Tuple{ComplexF64,ComplexF64}
+                        )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
         ρ = convert(Vector{prec}, rho)
@@ -1115,7 +1139,7 @@ module Obliqua
         # get kn Lovenumbers
         kn_T, kn_L = fluid0d.compute_fluid_lovenumbers(omega, R, H_magma, g, ρ_ratio, n, sigma_R)
 
-        return ComplexF64(kn_T), ComplexF64(kn_L)
+        return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
     end
 
@@ -1205,8 +1229,8 @@ module Obliqua
         dVs = Float64.((4/3) * π .* (r[2:end].^3 .- r[1:end-1].^3))
 
         # compute kn Lovenumbers for the fluid layer with Rayleigh drag at the interface and in the interior
-        kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio; n=n, sigma_R=efficiency * sigma_R, g_top=g_top)    # total
-        kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio; n=n, sigma_R=sigma_inf, g_top=g_top)               # fluid baseline (no friction)
+        _, kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=efficiency * sigma_R, g_top=g_top)    # total
+        _, kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=sigma_inf, g_top=g_top)               # fluid baseline (no friction)
 
         # compute dimensionless volumetric heating from the imaginary part of the tidal Love number
         prefactor = Float64((2n + 1) * R * omega / (8π * G))
@@ -1523,7 +1547,7 @@ module Obliqua
 
 
     """
-        run_interp(omega, radius, P_t, P_b; t_width=0.1, b_width=0.1)
+        run_interp(omega, radius, R, P_t, P_b; n=2, t_width=0.1, b_width=0.1)
 
     Interpolate dissipation and kn Lovenumbers in a 1D region without active tides.
 
@@ -1535,6 +1559,7 @@ module Obliqua
     - `P_b::prec`                       : Heating at lower interface.
     
     # Keyword Arguments
+    - `n::Int=2`                        : Tidal degree.
     - `t_width::Float64=0.1`            : Fraction of segment height as standard deviation for upper dissipation peak.
     - `b_width::Float64=0.1`            : Fraction of segment height as standard deviation for lower dissipation peak.
 
@@ -1548,9 +1573,12 @@ module Obliqua
                         R::prec,
                         P_t::Real,
                         P_b::Real;
+                        n::Int = 2,
                         t_width::Real = 0.1,
                         b_width::Real = 0.1
                     )::Tuple{Vector{Float64}, ComplexF64, ComplexF64}
+
+        iszero(omega) && return zeros(length(radius)-1), 0im, 0im
 
         # radial grid
         r = convert(Vector{prec}, radius)
@@ -1587,7 +1615,7 @@ module Obliqua
         kn_L = zeros(precc, length(r_mid))
 
         # tidal prefactor
-        prefactor = 5 * R * omega / (8π * G)
+        prefactor = (2n + 1) * R * omega / (8π * G)
 
         # infer complex kn from dissipation
         @inbounds for is in eachindex(r_mid)

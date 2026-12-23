@@ -122,7 +122,7 @@ This writes its results to a timestamped `out/<timestamp>_obliqua.nc` [NETCDF](h
 
 ### Output and results
 
-In addition to the NETCDF datafile, the immidiate output of the function includes the power profile (W/m³), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (s⁻¹), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The tree below outlines the purpose of the main files and subfolders:
+In addition to the NETCDF datafile, the immidiate output of the function includes the specific power profile (W/kg), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (s⁻¹), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The heating profiles in the NETCDF file (`P_T_s_prf`, one per mode) are in W/m³. The tree below outlines the purpose of the main files and subfolders:
 
 ```bash
 Obliqua/
@@ -135,6 +135,9 @@ Obliqua/
 ├── 📂 examples/
 │   └── 📄 visualize_output.ipynb
 ```
+
+!!! warning
+    `run_tides` checks the heating before it writes the output. It stops with the `DomainError` "Negative net tidal heating in a shell (W/m³)" when the heating of a shell, summed over all modes, is below ``-10^{-10}`` times the mean heating of the mantle. This can happen when the interior contains a mush layer, mostly with a one-dimensional solid model (`solid1d`, `solid1d-relax` or `solid1d-mush-relax`).
 
 !!! tip
     Use the included `examples/visualize_output.ipynb` Jupyter notebook to visualize the output of the model. The notebook reads the NETCDF file and generates plots of the tidal response, power distribution, and other relevant quantities! All output is saved to the `out` folder.

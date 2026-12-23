@@ -199,17 +199,15 @@ julia --project run_moon.jl
 At this point, the function will return several outputs in the terminal:
 
 ```bash
-[ Info: Loading interior from JSON file: res/interior_data/0d_test_moon.json
+[ Info: Loading interior from JSON file: /path/to/Obliqua/res/interior_data/0d_test_moon.json
 [ Info: Using configuration 'Moon'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
-[ Info: Smoothing complex modulus profiles to avoid sharp jumps in viscosity...
-[ Info: Smoothing between indices 1 and 2 (r = 480000.0 to 995613.0 m)
-[ Info: Writing results to /out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.9281844574776967e22
-[ Info: Obtained bulk heating: 0.0
+[ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
+[ Info: Expected bulk heating: 4.6133451801284124e22
+[ Info: Obtained bulk heating: 4.613345180128411e22
 ```
 
-First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Next, the complex modulus profiles are smoothed to avoid sharp jumps in viscosity, which can cause numerical instabilities. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should be zero for all zero-dimensional models.
+First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts. It should match the expected value: a zero-dimensional model does not resolve where in a layer the energy is dissipated, so the tidal work of the solid layer is spread evenly over its volume, and likewise for the fluid layer.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 

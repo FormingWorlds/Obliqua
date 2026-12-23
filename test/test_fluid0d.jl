@@ -129,7 +129,7 @@ end
     ρ_rat = Obliqua.prec(0.7)
     g_top = 10.28
 
-    kT, kL = Obliqua.run_fluid0d(ω, ρ, r, ρ_rat; n=2, sigma_R=σ_R, g_top=g_top)
+    _, kT, kL = Obliqua.run_fluid0d(ω, ρ, r, ρ_rat, Obliqua.prec(R); n=2, sigma_R=σ_R, g_top=g_top)
     kT_ref, kL_ref = compute_fluid_lovenumbers(ω, R, H, g_top, Float64(ρ_rat), 2, σ_R)
     @test kT ≈ kT_ref rtol=1e-12
     @test kL ≈ kL_ref rtol=1e-12
@@ -138,13 +138,33 @@ end
     # small; it must stay available but give a clearly different response.
     g_shell = G_si * sum(4/3 * π * (Float64.(r[2:end]).^3 .- Float64.(r[1:end-1]).^3) .* 3000.0) / R^2
     @test g_shell < g_top / 10
-    kT_legacy, _ = Obliqua.run_fluid0d(ω, ρ, r, ρ_rat; n=2, sigma_R=σ_R)
+    _, kT_legacy, _ = Obliqua.run_fluid0d(ω, ρ, r, ρ_rat, Obliqua.prec(R); n=2, sigma_R=σ_R)
     kT_legacy_ref, _ = compute_fluid_lovenumbers(ω, R, H, g_shell, Float64(ρ_rat), 2, σ_R)
     @test kT_legacy ≈ kT_legacy_ref rtol=1e-10
     @test abs(kT_legacy - kT) > 0.5 * abs(kT)
 
     # Passivity for forcing of either sign: sign(ω) * Im(k_T) <= 0.
-    kT_neg, _ = Obliqua.run_fluid0d(-ω, ρ, r, ρ_rat; n=2, sigma_R=σ_R, g_top=g_top)
+    _, kT_neg, _ = Obliqua.run_fluid0d(-ω, ρ, r, ρ_rat, Obliqua.prec(R); n=2, sigma_R=σ_R, g_top=g_top)
     @test imag(kT) <= 0
     @test imag(kT_neg) >= 0
+end
+
+
+@testset "run_fluid0d heating profile" begin
+    # The 0D model spreads the tidal work of its Love number uniformly over the volume of the segment.
+    G_si = Float64(Obliqua.constants.G)
+    r = Obliqua.prec.(collect(range(5.0e6, 6.0e6, length=5)))
+    dv = 4/3 * π .* (Float64.(r[2:end]).^3 .- Float64.(r[1:end-1]).^3)
+    R = Obliqua.prec(6.4e6)
+    ω = 2π / 3.2e4
+    work(n, ω, k) = (2n + 1) * Float64(R) * ω / (8π * G_si) * -imag(k)   # tidal work at unit forcing [W]
+    for n in (2, 3), s in (1, -1)
+        prf, kT, _ = Obliqua.run_fluid0d(s * ω, fill(Obliqua.prec(3000.0), 4), r, Obliqua.prec(0.5), R; n=n, sigma_R=1e-4, g_top=9.8)
+        @test length(prf) == length(r) - 1
+        @test all(x -> x ≈ prf[1], prf)                         # uniform per volume
+        @test sum(prf .* dv) ≈ work(n, s * ω, kT) rtol=1e-12   # integrates to the tidal work
+        @test prf[1] > 0                                         # passive at either sign of ω
+    end
+    prf0, _, _ = Obliqua.run_fluid0d(0.0, fill(Obliqua.prec(3000.0), 4), r, Obliqua.prec(0.5), R; n=2, sigma_R=1e-4, g_top=9.8)
+    @test all(iszero, prf0)                                      # no work at zero frequency
 end

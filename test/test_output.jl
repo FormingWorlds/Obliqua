@@ -30,7 +30,7 @@ using NCDatasets
            ml = 0 .* maps(), mf = 0 .* maps(), md = 0 .* maps())
     dir = mktempdir()
     p, b = (N_layers = 2, r = r, ρ = ρ), (R = R, dv = dv)
-    c = (store_3D = false, outpath = dir, time = 7.0)
+    c = (store_3D = false, outpath = dir, time = 7.0, enforce_ec = true)
     heat, P, nmk_out, σ_out, k_out =
         Obliqua.output_spectrum(out, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, c, S_mass, sma)
 
@@ -41,6 +41,24 @@ using NCDatasets
         @test (nmk_out, σ_out, k_out) == (nmk, σ, k)
     end
 
+    @testset "Net tidal heating in each shell of a 0D stack" begin
+        # Keep the total work constant as the inner shell crosses the round-off limit.
+        column = merge(out, (prf = copy(prf),))
+        for enforce in (true, false)
+            cfg = merge(c, (time = 8.0, enforce_ec = enforce))
+            spectrum() = Obliqua.output_spectrum(column, k, nmk, σ, X, 3, ["solid"], [(1, 2)], p, b, cfg, S_mass, sma)
+            for fraction in (-9e-11, -1.1e-10)
+                column.prf[:, 1] .= fraction .* prf[:, 1]
+                column.prf[:, 2] .= (work .- column.prf[:, 1] .* dv[1]) ./ dv[2]
+                if fraction > -1e-10
+                    @test first(spectrum())[1] < 0
+                else
+                    @test_throws DomainError spectrum()
+                end
+            end
+        end
+    end
+
     @testset "netCDF file read back" begin
         NCDataset(joinpath(dir, "7_obliqua.nc")) do ds
             @test Array(ds["sigma_range"]) == σ
@@ -49,5 +67,20 @@ using NCDatasets
             @test collect(zip(Array(ds["n"]), Array(ds["m"]), Array(ds["k"]))) == nmk
             @test Array(ds["radius"]) == r
         end
+    end
+end
+
+@testset "check_tidal_power: net power and shell heating" begin
+    check(bulk, profile, enforce) = Obliqua.check_tidal_power(bulk, profile, enforce, [profile], [1.])
+    @test isnothing(Obliqua.check_tidal_power(4., 4., true, [-1e-10, 4 + 3e-10], [3., 1.]))
+    @test_throws DomainError Obliqua.check_tidal_power(0., 0., false, [-1e-30, 1e-30], [1., 1.])
+    @test isnothing(check(0., 0., true))
+    @test isnothing(check(1., 1 + 9e-11, true))
+    @test isnothing(check(1., 2., false))
+    @test_throws DomainError check(1., 1 + 2e-10, true)
+    @test_throws DomainError check(0., 1e-30, true)
+    for invalid in (-1., Inf, NaN)
+        @test_throws DomainError check(invalid, 1., false)
+        @test_throws DomainError check(1., invalid, false)
     end
 end

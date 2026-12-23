@@ -1,6 +1,18 @@
 # Output of run_tides (included in module Obliqua): the heating profile and total power from the Love numbers and
 # heating of the segments, the angular maps integrated where they are not kept, and the netCDF file.
 
+"""Check net power (W) and shell heating (W/m³) after forcing and loading. Shell volumes are in m³."""
+function check_tidal_power(bulk, profile, enforce_ec, heating, dv)
+    isfinite(bulk) && bulk >= 0 || throw(DomainError(bulk, "Invalid bulk tidal power"))
+    isfinite(profile) && profile >= 0 || throw(DomainError(profile, "Invalid integrated tidal heating"))
+    minimum(heating) >= -1e-10 * (profile / sum(dv)) ||
+        throw(DomainError(minimum(heating), "Negative net tidal heating in a shell (W/m³)"))
+    if enforce_ec && abs(profile - bulk) > 1e-10 * bulk
+        throw(DomainError(profile, "Integrated tidal heating differs from the tidal work of $bulk W"))
+    end
+end
+
+
 """
     integrate_maps(maps...) -> Tuple
 
@@ -41,6 +53,7 @@ function output_full_spectrum(out, knms_total, nmk, σ_range, N_σ, segments, is
     P_T_blk = Float64(sum(P_T_1_blk))
     P_T_prf = Float64.([sum(P_T_1_prf[:,j]) for j in 1:size(P_T_1_prf,2)])
     P_T_prf_blk = Float64(sum(dv .* P_T_prf))
+    check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
 
     # angle-integrated channels unless the maps are stored (one-cell maps hold integrated values already)
     (c.store_3D || size(maps[1], 2) == 1) || (maps = integrate_maps(maps...))
@@ -103,6 +116,7 @@ function output_spectrum(out, knms_total, nmk, σ_range, X_hansen, N_σ, segment
     P_T_blk = sum(P_T_s_blk)                                      # total power [W]
     P_T_prf = [sum(P_T_s_prf[:,j]) for j in 1:size(P_T_s_prf,2)]  # heating profile [W m^-3]
     P_T_prf_blk = Float64.(sum(P_T_prf .* dv))
+    check_tidal_power(P_T_blk, P_T_prf_blk, c.enforce_ec, P_T_prf, dv)
 
     maps = (P_T_s_glb_μ, P_T_s_glb_κ, P_T_s_glb_l, P_T_s_glb_f, P_T_s_glb_d)
     # angle-integrated channels unless the maps are stored (one-cell maps hold integrated values already)

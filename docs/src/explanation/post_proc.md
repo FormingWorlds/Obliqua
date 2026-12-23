@@ -100,7 +100,12 @@ $$H = \int H(\sigma) d\sigma$$
 sum, given the discrete finite set of forcing frequencies.) The
 resulting heating profile and global heating rates can be (and should
 be!) compared through integration of the radial heating profile. They
-should match as long as the surface load Lovenumber
-$k'_n(\sigma) \ll 1$. For coupling to orbital dynamics we also return
+should match for any surface load Lovenumber $k'_n(\sigma)$: the
+heating of a loaded solid segment and of all segments above it is scaled
+such that its volume integral is the tidal work of the combined
+Lovenumber. With `enforce_ec = true`, `run_tides` stops if the two rates
+differ by more than a fraction of $10^{-10}$. With `enforce_ec = false`,
+a difference from the numerical error of the tidal models can remain.
+For coupling to orbital dynamics we also return
 the tidal Lovenumbers $k_n(\sigma)$ and corresponding forcing
 frequencies $\sigma$.
