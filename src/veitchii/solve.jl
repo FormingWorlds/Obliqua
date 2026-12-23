@@ -18,7 +18,8 @@ modulus, porosity, permeability; then the melt viscosity ηl and the core values
 are one per layer or one for all; the column applies them from the top fluid-like layer down while fluid-like.
 
 Keywords that select a physical limit (`σ_R`, `σ_Rr`, `porosity_thresh`, `core`, `inertial_terms`,
-`fluid_class`, `buried_class`) are explained in the docs, Reference > Model overview. The others set the grid
+`fluid_class`, `buried_class`, `coriolis_off`: region labels without the Coriolis force, `column_pieces`) are
+explained in the docs, Reference > Model overview. The others set the grid
 (`dr_min`, `dr_max`, `min_cells`), the interface conditions (`slip`, `pores`), the fluid test (`visc_fluid`,
 `fluid_criterion`) and the material profile (`profile`: `:limited` as config key `veitchii.profile`, `:layers` constant
 per layer, `:interpolated` for tests). With `nodes` (radii) the grid is built from them as in `with_nodes`, else from
@@ -39,7 +40,8 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                    slip::Symbol = :freeslip, pores::Symbol = :open, visc_fluid::Real = 1e8,
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
                    profile::Symbol = :limited,
-                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off, nodes = nothing, seed::Bool = false)
+                   fluid_class::Symbol = :fluid, buried_class::Symbol = :off, coriolis_off = (), nodes = nothing,
+                   seed::Bool = false)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
@@ -61,7 +63,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
     seed && (p = seed_profile(p))                       # mass below r[1] from the profile's own density
     m = material(p)
-    pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class)
+    pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class, coriolis_off = coriolis_off)
     fg = nodes === nothing ? face_grid(pieces, dr_min, dr_max; min_cells = Int(min_cells), knots = p.knots) : nodes_grid(pieces, nodes)
     mat = node_materials(m, pieces, fg)
     check_arg(!any(i -> fg.types[i] === :fluid && iszero(mat[i].μ), eachindex(mat)),

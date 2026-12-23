@@ -38,7 +38,7 @@ function inviscid_parts(mt::MaterialAt, r::Real, ωs::Real, ch::Chain, sc::Scale
         o = lay.toffs[t]
         F[o+1:o+2, o+1:o+2] .= toroidal_matrix(mt, r, l, ωs, sc)
     end
-    coriolis_at(ch, :inviscid) && coriolis!(F, mt, :fluid, ωs, ch, sc, lay)
+    coriolis_at(ch, :inviscid) && mt.cor && coriolis!(F, mt, :fluid, ωs, ch, sc, lay)
     kept, el, al = inviscid_index(ch)
     # 0 = F[al, kept] y + F[al, el] e  =>  e = E y
     E = -(F[al, el] \ F[al, kept])

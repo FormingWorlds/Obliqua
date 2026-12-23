@@ -17,8 +17,9 @@
 Degrees carried by every node: the spheroidal `degrees` (in block order), those forced by a unit tidal potential
 (`forced`, a subset), and for a rotating column the toroidal degrees `tdeg` (blocks W, T after the spheroidal ones),
 the spin rate Ω [rad/s], the order m, the full (`full = true`) or traditional Coriolis force, and the node classes
-that feel it (`cor_classes`, empty for all). `Chain(n)` is the single degree n, forced, without rotation;
-`rotating_chain` builds the chain of one forced mode.
+that feel it (`cor_classes`, empty for all). The column can also switch the force off per region (`coriolis_off` of
+`face_spec`, carried by the node material); a node feels it where both allow. `Chain(n)` is the single degree n,
+forced, without rotation; `rotating_chain` builds the chain of one forced mode.
 """
 struct Chain
     degrees::Vector{Int}
@@ -92,7 +93,8 @@ end
     node_matrix(mt, r, cls, ωs, ch::Chain, sc; inertial_terms) -> Matrix{ComplexF64}
 
 Motion matrix of a chain node: the single-degree matrices of every spheroidal and toroidal degree of `ch` on the
-diagonal, plus the Coriolis coupling of a rotating chain (`coriolis!`, in the classes of `coriolis_at`).
+diagonal, plus the Coriolis coupling of a rotating chain (`coriolis!`, in the classes of `coriolis_at` and where the
+material allows it, `mt.cor`).
 """
 function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool,
                      work = nothing)
@@ -117,8 +119,8 @@ function node_matrix!(X::AbstractMatrix, mt::MaterialAt, r::Real, cls::Symbol, �
         o = lay.toffs[t]
         X[o+1:o+2, o+1:o+2] .= toroidal_matrix(mt, r, l, ωs, sc)
     end
-    # off-diagonal and m-dependent diagonal terms of the Coriolis force (none without rotation)
-    coriolis_at(ch, cls) && coriolis!(X, mt, cls, ωs, ch, sc, lay)
+    # off-diagonal and m-dependent diagonal terms of the Coriolis force (none without rotation or in a piece without)
+    coriolis_at(ch, cls) && mt.cor && coriolis!(X, mt, cls, ωs, ch, sc, lay)
     return X
 end
 

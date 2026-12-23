@@ -216,5 +216,14 @@ using Obliqua
             @test_throws ArgumentError Obliqua.read_config(cfg)
         end
         delete!(o["veitchii"], "seed")
+        # Coriolis per region: region labels, none by default
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == Symbol[]
+        o["veitchii"]["coriolis_off"] = ["buried_fluid", "solid", "buried_fluid"]
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == [:buried_fluid, :solid]
+        for bad in (["core"], ["fluid"], [[1.221e6, 3.48e6]], "buried_fluid", [1])
+            o["veitchii"]["coriolis_off"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        delete!(o["veitchii"], "coriolis_off")
     end
 end

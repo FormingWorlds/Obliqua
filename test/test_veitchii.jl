@@ -1704,6 +1704,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test [P.cls for P in f2.pieces] == [:solid, :fluid, :solid]
         @test [P.buried for P in f2.pieces] == [false, true, false]
         @test [P.dragged for P in f2.pieces] == [false, true, false]
+        @test all(P -> P.cor, f2.pieces)
         @test all(P -> P.cls === :solid && !P.buried, regions(1e-5, mid(5e10)).pieces)
         @test [P.cls for P in regions(1e-5, lid(5e10); buried_class = :inviscid).pieces] == [:inviscid, :solid]
         # without the lid the ocean is the surface fluid (fluid_class), not buried
@@ -1801,6 +1802,78 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test length(bur) == 1 && only(bur).cls === :fluid
         @test any(P -> only(bur).lo < P.lo < only(bur).hi, po.pieces)        # the crossing splits the region by default
         @test !any(P -> only(bur).lo < P.lo < only(bur).hi, pf.pieces)
+    end
+
+    @testset "Coriolis per region" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # liquid outer core (1221 to 3480 km), mantle and an ocean (5800 to 6300 km) under a lid (both fluids buried) or
+        # with a fluid top layer (the ocean is then the surface fluid); inviscid fluids
+        function g4(ω; lid = true, dr = 100000, kw...)
+            r = [1.221e6, 3.48e6, 5.8e6, 6.3e6, 6.371e6]; ρ = [1.1e4, 4500.0, 3000.0, 3000.0]
+            η = [1e3, 1e21, 1e3, lid ? 1e24 : 1e3]; K = [1e16, 2e11, 2e10, 1e11]
+            μ = ComplexF64[1im * ω * η[1], maxwellf(7e10, η[2], ω), 1im * ω * η[3],
+                           lid ? maxwellf(5e10, η[4], ω) : 1im * ω * η[4]]
+            return FC.face_spec(ω, r, ρ, η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, zeros(4), zeros(4),
+                                4π / 3 * r[1]^3 * 1.1e4, 1.1e4, ComplexF64(0.1), ComplexF64(1e16);
+                                merge((σ_R = 1e-5, dr_min = dr, dr_max = dr + 1, porosity_thresh = 1.0,
+                                       visc_fluid = 1e8, profile = :layers, fluid_class = :inviscid,
+                                       buried_class = :inviscid), kw)...)
+        end
+        σ, Ω = 1e-5, 7.29e-5
+        ch, ch0 = FC.rotating_chain(2, 2, 4; Ω = Ω), FC.rotating_chain(2, 2, 4; Ω = 0.0)
+        # labels: checked, a repeated one counted once
+        @test FC.coriolis_regions(()) == Symbol[]
+        @test FC.coriolis_regions(["solid", :buried_fluid, "solid"]) == [:solid, :buried_fluid]
+        for bad in (["core"], [:fluid], ["inviscid"])
+            @test_throws ArgumentError FC.coriolis_regions(bad)
+        end
+        @test_throws ArgumentError g4(σ; coriolis_off = ["outer_core"])
+        fa = g4(σ); fb = g4(σ; coriolis_off = ["buried_fluid"]); fx = g4(σ; coriolis_off = collect(FC.REGIONS))
+        @test [FC.region_label(P) for P in fa.pieces] == [:buried_fluid, :solid, :buried_fluid, :solid]
+        @test [FC.region_label(P) for P in g4(σ; lid = false).pieces] ==
+              [:buried_fluid, :solid, :surface_fluid, :surface_fluid]
+        # the same pieces and nodes, only the flag differs; a label without pieces switches nothing off
+        fields(P) = (P.lo, P.hi, P.cls, P.dragged, P.undrained, P.step, P.buried)
+        @test map(fields, fa.pieces) == map(fields, fb.pieces) == map(fields, fx.pieces)
+        @test fa.grid.r == fb.grid.r && fa.grid.types == fb.grid.types
+        @test all(P -> P.cor, fa.pieces) && [P.cor for P in fb.pieces] == [false, true, false, true]
+        @test all(P -> P.cor, g4(σ; coriolis_off = ["mush", "surface_fluid"]).pieces)
+        # node matrices: those of the non-rotating chain where the force is off
+        ωs = fb.σ / fb.scales.ω0
+        for i in eachindex(fb.grid.r)
+            P = fb.pieces[fb.grid.piece[i]]
+            A = FC.node_matrix(fb.mat[i], fb.grid.r[i], fb.grid.types[i], ωs, ch, fb.scales; inertial_terms = true)
+            @test A == FC.node_matrix(fb.mat[i], fb.grid.r[i], fb.grid.types[i], ωs, P.cor ? ch : ch0, fb.scales;
+                                      inertial_terms = true)
+        end
+        sol(fs, c) = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c)
+        sa, sb, sx, s0 = sol(fa, ch), sol(fb, ch), sol(fx, ch), sol(fa, ch0)
+        # everything off is the non-rotating solve; the buried fluids carry most of the rotational change of k
+        # (7.4e-3; 9.1e-5 left without them); the Coriolis force does no work with any choice
+        @test rel(sx.k, s0.k) < 1e-13 && rel(sb.k, s0.k) < 0.05 * rel(sa.k, s0.k)
+        @test all(s -> abs(s.closure - 1) < 1e-4 && s.passive, (sa, sb, sx))
+        # with a fluid top layer: the surface ocean carries most of the change, the core little
+        ga, gs, gc, g0 = sol(g4(σ; lid = false), ch), sol(g4(σ; lid = false, coriolis_off = ["surface_fluid"]), ch),
+                         sol(g4(σ; lid = false, coriolis_off = ["buried_fluid"]), ch), sol(g4(σ; lid = false), ch0)
+        @test rel(gs.k, g0.k) < 0.1 * rel(ga.k, g0.k) && 1e-7 < rel(gc.k, ga.k) < 0.02 * rel(ga.k, g0.k)
+        @test all(s -> abs(s.closure - 1) < 1e-4 && s.passive, (ga, gs, gc))
+        # toroidal flow: none inside a non-rotating piece, some inside a rotating one
+        fc = g4(σ; lid = false, coriolis_off = ["buried_fluid"])
+        inpc(fs, j) = [i for i in eachindex(fs.grid.r) if fs.grid.piece[i] == j]
+        W(s, idx) = maximum(maximum(abs, t[1, idx]) for t in s.sol.ts)
+        @test W(gc, inpc(fc, 1)) < 1e-12 * W(gc, inpc(fc, 3)) && W(ga, inpc(fc, 1)) > 1e-6 * W(ga, inpc(fc, 3))
+        # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω) with the core off
+        cm = FC.face_solve(g4(-σ; lid = false, coriolis_off = ["buried_fluid"]), 2; cell_rule = :slaved,
+                           chain = FC.rotating_chain(2, 2, 4; Ω = -Ω))
+        @test rel(cm.k, conj(gc.k)) < 1e-10
+        # with cor_classes: the force acts where both allow it (here only in the surface ocean)
+        chs = FC.rotating_chain(2, 2, 4; Ω = Ω, cor_classes = [:inviscid]); ωs = fc.σ / fc.scales.ω0
+        for i in eachindex(fc.grid.r)
+            P = fc.pieces[fc.grid.piece[i]]; t = fc.grid.types[i]
+            A = FC.node_matrix(fc.mat[i], fc.grid.r[i], t, ωs, chs, fc.scales; inertial_terms = true)
+            @test A == FC.node_matrix(fc.mat[i], fc.grid.r[i], t, ωs, P.cor && t === :inviscid ? ch : ch0, fc.scales;
+                                      inertial_terms = true)
+        end
     end
 
     @testset "chain length per frequency: classes, rungs, probes, estimate, rung state" begin

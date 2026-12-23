@@ -23,7 +23,7 @@ that check it. Click a box to open its page.
   "nodes": [
     {"id": "column", "title": "Rotating column", "tag": "rotating drag-poro-viscoelastic", "sub": "veitchii", "page": "reference/veitchii", "anchor": "Rotation",
      "text": "The whole column with the full Coriolis force: viscoelastic solid, two-phase mush with Darcy flow of the melt, fluid with Rayleigh drag, self-gravity, inertia and a liquid or solid core. At fixed order m the forcing degree couples to the spheroidal degrees of its parity and the toroidal degrees of the other parity, up to n_max.",
-     "keys": ["module_solid = module_mushy = module_fluid = \"veitchii\"", "[veitchii] coriolis = \"full\", n_max", "spin rate: axial (run_tides argument)"],
+     "keys": ["module_solid = module_mushy = module_fluid = \"veitchii\"", "[veitchii] coriolis = \"full\", n_max", "[veitchii] coriolis_off (regions without the force)", "spin rate: axial (run_tides argument)"],
      "refs": ["Takeuchi & Saito (1972)", "Dahlen & Tromp (1998)", "Hay et al. (2025)", "Ogilvie (2013)"],
      "tests": ["test_veitchii.jl: rotating chains (Coriolis coupling, energy closure, mirror symmetry)", "test_veitchii_run.jl: rotation through run_tides"]},
 

@@ -65,6 +65,7 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
 | `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"` (see [Classes and drag](@ref)). |
 | `seed` | `false` | Start on a seed sphere at the first layer boundary of a core-resolved profile instead of on the core (see [Seed sphere](@ref)). |
+| `coriolis_off` | `[]` | Regions without the Coriolis force: `"surface_fluid"`, `"buried_fluid"`, `"mush"`, `"solid"` (see [Coriolis per region](@ref)). |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
@@ -116,6 +117,19 @@ shear and drag channels.
 
 Cost per solve on the test stack of the unit tests (1000 m grid, slaved rule), against 0.013 s for the degree alone:
 0.15 s at `n_max = 6`, 0.66 s at 12, 2.6 s at 20. In that stack (2Ω/σ = 20) Im k changes by 2e-5 from `n_max = 8` to 12.
+
+### Coriolis per region
+
+`coriolis_off` lists regions without the force, for instance `["buried_fluid"]` for a liquid core in the column whose
+inertial waves the chain cannot resolve. The labels follow the classes (see [Classes and drag](@ref)):
+`"surface_fluid"` is the fluid connected to the surface, `"buried_fluid"` every fluid below a solid (a liquid core in
+the column, a basal or subsurface ocean; only with `buried_class` on, else these regions are mush or solid), `"mush"`
+and `"solid"` the other pieces. They follow the profile as it evolves and add no nodes. A piece without the force
+keeps its toroidal and higher-degree states, uncoupled inside the piece; they connect to the rest of the column only
+through the interface conditions. The force does no work, so the energy closure holds with any choice; switching it
+off is an approximation, not a limit of the equations. Without the key every piece rotates. The solver keyword
+`cor_classes` of a chain (`Veitchii.rotating_chain`) restricts the force to node classes instead; a node feels the
+force where both allow it.
 
 ### Chain length
 

@@ -159,6 +159,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
     ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid or inviscid"),
     ConfigKey(SEC_VE,  "seed",            false,       BOOLS,         "",           "veitchii",                          "Start on a seed sphere at the first layer boundary (a core-resolved profile) instead of the core"),
+    ConfigKey(SEC_VE,  "coriolis_off",    Any[],       nothing,       "",           "veitchii",                          "Regions without the Coriolis force: surface_fluid, buried_fluid, mush, solid"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -382,7 +383,20 @@ function veitchii_config(ve, n)
     n_max = cor === :none ? 0 : auto ? last(Veitchii.RUNGS) : Int(nm)
     return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
             coriolis = cor, n_max = n_max, auto_length = cor !== :none && auto, fluid_class = Symbol(ve("fluid_class")),
-            buried_class = Symbol(ve("buried_class")), seed = true_if_true(ve("seed")))
+            buried_class = Symbol(ve("buried_class")), seed = true_if_true(ve("seed")),
+            coriolis_off = coriolis_off_config(ve("coriolis_off")))
+end
+
+"""
+    coriolis_off_config(x) -> Vector{Symbol}
+
+Region labels of `veitchii.coriolis_off`: a list of names among `Veitchii.REGIONS`.
+"""
+function coriolis_off_config(x)
+    names = String.(Veitchii.REGIONS)
+    x isa AbstractVector && all(a -> a isa AbstractString && a in names, x) ||
+        throw(ArgumentError("Config: `$SEC_VE.coriolis_off` = $(repr(x)) must be a list of region labels among $(join(names, ", "))"))
+    return Veitchii.coriolis_regions(x)
 end
 
 

@@ -243,6 +243,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `fluid_class` | str | Optional, default `"fluid"`. Class of the surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress; the tangential motion follows from the other states, four states per degree). |
 | `buried_class` | str | Optional, default `"off"`. Fluid-like regions not connected to the surface (under a solid lid, between two solids, a liquid core in the column): `"off"` classes them as mush or solid; `"fluid"` or `"inviscid"` solves them as a fluid of that class, dragged at `sigma_R` over their own extent, with closed pores at their faces. |
 | `seed` | bool | Optional, default `false`. Start the column on a seed sphere at the first layer boundary, for a profile that resolves the core down to near the centre: the profile continued to the centre as a uniform sphere of the first layer's material, with the mass of its density and the analytic core of that layer's class (liquid or inertial). `core`, `core_props` and the core values of `[struct]` are then not used. See [Whole column - Veitchii](@ref) ("Seed sphere"). |
+| `coriolis_off` | list | Optional, default `[]`. Regions without the Coriolis force (with `coriolis` on), among `"surface_fluid"` (the fluid connected to the surface), `"buried_fluid"` (a fluid below a solid, with `buried_class` on), `"mush"` and `"solid"`. Example: `["buried_fluid"]`, a liquid core in the column that does not rotate. See [Whole column - Veitchii](@ref) ("Coriolis per region"). |
 
 ```@raw html
 </div>
