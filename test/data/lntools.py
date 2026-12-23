@@ -1,7 +1,12 @@
 """Generate tidal k2 for the porous layer with Kamata's LNTools.
 
 Use prog_vargrid.exe from https://doi.org/10.5281/zenodo.7804175.
-Omit the diagnostic print and stop at mod_poro.f90 line 874 to run porous models.
+The SHA256 of LNTools.tar.gz is
+3df95ee0ce04dcb8727e3af635eab97a3eac2892fd06e47384d74f96f2770d57.
+Omit the diagnostic print and stop at src/mod_poro.f90 line 874 to run porous models.
+Build with compile.sh (gfortran, LAPACK and BLAS). From the Obliqua root run
+python test/data/lntools.py /path/to/bin/prog_vargrid.exe output_files/lntools
+and compare output_files/lntools/lntools.csv with test/data/lntools.csv.
 Pass the executable path and an output directory. The table uses the tidal response,
 with a solid lid above the porous layer. The surface of an exposed porous layer
 has a different liquid boundary condition in the two codes.

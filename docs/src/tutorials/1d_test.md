@@ -114,18 +114,14 @@ With these files in place, we can now run the test case. The following code snip
 ```julia
 using Obliqua
 
-# Clean up output directory
-rm("out/",force=true,recursive=true)
-if !isdir("out/") && !isfile("out/")
-    mkdir("out/")
-end
-
 # Load configuration
 cfg = Obliqua.open_config("res/config/earth_config.toml")
+cfg["params"]["out"]["path"] = abspath("out")
+mkpath(cfg["params"]["out"]["path"])
 
 # Load interior model
 omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
-    load.load_interior_mush_full("res/interior_data/1d_test_earth.json", false)
+    Obliqua.load.load_interior_mush_full("res/interior_data/1d_test_earth.json", false)
 
 # Extract mush zone properties
 perm      = Obliqua.interior.get_permeability(phi, cfg)
@@ -133,13 +129,16 @@ perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
+bulk_visc = zeros(length(rho))
+bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
-    bulkd, zeros(length(rho)), phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk,
+    bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
-These zero arrays select the default bulk viscosity and an unused melt modulus for a model without melt flow.
+A zero `bulk_visc` selects the default bulk viscosity.
+This model has no melt flow and ignores `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 !!! check 

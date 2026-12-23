@@ -17,36 +17,18 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 
 ```json
 {
-    "omega": 1.0e-06,       // Orbital frequency in rad/s
-    "axial": 1.0e-06,       // Axial rotation frequency in rad/s
-    "ecc": 0.1,             // Orbital eccentricity
-    "sma": 1.82e7,          // Semi-major axis in meters
-    "S_mass": 6e24,         // Mass of the central body in kg
-    "density": [            // Radial density profile in kg/m^3
-        3500.0,             // Solid mantle density
-        3500.0              // Molten crust density
-    ],
-    "radius": [             // Radial radius profile in meters
-        480000.0,           // Radius of the iron core in meters
-        995613.0,           // Radius of the solid mantle in meters
-        1650000.0           // Radius of the molten crust in meters (i.e. the surface)
-    ],
-    "visc": [               // Viscosity profile in Pa.s
-        1e22,               // Viscosity of the solid mantle in Pa.s
-        1e2                 // Viscosity of the molten crust in Pa.s
-    ],
-    "shear": [              // Shear modulus profile in Pa
-        65857968278.256905, // Shear modulus of the solid mantle in Pa
-        10.0                // Shear modulus of the molten crust in Pa
-    ],
-    "bulk": [               // Bulk modulus profile in Pa
-        147739735943.7933,  // Bulk modulus of the solid mantle in Pa
-        1000000000.0        // Bulk modulus of the molten crust in Pa
-    ],
-    "phi": [                // Porosity profile (dimensionless)
-        0.0,                // Porosity of the solid mantle (dimensionless)
-        1.0                 // Porosity of the molten crust (dimensionless
-    ]
+    "omega": 1e-06,
+    "axial": 1e-06,
+    "ecc": 0.1,
+    "sma": 18200000.0,
+    "S_mass": 6e+24,
+    "density": [3500.0, 3500.0],
+    "radius": [480000.0, 995613.0, 1650000.0],
+    "visc": [1e+22, 100.0],
+    "shear": [65857968278.256905, 10.0],
+    "bulk": [147739735943.7933, 1000000000.0],
+    "phi": [0.0, 1.0],
+    "ncalc": 100
 }
 ```
 
@@ -149,18 +131,14 @@ With these files in place, we can now run the test case. Create a new Julia scri
 ```julia
 using Obliqua
 
-# Clean up output directory
-rm("out/",force=true,recursive=true)
-if !isdir("out/") && !isfile("out/")
-    mkdir("out/")
-end
-
 # Load configuration
 cfg = Obliqua.open_config("res/config/moon_config.toml")
+cfg["params"]["out"]["path"] = abspath("out")
+mkpath(cfg["params"]["out"]["path"])
 
 # Load interior model
 omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
-    load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
+    Obliqua.load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
 
 # Extract mush zone properties
 perm      = Obliqua.interior.get_permeability(phi, cfg)
@@ -168,13 +146,16 @@ perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
+bulk_visc = zeros(length(rho))
+bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
-    bulkd, zeros(length(rho)), phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk,
+    bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
-These zero arrays select the default bulk viscosity and an unused melt modulus for a model without melt flow.
+A zero `bulk_visc` selects the default bulk viscosity.
+This model has no melt flow and ignores `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 !!! check 
@@ -219,10 +200,4 @@ Let us now run the `examples/visualize_output.ipynb` notebook to visualize the r
 
 Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is dominant at low frequencies, while the fluid contribution is dominant at high frequencies. This is the expected behaviour for a partially molten Moon. 
 
-```@raw html
-<div style="font-size: 0.85em; color: #777777; border-top: 1px solid #eee; padding-top: 10px; margin-top: 20px;">
-
-Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T., & Laskar, J. (2025). Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth–Moon System. *The Astrophysical Journal*, 979(2), 133. DOI: 10.3847/1538-4357/ad9b93
-
-</div>
-```
+For the tidal response of a planet with a magma ocean, see [Farhat et al. (2025)](../reference/bibliography.md#Fluid-tides).

@@ -5,6 +5,7 @@
 A tide can force melt through the spaces between solid grains.
 Friction then converts part of the tidal energy into heat.
 We compare the tidal response with a second program and the permeability with 2 published laws.
+These comparisons test the predicted loss of orbital energy in a porous mantle.
 Both checks use the same [layer inputs](../reference/melt.md) as the solvers.
 
 ## Tidal response of a buried porous layer
@@ -12,7 +13,8 @@ Both checks use the same [layer inputs](../reference/melt.md) as the solvers.
 **Why this check exists.** Multiplication of the intrinsic melt density by the melt fraction counts that fraction twice in the mass flux.
 This changes the gravitational response of the layer.
 
-**What it tests.** A 50 km porous layer lies beneath a 20 km solid lid.
+**What it tests.** The relaxation solver `solid1d-mush-relax` computes the response of a buried layer.
+A 50 km porous layer lies beneath a 20 km solid lid.
 The grains have a density of 3300 kg/m³.
 The melt has the same density or is 10 % or 20 % lighter.
 The real part of the degree 2 tidal Love number measures the response in phase with the tide.
@@ -20,6 +22,7 @@ Its imaginary part measures the response out of phase.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same layered problem with separate grain and melt densities.
 It retains the inertia of melt relative to grains, which Obliqua omits.
+The tests do not isolate the cause of the residual difference.
 The lid seals the porous layer in both models.
 See [Kamata (2023)](../reference/bibliography.md#Porous-tides) for the field equations.
 
@@ -47,21 +50,25 @@ A comparison of 2 heat estimates from the same model can miss an error in a shar
 Each point gives the largest absolute relative error in percent at one mobility and melt density.
 The panels separate the real and imaginary parts.
 All points must lie below their limits.
+The 3 % limit at the largest mobility is a test criterion for two models with different inertia terms.
+It gives no estimate of the error in a planet.
 
 ```@raw html
 <details><summary>Test details</summary>
 ```
 
 - Reference. LNTools, tidal response, 72 models. The input generator is `test/data/lntools.py`.
+- Cases. Combine the 3 melt densities with melt fractions 0.1 and 0.3 and mobilities from 10⁻⁵ to 10⁻² m²/(Pa s) in steps of a factor of 10.
+- Material. The pairs of Biot coefficient and melt bulk modulus are (0.01, 1 GPa), (0.99, 1 GPa) and (0.99, 200 GPa).
 - Tolerance. 0.5 % for the real part. 1 % for the imaginary part except at 0.01 m²/(Pa s), where the limit is 3 %.
 - Test id. `Tidal Love number of a buried porous layer`.
-- Command. `julia --project=. test/runtests.jl two_phase`.
+- Command. `julia --project=. test/test_two_phase.jl`.
 
 ```@raw html
 </details>
 ```
 
-## Permeability at low and intermediate melt fractions
+## Permeability from low melt fraction to pure melt
 
 **Why this check exists.** A law for the speed of melt gives too much flux if the entire area of rock is available for flow.
 Only the pores carry melt.
@@ -75,6 +82,7 @@ At ``φ = 0.01`` the reference is ``a^2 φ^3/[1000(1-φ)^2]``.
 At ``φ = 0.2`` it is ``a^2 φ^{5.5}/1.4``.
 The model blends the laws smoothly.
 The separate high melt limit ``2a^2 φ/9`` follows the SPIDER and Aragog convention.
+The point at pure melt checks this limiting formula only.
 
 **Why it matters.** Permeability controls how far a pressure difference drives melt in each tidal cycle.
 
@@ -106,8 +114,20 @@ The differences at the reference points are too small to see on the logarithmic 
 - Reference. McKenzie, page 727, equations 4.3 and 4.4. The fully molten limit tests the model convention.
 - Tolerance. 0.3 % at 0.01 and 0.1 % at 0.2 and 1. Dry permeability must be zero.
 - Test id. `Darcy permeability for grains of radius a`.
-- Command. `julia --project=. test/runtests.jl two_phase`.
+- Command. `julia --project=. test/test_two_phase.jl`.
 
 ```@raw html
 </details>
 ```
+
+## Limits of the comparison
+
+The LNTools comparison covers the buried layer in `solid1d-mush-relax`.
+The exposed surface has different liquid boundary conditions in the two codes.
+For that geometry, `Shooting and relaxation for a porous surface layer` compares the 2 Obliqua solvers.
+Both parts of the Love number must agree to 0.1 % for each of the 3 densities at melt fractions 0.1 and 0.3 and mobilities of 10⁻⁶ and 10⁻⁴ m²/(Pa s).
+
+Other tests in `test/test_two_phase.jl` check the dry and immobile limits, the heat integral and the matrix scales.
+The tests also check the density of refined layers and the passage of the density profile to each solver.
+A change in the response of `fluid1d-relax` with melt density tests the input path only.
+It gives no independent accuracy estimate for that solver.

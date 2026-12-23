@@ -7,34 +7,16 @@ This page covers how to work with the main `Obliqua.run_tides` function within O
 
 ### Loading dummy interior data
 
-The `Obliqua` package comes with with several tidal models. Each model can be accessed through one comprehensive function. Depending on which module you want to use `Obliqua` requires different input parameters. In order to get started, several data files are included, these can be used in combination with the different functions. First we shall show how to load these data files.
-
-The data files are stored in the `/path/to/Obliqua/res` folder, and are of type `JSON`. They have following structure
-
-```json
-{
-  "omega": "Float",
-  "axial": "Float",
-  "ecc": "Float",
-  "sma": "Float",
-  "S_mass": "Float",
-  "density": "[Array]",
-  "radius": "[Array]",
-  "visc": "[Array]",
-  "shear": "[Array]",
-  "bulk": "[Array]",
-  "bulkd": "[Array]",
-  "phi": "[Array]",
-  "perm": "[Array]",
-  "cfg": "Dict"
-}
-```
+The example uses a mantle profile from `res/interior_data`.
+The JSON file supplies the orbital parameters, material properties and number of calculation points (`ncalc`).
+The Julia code below calculates the drained bulk modulus and permeability.
 
 Load the interior data using the `Obliqua.load` module. For example, to load the `test_mantle_mush_full_test.json` data file, use the following command:
 
 ```julia
+using Obliqua
 omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
-        load.load_interior_mush_full("res/interior_data/test_mantle_mush_full_test.json", false)
+        Obliqua.load.load_interior_mush_full("res/interior_data/test_mantle_mush_full_test.json", false)
 ```
 
 !!! tip 
@@ -44,7 +26,7 @@ omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
     using Obliqua
 
     # test data validity using included data file
-    ok = load.load_interior_mush_full("res/interior_data/test_mantle_mush_full_test.json", true)
+    ok = Obliqua.load.load_interior_mush_full("res/interior_data/test_mantle_mush_full_test.json", true)
 
     if ok
         print("Pass")
@@ -58,69 +40,49 @@ omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
 
 ### Input parameters
 
-Obliqua is run through the `Obliqua.run_tides` function, which takes in the relevant parameters and configuration settings. Depending on which module is being used the following parameters need to be provided.
+Supply the positional arguments in the order of the call below.
+The orbit specifies the orbital and spin angular frequencies (rad/s), eccentricity, semi-major axis (m) and mass of the central body (kg).
+For a mantle with ``N`` layers, supply ``N+1`` boundary radii in metres from the core to the surface.
+Each material array contains ``N`` layer values.
 
-```@raw html
-<p class="class-header"><span class="class-label">input</span> <span class="class-name">[Table of inputs]</span></p>
-```
+| Argument | Quantity | Unit |
+|:--|:--|:--|
+| `rho` | Bulk density | kg/m³ |
+| `visc`, `bulk_visc` | Shear and bulk viscosity | Pa s |
+| `shear`, `bulk` | Shear and grain bulk moduli | Pa |
+| `bulkd`, `bulk_liq` | Drained and melt bulk moduli | Pa |
+| `phi` | Melt fraction by volume | 1 |
+| `perm` | Darcy permeability | m² |
+| `rho_liq` | Intrinsic melt density, a keyword for models with melt flow | kg/m³ |
 
-```@raw html
-<div class="attributes-table">
-```
+### Running Obliqua
 
-| Input   | solid1d\_equil | solid1d          | solid1d\_mush    | fluid1d  | Description                      | Symbol |
-|:--------|:--------------:|:----------------:|:----------------:|:--------:|:---------------------------------|-------------:|
-| omega   | ✔️              | ✔️              | ✔️               | ✔️       | Orbital Frequency                | ``\omega``   |
-| axial   | ✔️              | ✔️              | ✔️               | ✔️       | Axial Frequency                  | ``\Omega``   |
-| ecc     | ✔️              | ✔️              | ✔️               | ✔️       | Eccentricity                     | ``\epsilon`` |
-| sma     | ✔️              | ✔️              | ✔️               | ✔️       | Semi major axis                  | ``a``        |
-| S_mass  | ✔️              | ✔️              | ✔️               | ✔️       | Stellar mass                     | ``M_\star `` |
-| density | ✔️              | ✔️              | ✔️               | ✔️       | Density profile                  | ``\rho``     |
-| radius  | ✔️              | ✔️              | ✔️               | ✔️       | Radii                            | ``r``        |
-| visc    | ❌              | ✔️              | ✔️               | ✔️       | Viscosity profile                | ``\eta``     |
-| shear   | ❌              | ✔️              | ✔️               | ❌       | Shear profile                    | ``\mu``      |
-| bulk    | ❌              | ✔️              | ✔️               | ❌       | Solid Bulk Modulus               | ``\kappa_s`` |
-| bulkd   | ❌              | ❌              | ✔️               | ❌       | Drained Bulk Modulus             | ``\kappa_d`` |
-| phi     | ❌              | ❌              | ✔️               | ❌       | Melt Fraction profile (porosity) | ``\phi``     |
-| perm    | ❌              | ❌              | ✔️               | ❌       | Permeability profile             | ``k``        |
-| cfg     | ✔️              | ✔️              | ✔️               | ✔️       | Configuration                    |  |
-
-```@raw html
-</div>
-```
-
-\
-
-!!! tip
-    It is important to note that the `radius` array contains the radial values at the boundaries of the spherical shells that make up the planetary mantle, whilst the `density`, `visc`, `shear`, `bulk`, `bulk_d`, `phi`, and `perm` arrays contain the mean of these in the spherical shells. As such it follows that there are ``N+1`` values in the `radius` array, and ``N`` values in the `density`, `visc`, `shear`, `bulk`, `bulk_d`, `phi`, and `perm` arrays, where ``N`` is the number of spherical shells. 
-
-!!! info
-    Load the configuration file (TOML) using the `Obliqua.open_config` function:
-
-    ```julia
-    cfg = Obliqua.open_config("res/config/all_options.toml")
-    ```
-
-    The default configuration file is located in the `res/config` folder, and is called `all_options.toml`. 
-
----
-
-### Running Obliqua 
-
-Given these parameters, the `Obliqua.run_tides` function can be called as follows:
+Use the interior arrays from the example above.
 
 ```julia
-# call the desired model
+cfg = Obliqua.open_config("res/config/all_options.toml")
+cfg["params"]["out"]["path"] = abspath("out")
+mkpath(cfg["params"]["out"]["path"])
+perm = Obliqua.interior.get_permeability(phi, cfg)
+perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
+bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
+bulk_visc = zeros(length(rho))
+bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
-    bulkd, zeros(length(rho)), phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk,
+    bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
-These zero arrays select the default bulk viscosity and an unused melt modulus for a model without melt flow.
+A zero `bulk_visc` selects the default bulk viscosity.
+This model has no melt flow and ignores `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
-This writes its results to a timestamped `out/<timestamp>_obliqua.nc` [NETCDF](https://www.unidata.ucar.edu/software/netcdf/) file inside your Obliqua directory, because the config sets `params.out.path = "out"`. Set path to a fixed string in the config to choose the folder name instead. The timestamp is provided in the config file as `params.out.time`, and is used to distinguish between different runs of the model when setup with PROTEUS. 
+The example writes `out/<timestamp>_obliqua.nc` under the current directory.
+The value of `params.out.time` sets the timestamp.
+Use a separate output directory for each run at the same time.
+The literal path `"out"` in the configuration selects the package output directory.
+An absolute path selects the directory you specify.
 
 ---
 
