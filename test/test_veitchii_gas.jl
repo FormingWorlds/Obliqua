@@ -18,7 +18,10 @@ using Obliqua.constants
 #   6. thermal forcing (heating J(x), ground flux Q_s) against the prototype (julia_refs_thermal.py), the potential
 #      against Poisson's equation (Green's function of the column's own mass redistribution), the lift of the gas at
 #      the ground, superposition with the tide, the energy balance with the work of the heating and σ -> -σ;
-#   7. argument checks.
+#   7. the rotating chain (traditional approximation) with the radiation condition of the whole chain block, against
+#      a Python reference with a top per Hough mode (tide and heating), the height of the top, the energy balance with
+#      the full Coriolis force and Ω -> 0;
+#   8. argument checks.
 
 const GF = Obliqua.Veitchii
 const R_G = 6.371e6
@@ -358,6 +361,53 @@ reldiff(a, b) = abs(a - b) / abs(b)
         sp = heat_solve(gas_column(gp, 0.5σL, σL), (J = jexp(-0.5, 1e5), Q_s = 1.0))
         sm = heat_solve(gas_column(gp, -0.5σL, σL), (J = jexp(-0.5, 1e5), Q_s = 1.0))
         @test maximum(abs.(sm.y .- conj.(sp.y))) <= 1e-14 * maximum(abs.(sp.y))
+    end
+
+    @testset "rotating chain: radiation condition of the chain block" begin
+        # Python reference: the prototype column with the Laplace tidal operator across degrees 2..10 in place of
+        # n(n+1), a top per Hough mode and orthonormalised shooting; in AD1's limit it equals AD1 summed over Hough
+        # modes to 1e-14. Earth-like gas, σ = 1.5 σ_L, ν = 2Ω/σ = 1.5, traditional approximation, no drag. With the
+        # non-rotating top per degree the degree-2 ratio was 12 % off (heating: 4.7 %).
+        gp, σL = gas_case(:earth)
+        σ = 1.5σL; Ω = 0.75σ
+        rot(x_top) = GF.with_gas(stiff_interior(σ), gp; σ_C = 0.1σL, σ_R = 0.0, σ_Rr = 0.0, x_top = x_top, per_H = 20)
+        ch = GF.rotating_chain(2, 2, 10; Ω = Ω, full = false)
+        c = rot(15.0)
+        sol = GF.face_solve(c, 2; cell_rule = :simpson, chain = ch)
+        s2, s4 = GF.gas_surface(c, sol; l = 2), GF.gas_surface(c, sol; l = 4)
+        r2 = 1.3298002013860897 - 0.4911220473314397im
+        @test reldiff(s2.ratio, r2) < 1e-7                                              # measured 5e-9
+        @test abs(s4.ratio - (-0.5691255835483723 + 0.35319994041077873im)) / abs(r2) < 1e-7
+        @test reldiff(s2.k_g, 0.00020261527656928457 - 7.467201415181769e-5im) < 1e-6  # the prototype's radius
+        @test reldiff(1.2536381813627908 - 0.6450203485518954im, r2) > 0.1             # the top per degree
+        # heating only, J = 0.01 exp(-0.3x) (1 + 0.5 exp(-x)) W/kg on degree 2 (b_J from the profile at the top); the
+        # reference's potential and ratio carry the prototype's sign (-Phi, δp / -ρ), turned here
+        J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        chh = GF.Chain(ch.degrees, Int[]; tdeg = ch.tdeg, Ω = ch.Ω, m = ch.m, full = ch.full)
+        sh = GF.face_solve(c, 2; cell_rule = :simpson, chain = chh, heating = Dict(2 => (J = J,)))
+        h2, h4 = GF.gas_surface(c, sh; l = 2), GF.gas_surface(c, sh; l = 4)
+        rh = 2.359512313286412 + 28.445820081374585im
+        @test reldiff(h2.ratio, rh) < 1e-7                                              # measured 2e-9
+        @test abs(h4.ratio - (-2.7900111370110903 - 16.536616973317518im)) / abs(rh) < 1e-7
+        @test reldiff(h2.k_g, 0.00035896621741126483 + 0.004323220919421264im) < 1e-6
+        # the height of the top hardly matters (cooling damps what reaches it): the top per degree moved the ratio by
+        # 17 % from x_top 15 to 20, the reference by 1.4e-3
+        c20 = rot(20.0)
+        r20 = GF.gas_surface(c20, GF.face_solve(c20, 2; cell_rule = :simpson, chain = ch); l = 2).ratio
+        @test reldiff(r20, s2.ratio) < 3e-3
+        # full Coriolis force: dissipation + the energy leaving through the top (all degrees) = tidal work, and the
+        # top only radiates out
+        chf = GF.rotating_chain(2, 2, 10; Ω = Ω, full = true)
+        col = GF.face_solve_column(c; n = 2, cell_rule = :simpson, chain = chf)
+        Ft = sum(GF.gas_surface(c, col.sol; l = n).F_top for n in chf.degrees)
+        @test abs((col.heating.P_total + Ft) / col.P_tide - 1) < 1e-9                  # measured 6e-14
+        @test 0.1 < Ft / col.P_tide < 0.5                                               # 0.23
+        # Ω -> 0: the rows of the single degree (the difference is first order in Ω, 6e-9 at Ω = 1e-12 rad/s)
+        s0 = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson, degrees = [2]))
+        ch0 = GF.rotating_chain(2, 2, 10; Ω = 1e-15)
+        sΩ = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson, chain = ch0))
+        @test reldiff(sΩ.ratio, s0.ratio) < 1e-10
+        @test reldiff(sΩ.k_g, s0.k_g) < 1e-9
     end
 
     @testset "argument checks" begin

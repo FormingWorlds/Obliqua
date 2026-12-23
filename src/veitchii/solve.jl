@@ -194,9 +194,9 @@ end
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
 Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node; on a gas top, the rows of
-`gas_top_rows`, with the heating `heat` of each degree (`gas_heating`). For a chain (`n` a `Chain`)
-the rows of every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the
-vector of the per-degree infos.
+`gas_top_rows`, with the heating `heat` of each degree (`gas_heating`). For a chain (`n` a `Chain`) the rows of
+every degree, block by block, and T = 0 at both ends for every toroidal block; `core_info` is then the vector of the
+per-degree infos. A rotating chain with a gas top takes the rows of the whole chain block (`gas_top_rows_chain`).
 """
 function face_boundary_rows(fs, n; core_route::Symbol = :auto, heat = nothing)
     fg = fs.grid; sc = fs.scales
@@ -226,7 +226,14 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto, heat = nothing)
         push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
     end
     single(ch) && return Bs[1], infos[1], Bts[1], bts[1]
-    return blockdiag(Bs), infos, blockdiag(Bts), reduce(vcat, bts)
+    Bt, bt = blockdiag(Bts), reduce(vcat, bts)
+    # a rotating gas top couples the degrees: its rows replace the per-degree ones (an inviscid top has no toroidal
+    # state, so the top node holds the spheroidal blocks only)
+    if has_gas(fs) && coriolis_at(ch, :inviscid)
+        Bt, bt = gas_top_rows_chain(fs, ch, heat)
+        check_arg(size(Bt, 2) == MN * nblocks(ch), "face_boundary_rows: gas top node is not inviscid")
+    end
+    return blockdiag(Bs), infos, Bt, bt
 end
 
 """

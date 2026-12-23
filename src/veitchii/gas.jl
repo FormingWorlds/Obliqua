@@ -16,8 +16,8 @@
 # divergence, S_J = (Γ1 - 1) ρ / (iσ + D σ_C), a source in the U row of every gas cell (a gap right-hand side of the
 # sweep) and a particular solution at the top for J ~ exp(-b_J x); a heat flux Q_s absorbed at the ground lifts the gas
 # by [U] = (Γ1 - 1) Q_s / (Γ1 p0 (iσ + σ_C)) across the ground link (Φ, Ψ and X stay continuous).
-# Not here yet: grid adaptation in the gas, a radiation condition with the Coriolis force (chains take the
-# non-rotating condition per degree).
+# In a rotating chain the top condition is that of the whole chain block (`gas_top_rows_chain`), since the Coriolis
+# force couples the degrees there too. Not here yet: grid adaptation in the gas.
 
 # ---- profile
 
@@ -564,6 +564,68 @@ function gas_top_rows(fs, l::Int, forced::Bool, h = nothing)
         mt = gas_at_x(gc, b.x, fs.σ)
         zJ = -((M + bJ * I) \ ComplexF64[b.H * mt.SJ * Jt / mt.Ks, 0])
         bt[1] = transpose(ℓ) * zJ / maximum(abs, rad)
+    end
+    return Bt, bt
+end
+
+# frozen (U, ξ) block of a chain in x, ordered (U, ξ) per spheroidal block, and its forcing by (Phi, Psi) per block;
+# the gas_local_block of every degree on the diagonal, plus the Coriolis coupling
+function gas_local_chain(gc::GasColumn, r::Real, σ::Real, ch::Chain, sc::Scales, inertial_terms::Bool;
+                         extra_cooling::Real = 0.0)
+    b = gas_background(gc.profile, gas_x(gc.profile, r))
+    mt = gas_at_x(gc, b.x, σ; extra_cooling = extra_cooling)
+    K = nblocks(ch); S = repeat(sc.Sd[[1, 5, 3, 6]], K)
+    A = inviscid_parts(mt, r, σ / sc.ω0, ch, sc; inertial_terms = inertial_terms).A .* S ./ transpose(S) ./ sc.R0
+    iU, iΦ, iX, iΨ = 1:4:4K, 2:4:4K, 3:4:4K, 4:4:4K
+    u, ξ = 1:2:2K, 2:2:2K
+    H, p0 = b.H, b.p0
+    M = zeros(ComplexF64, 2K, 2K); F = zeros(ComplexF64, 2K, 2K)
+    M[u, u] .= H .* A[iU, iU]; M[u, ξ] .= (H * p0) .* A[iU, iX]
+    M[ξ, u] .= (H / p0) .* A[iX, iU]; M[ξ, ξ] .= H .* A[iX, iX] + I
+    F[u, u] .= H .* A[iU, iΦ]; F[u, ξ] .= H .* A[iU, iΨ]
+    F[ξ, u] .= (H / p0) .* A[iX, iΦ]; F[ξ, ξ] .= (H / p0) .* A[iX, iΨ]
+    return M, F, b
+end
+
+"""
+    gas_top_rows_chain(fs, ch, heat=nothing) -> (Bt, bt)
+
+`gas_top_rows` of a rotating chain: the Coriolis force couples the degrees, so the free waves of the frozen top are
+the eigenvectors of the whole chain block (under the traditional approximation, one pair per Hough mode). Of its 2K
+modes the K with the largest real exponents (ranked with a little more cooling, which splits undamped propagating
+pairs) vanish after subtracting the particular solutions for (Phi, Psi) and the heating of every degree. Rows 2b-1
+(radiation) and 2b (potential of degree b) on the top node's states (U, Phi, X, Psi per block).
+"""
+function gas_top_rows_chain(fs, ch::Chain, heat = nothing)
+    gc = fs.gas; sc = fs.scales; Sd = sc.Sd
+    rt = fs.grid.r[end]; K = nblocks(ch)
+    M, F, b = gas_local_chain(gc, rt, fs.σ, ch, sc, fs.inertial_terms)
+    λ, V = eigen(M)
+    λd = eigvals(gas_local_chain(gc, rt, fs.σ, ch, sc, fs.inertial_terms; extra_cooling = 1e-6 * abs(fs.σ))[1])
+    key = [real(λd[argmin(abs.(λd .- w))]) for w in λ]
+    L = inv(V)[partialsortperm(key, 1:K; rev = true), :]
+    C = L * (M \ F)                                        # L (z - z_p) = 0 with z_p = -M^-1 F (Phi, Psi)
+    zJ = zeros(ComplexF64, 2K)
+    if heat !== nothing
+        mt = gas_at_x(gc, b.x, fs.σ); δ = 1e-3
+        for (c, h) in enumerate(heat)
+            (h === nothing || h.J === nothing || iszero(h.J(b.x))) && continue
+            bJ = -log(complex(h.J(b.x + δ) / h.J(b.x - δ))) / (2δ)
+            f = zeros(ComplexF64, 2K); f[2c-1] = b.H * mt.SJ * h.J(b.x) / mt.Ks
+            zJ .-= (M + bJ * I) \ f
+        end
+    end
+    Bt = zeros(ComplexF64, 2K, 4K); bt = zeros(ComplexF64, 2K)
+    for k in 1:K
+        row = zeros(ComplexF64, 4K)
+        row[1:4:4K] .= L[k, 1:2:2K] .* Sd[1]; row[3:4:4K] .= L[k, 2:2:2K] ./ b.p0 .* Sd[3]
+        row[2:4:4K] .= C[k, 1:2:2K] .* Sd[5]; row[4:4:4K] .= C[k, 2:2:2K] .* Sd[6]
+        s = maximum(abs, row)
+        Bt[2k-1, :] .= row ./ s
+        bt[2k-1] = transpose(L[k, :]) * zJ / s
+        o = 4(k - 1); l = ch.degrees[k]
+        Bt[2k, o+1] = 4π * G * b.ρ * Sd[1]; Bt[2k, o+4] = Sd[6]
+        bt[2k] = l in ch.forced ? (2l + 1) * top_forcing(fs, l) / rt : 0
     end
     return Bt, bt
 end
