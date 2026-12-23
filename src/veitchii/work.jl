@@ -57,7 +57,7 @@ room for N nodes, else a new one (kept in `w`).
 pivot_work(::Nothing, N::Integer, Mmax::Integer) = PivotWork(N, Mmax)
 function pivot_work(w::ColumnWork, N::Integer, Mmax::Integer)
     pw = w.pivot
-    if pw === nothing || size(pw.P, 1) != Mmax || size(pw.R, 3) < N - 1
+    if pw === nothing || size(pw.P, 1) != Mmax || size(pw.Y, 3) < N - 1
         pw = PivotWork(N, Mmax)
         w.pivot = pw
     end

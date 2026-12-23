@@ -1392,6 +1392,11 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test all(in(ss.fast), 19:22)                      # W, T of degrees 3 and 5 after 3 x 6 spheroidal slots
         cs = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), chain = c6)
         @test abs(cs.closure - 1) < 1e-5 && rel(cs.k, c.k) < 1e-5
+        # σ = 1e-9 (2Ω/σ = 2e5), m = 1: closure measured 3.3e-9; with z_i = R_i z_{i+1} in the back substitution
+        # it was 1.3e-5, with the rows scaled before each factorisation 2.5
+        clow = FC.face_solve_column(face_stack(1e-9, 3000, 30000); n = 2, cell_rule = :slaved,
+                                    chain = FC.rotating_chain(2, 1, 12; Ω = 1e-4))
+        @test abs(clow.closure - 1) < 1e-7
     end
 
     @testset "column workspace: reused matrices, unchanged solves" begin

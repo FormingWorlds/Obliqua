@@ -197,35 +197,21 @@ end
     PivotWork(N, Mmax)
 
 Preallocated storage of `henyey_pivot!` for up to N nodes of at most Mmax states: the stacked rows that involve the
-current node (coefficients on the current and on the next node), the rows carried to the next node, the recursion
-matrices and the pivots.
+current node (coefficients on the current and on the next node), the rows carried to the next node, the factors of
+each node's pivot rows kept for the back substitution, and the pivots.
 """
 struct PivotWork
     T::Matrix{ComplexF64}
     W::Matrix{ComplexF64}
     P::Matrix{ComplexF64}
-    R::Array{ComplexF64,3}
+    U::Array{ComplexF64,3}                                 # upper factor of the pivot rows of node i
+    Y::Array{ComplexF64,3}                                 # their coefficients on z_{i+1}, L^-1 W_top
     ipiv::Vector{LinearAlgebra.BlasInt}
 end
 PivotWork(N::Integer, Mmax::Integer) =
     PivotWork(Matrix{ComplexF64}(undef, 2Mmax, Mmax), Matrix{ComplexF64}(undef, 2Mmax, Mmax),
               Matrix{ComplexF64}(undef, Mmax, Mmax), Array{ComplexF64,3}(undef, Mmax, Mmax, max(N - 1, 1)),
-              Vector{LinearAlgebra.BlasInt}(undef, Mmax))
-
-# rows 1:m of [T W] (columns 1:Mi of T, 1:Mn of W) and of rv (when given) scaled to a largest entry of one
-function equilibrate_rows!(T, W, rv, m::Int, Mi::Int, Mn::Int)
-    @inbounds for a in 1:m
-        s = 0.0
-        for b in 1:Mi; s = max(s, abs2(T[a, b])); end
-        for b in 1:Mn; s = max(s, abs2(W[a, b])); end
-        s > 0 || continue
-        f = 1 / sqrt(s)
-        for b in 1:Mi; T[a, b] *= f; end
-        for b in 1:Mn; W[a, b] *= f; end
-        rv === nothing || (rv[a] *= f)
-    end
-    return nothing
-end
+              Array{ComplexF64,3}(undef, Mmax, Mmax, max(N - 1, 1)), Vector{LinearAlgebra.BlasInt}(undef, Mmax))
 
 """
     henyey_pivot!(ws, B1, Cu, Du, Cl, Dl, Bt, bt; su=nothing, sl=nothing) -> Vector of node states
@@ -233,11 +219,11 @@ end
 Same system and result as `henyey_solve!`, eliminated with partial pivoting over every row that involves the current
 node: at node i the rows carried from node i-1 and the upper and lower rows of gap i (all of them act on z_i and
 z_{i+1} only) are stacked and factorised in the columns of z_i (LAPACK getrf); the M_i pivot rows give
-z_i = R_i z_{i+1}, the other rows (as many as the lower rows of gap i) act on z_{i+1} alone and are carried on. These
-are the candidate pivot rows of a band LU with partial pivoting of the whole system, so the sweep is as stable as
-that, at about the cost of `henyey_solve!` (one tall factorisation, two triangular solves and one product per node).
-Every stacked row is first scaled to a largest entry of one (`equilibrate_rows!`): the rows carry different units, and
-without the scaling full-Coriolis gas chains had 1e5 times larger residuals and errors of order one in U.
+U_i z_i = y_i - Y_i z_{i+1}, the other rows (as many as the lower rows of gap i) act on z_{i+1} alone and are carried
+on. These are the candidate pivot rows of a band LU with partial pivoting of the whole system, so the sweep is as
+stable as that, at about the cost of `henyey_solve!`. The back substitution solves with the stored U_i: forming
+R_i = -U_i^-1 Y_i and z_i = R_i z_{i+1} instead loses digits as R_i grows (entries up to 1e18 at 1e-9 rad/s), which
+broke the energy closure of chains below about 3e-9 rad/s and of m = 1 chains, and the full-Coriolis gas chains.
 `henyey_solve!` pivots within block row i only, which loses digits when the blocks of a node are strongly coupled
 (rotating chains with a large spin parameter 2Ω/σ, not in this version). Gap right-hand sides `su`, `sl` as in
 `henyey_solve!`: they are stacked and carried with the rows.
@@ -245,11 +231,11 @@ without the scaling full-Coriolis gas chains had 1e5 times larger residuals and 
 function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector, Cl::Vector, Dl::Vector,
                        Bt::AbstractMatrix, bt::AbstractVector; su = nothing, sl = nothing)
     N = length(Cu) + 1
-    size(ws.R, 3) >= N - 1 || error("henyey_pivot!: workspace too small")
+    size(ws.Y, 3) >= N - 1 || error("henyey_pivot!: workspace too small")
     henyey_check(size(ws.P, 1), B1, Cu, Du, Cl, Dl, Bt, bt, su, sl)
-    T, W, P, R, ipiv = ws.T, ws.W, ws.P, ws.R, ws.ipiv
+    T, W, P, U, Y, ipiv = ws.T, ws.W, ws.P, ws.U, ws.Y, ws.ipiv
     src = su !== nothing
-    # stacked and carried right-hand sides, affine part of the recursion
+    # stacked and carried right-hand sides, y_i of the pivot rows
     rv = src ? zeros(ComplexF64, size(T, 1)) : nothing; pc = src ? zeros(ComplexF64, size(T, 2)) : nothing
     q = src ? zeros(ComplexF64, size(T, 2), N - 1) : nothing
     c = size(B1, 1)                                        # rows carried to the current node (core rows at node 1)
@@ -287,7 +273,6 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
                 end
             end
         end
-        equilibrate_rows!(T, W, rv, m, Mi, Mn)
         Tv = view(T, 1:m, 1:Mi); pv = view(ipiv, 1:Mi)
         LAPACK.getrf!(Tv, pv; check = false)
         # the same row interchanges on the columns of z_{i+1}
@@ -305,20 +290,21 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
         if m > Mi
             BLAS.gemm!('N', 'N', -one(ComplexF64), view(T, Mi+1:m, 1:Mi), Y1, one(ComplexF64), view(W, Mi+1:m, 1:Mn))
         end
-        BLAS.trsm!('L', 'U', 'N', 'N', -one(ComplexF64), L11, Y1)            # R_i = -U^-1 L11^-1 W_top
         @inbounds for b in 1:Mn, a in 1:Mi
-            R[a, b, i] = Y1[a, b]
+            Y[a, b, i] = Y1[a, b]
+        end
+        @inbounds for b in 1:Mi, a in 1:b
+            U[a, b, i] = L11[a, b]
         end
         # carry the non-pivot rows to node i+1
         @inbounds for b in 1:Mn, a in 1:m-Mi
             P[a, b] = W[Mi+a, b]
         end
         if src
-            # the same steps on the right-hand side: q_i = U^-1 L11^-1 r_top, carried r_bot - L21 L11^-1 r_top
+            # the same steps on the right-hand side: y_i = L11^-1 r_top, carried r_bot - L21 y_i
             r1 = view(rv, 1:Mi)
             BLAS.trsv!('L', 'N', 'U', L11, r1)
             m > Mi && BLAS.gemv!('N', -one(ComplexF64), view(T, Mi+1:m, 1:Mi), r1, one(ComplexF64), view(rv, Mi+1:m))
-            BLAS.trsv!('U', 'N', 'N', L11, r1)
             copyto!(view(q, 1:Mi, i), r1)
             copyto!(view(pc, 1:m-Mi), view(rv, Mi+1:m))
         end
@@ -343,19 +329,17 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
             rhs[c+a] = bt[a]
         end
     end
-    equilibrate_rows!(X, X, rhs, MN, MN, 0)
     pv = view(ipiv, 1:MN)
     LAPACK.getrf!(X, pv; check = false)
     LAPACK.getrs!('N', X, pv, rhs)
     z = Vector{Vector{ComplexF64}}(undef, N)
     z[N] = rhs
-    # back substitution z_i = R_i z_{i+1} (+ q_i)
+    # back substitution U_i z_i = y_i - Y_i z_{i+1}
     for i in N-1:-1:1
         Mi = size(Cu[i], 2); Mn = length(z[i+1])
         zi = src ? q[1:Mi, i] : zeros(ComplexF64, Mi)
-        @inbounds for b in 1:Mn, a in 1:Mi
-            zi[a] += R[a, b, i] * z[i+1][b]
-        end
+        BLAS.gemv!('N', -one(ComplexF64), view(Y, 1:Mi, 1:Mn, i), z[i+1], one(ComplexF64), zi)
+        BLAS.trsv!('U', 'N', 'N', view(U, 1:Mi, 1:Mi, i), zi)
         z[i] = zi
     end
     return z

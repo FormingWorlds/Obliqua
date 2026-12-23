@@ -410,7 +410,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         @test abs(f4.ratio - (-0.5683009610334857 + 0.34256072053544206im)) / abs(rf) < 1e-7
         @test reldiff(f2.k_g, 0.00020216746871137836 - 7.248579470045904e-5im) < 1e-6  # measured 1.1e-7
         @test reldiff(r2, rf) > 5e-3                                                    # traditional: 9e-3 away
-        # σ = 0.5 σ_L, ν = 1: without row scaling the sweep left degree 10 18 % off and degree 2 1.3e-6 off
+        # σ = 0.5 σ_L, ν = 1: with z_i = R_i z_{i+1} in the back substitution degree 10 was 18 % off, degree 2 1.3e-6
         σl = 0.5σL
         cl = GF.with_gas(stiff_interior(σl), gp; σ_C = 0.1σL, σ_R = 0.0, σ_Rr = 0.0, x_top = 15.0, per_H = 20)
         soll = GF.face_solve(cl, 2; cell_rule = :simpson, chain = GF.rotating_chain(2, 2, 10; Ω = 0.5σl, full = true))
