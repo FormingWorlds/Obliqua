@@ -112,9 +112,13 @@ Given these parameters, the `Obliqua.run_tides` function can be called as follow
 ```julia
 # call the desired model
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, density, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
+    bulkd, zeros(length(rho)), phi, perm, cfg
 )
 ```
+
+These zero arrays select the default bulk viscosity and an unused melt modulus for a model without melt flow.
+For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 This writes its results to a timestamped `out/<timestamp>_obliqua.nc` [NETCDF](https://www.unidata.ucar.edu/software/netcdf/) file inside your Obliqua directory, because the config sets `params.out.path = "out"`. Set path to a fixed string in the config to choose the folder name instead. The timestamp is provided in the config file as `params.out.time`, and is used to distinguish between different runs of the model when setup with PROTEUS. 
 

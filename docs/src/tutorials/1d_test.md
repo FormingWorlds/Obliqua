@@ -134,9 +134,13 @@ bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, zeros(length(rho)), shear, bulk,
+    bulkd, zeros(length(rho)), phi, perm, cfg
 )
 ```
+
+These zero arrays select the default bulk viscosity and an unused melt modulus for a model without melt flow.
+For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 !!! check 
     The filetree should look like this: 

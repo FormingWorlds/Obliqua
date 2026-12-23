@@ -1,0 +1,17 @@
+# Bibliography
+
+## Porous tides
+
+Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M. and Katz, R. F. (2025).
+[*Poro-viscoelastic tidal heating of Io*](https://doi.org/10.1098/rspa.2025.0607).
+Proceedings of the Royal Society A, 481, 20250607.
+
+Kamata, S. (2023).
+[*Poroviscoelastic Gravitational Dynamics*](https://doi.org/10.1029/2022JE007700).
+Journal of Geophysical Research, Planets, 128, e2022JE007700.
+
+## Melt transport
+
+McKenzie, D. (1984).
+[*The Generation and Compaction of Partially Molten Rock*](https://doi.org/10.1093/petrology/25.3.713).
+Journal of Petrology, 25, 713 to 765.

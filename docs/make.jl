@@ -80,8 +80,11 @@ makedocs(
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
         ],
+        "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
             "Overview" => "reference/index.md",
+            "Melt inputs" => "reference/melt.md",
+            "Bibliography" => "reference/bibliography.md",
             "0 - Configuring Model" => "reference/configuration-file.md",
             "1 - Forcing Frequency" => "reference/forcing-frequency.md",
             "2 - Rheology" => "reference/rheology.md",
