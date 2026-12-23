@@ -9,7 +9,7 @@ This page covers how to work with the main `Obliqua.run_tides` function within O
 
 The `Obliqua` package comes with with several tidal models. Each model can be accessed through one comprehensive function. Depending on which module you want to use `Obliqua` requires different input parameters. In order to get started, several data files are included, these can be used in combination with the different functions. First we shall show how to load these data files.
 
-The data files are stored in the `/path/to/Obliqua/res` folder, and are of type `JSON`. They have following structure
+The data files are stored in the `/path/to/Obliqua/res/interior_data` folder, and are of type `JSON`. They have following structure
 
 ```json
 {
@@ -23,10 +23,8 @@ The data files are stored in the `/path/to/Obliqua/res` folder, and are of type 
   "visc": "[Array]",
   "shear": "[Array]",
   "bulk": "[Array]",
-  "bulkd": "[Array]",
   "phi": "[Array]",
-  "perm": "[Array]",
-  "cfg": "Dict"
+  "ncalc": "Integer"
 }
 ```
 
@@ -78,9 +76,11 @@ Obliqua is run through the `Obliqua.run_tides` function, which takes in the rele
 | density | ✔️              | ✔️              | ✔️               | ✔️       | Density profile                  | ``\rho``     |
 | radius  | ✔️              | ✔️              | ✔️               | ✔️       | Radii                            | ``r``        |
 | visc    | ❌              | ✔️              | ✔️               | ✔️       | Viscosity profile                | ``\eta``     |
+| bulk_visc | ❌              | ✔️              | ✔️               | ❌       | Bulk viscosity profile (Pa s)    | ``\zeta``    |
 | shear   | ❌              | ✔️              | ✔️               | ❌       | Shear profile                    | ``\mu``      |
 | bulk    | ❌              | ✔️              | ✔️               | ❌       | Solid Bulk Modulus               | ``\kappa_s`` |
 | bulkd   | ❌              | ❌              | ✔️               | ❌       | Drained Bulk Modulus             | ``\kappa_d`` |
+| bulk_liq | ❌              | ❌              | ✔️               | ❌       | Bulk modulus of the melt (Pa)    | ``\kappa_l`` |
 | phi     | ❌              | ❌              | ✔️               | ❌       | Melt Fraction profile (porosity) | ``\phi``     |
 | perm    | ❌              | ❌              | ✔️               | ❌       | Permeability profile             | ``k``        |
 | cfg     | ✔️              | ✔️              | ✔️               | ✔️       | Configuration                    |  |
@@ -92,7 +92,7 @@ Obliqua is run through the `Obliqua.run_tides` function, which takes in the rele
 \
 
 !!! tip
-    It is important to note that the `radius` array contains the radial values at the boundaries of the spherical shells that make up the planetary mantle, whilst the `density`, `visc`, `shear`, `bulk`, `bulk_d`, `phi`, and `perm` arrays contain the mean of these in the spherical shells. As such it follows that there are ``N+1`` values in the `radius` array, and ``N`` values in the `density`, `visc`, `shear`, `bulk`, `bulk_d`, `phi`, and `perm` arrays, where ``N`` is the number of spherical shells. 
+    It is important to note that the `radius` array contains the radial values at the boundaries of the spherical shells that make up the planetary mantle, whilst the `density`, `visc`, `shear`, `bulk_visc`, `bulk`, `bulkd`, `bulk_liq`, `phi`, and `perm` arrays contain the mean of these in the spherical shells. As such it follows that there are ``N+1`` values in the `radius` array, and ``N`` values in the `density`, `visc`, `shear`, `bulk_visc`, `bulk`, `bulkd`, `bulk_liq`, `phi`, and `perm` arrays, where ``N`` is the number of spherical shells. 
 
 !!! info
     Load the configuration file (TOML) using the `Obliqua.open_config` function:
@@ -107,12 +107,12 @@ Obliqua is run through the `Obliqua.run_tides` function, which takes in the rele
 
 ### Running Obliqua 
 
-Given these parameters, the `Obliqua.run_tides` function can be called as follows:
+Given these parameters, the `Obliqua.run_tides` function can be called as follows. The [1D tutorial](../tutorials/1d_test.md) shows how to calculate `perm`, `bulkd`, `bulk_visc` and `bulk_liq` from the loaded data.
 
 ```julia
 # call the desired model
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, density, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
@@ -122,7 +122,7 @@ This writes its results to a timestamped `out/<timestamp>_obliqua.nc` [NETCDF](h
 
 ### Output and results
 
-In addition to the NETCDF datafile, the immidiate output of the function includes the specific power profile (W/kg), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (s⁻¹), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The heating profiles in the NETCDF file (`P_T_s_prf`, one per mode) are in W/m³. The tree below outlines the purpose of the main files and subfolders:
+In addition to the NETCDF datafile, the immidiate output of the function includes the specific power profile (W/kg), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (rad/s), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The heating profiles in the NETCDF file (`P_T_s_prf`, one per mode) are in W/m³. The tree below outlines the purpose of the main files and subfolders:
 
 ```bash
 Obliqua/

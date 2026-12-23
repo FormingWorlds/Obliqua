@@ -51,9 +51,9 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 }
 ```
 
-The frequencies `omega` (orbit) and `axial` (rotation) are in rad/s. The semi-major axis `sma` and the `radius` array are in m, the mass of the central body `S_mass` is in kg, `density` is in kg/m³, `visc` is in Pa s, and the moduli `shear` and `bulk` are in Pa. The eccentricity `ecc` and the porosity `phi` have no unit. Each array starts at the solid mantle and ends at the molten crust. `radius` has one more entry, because it lists the layer boundaries from the top of the iron core to the surface.
+The frequencies `omega` (orbit) and `axial` (rotation) are in rad/s. The semi-major axis `sma` and the `radius` array are in m, the mass of the central body `S_mass` is in kg, `density` is in kg/m³, `visc` is in Pa s, and the moduli `shear` and `bulk` are in Pa. The eccentricity `ecc` and the porosity `phi` have no unit. The loader also reads the integer `ncalc`, which the models of this test do not use. Each array starts at the solid mantle and ends at the molten crust. `radius` has one more entry, because it lists the layer boundaries from the top of the iron core to the surface.
 
-The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
+The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. The data file also needs the orbital parameters. The full spectrum sets its own forcing frequencies, so `omega` and `axial` have no effect here. The values of `ecc`, `sma` and `S_mass` set the strength of the forcing and therefore the heating, but not the Love numbers.
 
 ---
 
@@ -86,8 +86,8 @@ version = "1.0"
         m           = [0, 2]
         spectrum    = "full"        # Specify the use of the full spectrum 
         N_sigma     = 100           # Set the number of probe forcing frequencies
-        p_min       = -8            # Set the minimum probe forcing frequency (in [log(kyr)])
-        p_max       = 4             # Set the maximum probe forcing frequency (in [log(kyr)])
+        p_min       = -8            # Set the shortest probe forcing period (in log10(kyr))
+        p_max       = 4             # Set the longest probe forcing period (in log10(kyr))
         s_min       = "none"
         s_max       = "none"
         
@@ -141,9 +141,9 @@ version = "1.0"
     grain_size   = 0.1
 ```
 
-Create it in the `res/config` directory of the Obliqua package and name it `moon_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid0d` model for the solid layer and the `fluid0d` model for the fluid layer. The mushy layer is not used in this test case. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing frequencies, which are logarithmically spaced between 10⁻⁸ and 10⁴ Hz. 
+Create it in the `res/config` directory of the Obliqua package and name it `moon_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid0d` model for the solid layer and the `fluid0d` model for the fluid layer. The mushy layer is not used in this test case. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing periods, which are logarithmically spaced between 10⁻⁸ and 10⁴ kyr. 
 
-Note that many of the parameters in the configuration file are not used in this test case, but are required for the `Obliqua.run_tides` function to work. They are left as the default values found in the `all_options.toml` configuration file.
+Note that many of the parameters in the configuration file are not used in this test case. They are left as the default values found in the `all_options.toml` configuration file.
 
 ### Running the test case
 
@@ -170,8 +170,9 @@ perm      = Obliqua.interior.get_permeability(phi, cfg)
 perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-# Bulk viscosity (Pa s) and bulk modulus of the melt (Pa)
-bulk_visc = visc ./ (phi .+ 1e-15)
+# Bulk viscosity (Pa s), which takes a layer below the porosity threshold as solid, and bulk modulus of the melt (Pa)
+phi_min   = cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"]
+bulk_visc = visc ./ (ifelse.(phi .< phi_min, 0, phi) .+ 1e-15)
 bulk_liq  = fill(1e9, length(rho))
 
 # Run tidal calculation

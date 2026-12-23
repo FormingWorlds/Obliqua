@@ -48,8 +48,8 @@ version = "1.0"
         m           = [0, 2]
         spectrum    = "full"        # Specify the use of the full spectrum 
         N_sigma     = 100           # Set the number of probe forcing frequencies
-        p_min       = -8            # Set the minimum probe forcing frequency (in [log(kyr)])
-        p_max       = 4             # Set the maximum probe forcing frequency (in [log(kyr)])
+        p_min       = -8            # Set the shortest probe forcing period (in log10(kyr))
+        p_max       = 4             # Set the longest probe forcing period (in log10(kyr))
         s_min       = "none"
         s_max       = "none"
         
@@ -96,7 +96,7 @@ version = "1.0"
             t_width     = 3e-2      # Arbitrary smoothing width for the mushy layer from the fluid
 
 [struct]
-    core_density = 10738.33         # Core density used for the core solution vector. This is the density of the Earth's inner core.
+    core_density = 10738.33         # Core density used for the core solution vector. This is the mean density of the Earth's core.
     core_shear   = 0.0
     core_bulk    = 5e11
 
@@ -104,7 +104,7 @@ version = "1.0"
     grain_size   = 0.1
 ```
 
-Create it in the `res/config` directory of the Obliqua package and name it `earth_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid1d_relax` model for the solid layer and the `fluid1d` model for the fluid layer. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing frequencies, which are logarithmically spaced between 10⁻⁸ and 10⁴ Hz. 
+Create it in the `res/config` directory of the Obliqua package and name it `earth_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid1d-relax` model for the solid layer and the `fluid1d` model for the fluid layer. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing periods, which are logarithmically spaced between 10⁻⁸ and 10⁴ kyr. 
 
 
 ### Running the test case
@@ -132,8 +132,9 @@ perm      = Obliqua.interior.get_permeability(phi, cfg)
 perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-# Bulk viscosity (Pa s) and bulk modulus of the melt (Pa)
-bulk_visc = visc ./ (phi .+ 1e-15)
+# Bulk viscosity (Pa s), which takes a layer below the porosity threshold as solid, and bulk modulus of the melt (Pa)
+phi_min   = cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"]
+bulk_visc = visc ./ (ifelse.(phi .< phi_min, 0, phi) .+ 1e-15)
 bulk_liq  = fill(1e9, length(rho))
 
 # Run tidal calculation
@@ -172,11 +173,11 @@ At this point, the function will return several outputs in the terminal:
 [ Info: Using configuration 'Earth'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
 [ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.880894172592364e14
-[ Info: Obtained bulk heating: 2.880894172592364e14
+[ Info: Expected bulk heating: 2.880751961950589e14
+[ Info: Obtained bulk heating: 2.880751961950589e14
 ```
 
-First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
+First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value in this run, because `enforce_ec = true` scales the heating profile to the tidal work.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 
