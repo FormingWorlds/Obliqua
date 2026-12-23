@@ -5,18 +5,18 @@
 <div><span class="ob-mark bad" title="failed">✗</span><b>1</b><small>cases slower</small></div>
 </div>
 <p class="ob-note">
-Tests: commit c312e63, 2026-12-16.
-Benchmarks: commit c312e63, 2026-12-16, INTEL(R) XEON(R) PLATINUM 8573C, Julia 1.13.5.
+Tests: commit 6ffe273, 2026-12-17.
+Benchmarks: commit 6ffe273, 2026-12-17, AMD EPYC 7763 64-Core Processor, Julia 1.13.5.
 Click a block for its checks and timings.</p>
-<p class="ob-note">Charts of the run time appear here after two benchmarked changes of main.</p>
-<script type="application/json" id="ob-data">{"entries":[{"date":"2026-12-17T16:56:09.441","pr":37,"sha":"6a226ef2b05a142cfc7a4511d926e9612d435ee1","subject":"Md/veitchii (#37)"}],"repo":"https://github.com/FormingWorlds/Obliqua","suites":{"clamps":[[1.0,1.0,1.0,1.0]],"config":[[1.0,1.0,1.0,1.0]],"fluid1d_relax":[[1.0,1.0,1.0,1.0]],"hansen":[[1.0,1.0,1.0,1.0]],"interior":[[1.0,1.0,1.0,1.0]],"obliqua":[[1.0,1.0,1.0,1.0]],"output":[[1.0,1.0,1.0,1.0]],"rheology":[[1.0,1.0,1.0,1.0]],"segments":[[1.0,1.0,1.0,1.0]],"solid1d":[[1.0,1.0,1.0,1.0]],"solid1d_mush":[[1.0,1.0,1.0,1.0]],"solid1d_mush_relax":[[1.0,1.0,1.0,1.0]],"solid1d_relax":[[1.0,1.0,1.0,1.0]],"solver":[[1.0,1.0,1.0,1.0]],"spectrum":[[1.0,1.0,1.0,1.0]],"stacking":[[1.0,1.0,1.0,1.0]]}}</script><h3 id="Complete-run"><a class="docs-heading-anchor" href="#Complete-run">Complete run</a><a id="Complete-run-1"></a><a class="docs-heading-anchor-permalink" href="#Complete-run" title="Permalink"></a></h3><details class="ob-card" open><summary>
+<script type="application/json" id="ob-data">{"entries":[{"date":"2026-12-17T16:56:09.441","pr":37,"sha":"6a226ef2b05a142cfc7a4511d926e9612d435ee1","subject":"Md/veitchii (#37)"},{"date":"2026-12-23T07:49:36.745","pr":39,"sha":"7cc73b28407fe658646616485c7b105e7603661e","subject":"Spread the tidal work of 0D layers evenly over their volume (#39)"}],"repo":"https://github.com/FormingWorlds/Obliqua","suites":{"clamps":[[1.0,1.0,1.0,1.0],[1.0004,1.0004,1.0131,1.0004]],"config":[[1.0,1.0,1.0,1.0],[0.99228,0.99228,0.9952,0.99228]],"fluid1d_relax":[[1.0,1.0,1.0,1.0],[0.99905,0.99248,0.99905,0.99905]],"hansen":[[1.0,1.0,1.0,1.0],[0.99949,0.99871,1.0007,0.99949]],"interior":[[1.0,1.0,1.0,1.0],[1.0055,0.9915,1.0363,1.0055]],"obliqua":[[1.0,1.0,1.0,1.0],[1.004,0.98374,1.0048,1.004]],"output":[[1.0,1.0,1.0,1.0],[0.98899,0.98899,0.98927,0.98899]],"rheology":[[1.0,1.0,1.0,1.0],[1.0043,1.0025,1.0075,1.0043]],"segments":[[1.0,1.0,1.0,1.0],[1.0194,0.99173,1.0194,1.0194]],"solid1d":[[1.0,1.0,1.0,1.0],[1.0067,0.99453,1.0067,1.0067]],"solid1d_mush":[[1.0,1.0,1.0,1.0],[1.0031,0.99292,1.0097,1.0031]],"solid1d_mush_relax":[[1.0,1.0,1.0,1.0],[0.9979,0.9926,1.0091,0.9979]],"solid1d_relax":[[1.0,1.0,1.0,1.0],[1.0047,1.0047,1.0057,1.0047]],"solver":[[1.0,1.0,1.0,1.0],[1.0019,0.87444,1.0019,1.0019]],"spectrum":[[1.0,1.0,1.0,1.0],[1.0007,1.0007,1.0012,1.0007]],"stacking":[[1.0,1.0,1.0,1.0],[1.0188,0.92887,1.0483,1.0188]]}}</script><h3 id="Complete-run"><a class="docs-heading-anchor" href="#Complete-run">Complete run</a><a id="Complete-run-1"></a><a class="docs-heading-anchor-permalink" href="#Complete-run" title="Permalink"></a></h3><details class="ob-card" open><summary>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>run_tides</b><small>The complete calculation</small></span>
 <span class="ob-tests">142 checks</span>
-<span class="ob-time">92.1 ms</span><span class="ob-change"><span class="ob-verdict faster">▼ 29 % faster</span></span></summary><div class="ob-body">
+<span class="ob-time">76.3 ms</span><span class="ob-change"><span class="ob-verdict faster">▼ 6 % faster</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="obliqua"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>92.1 ms</td><td>161 MiB</td><td><span title="0.726 to 0.726">×0.73</span></td></tr>
-<tr><td>test_mantle_mush_full_test/e0.5</td><td>427 ms</td><td>782 MiB</td><td><span title="0.696 to 0.716">×0.71</span></td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>76.3 ms</td><td>161 MiB</td><td><span title="1.029 to 1.088">×1.04</span></td></tr>
+<tr><td>test_mantle_mush_full_test/e0.5</td><td>309 ms</td><td>782 MiB</td><td><span title="0.900 to 0.937">×0.94</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>interior data and config <small>2</small></li>
@@ -39,9 +39,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Config</b><small>Read and check the options</small></span>
 <span class="ob-tests">151 checks</span>
-<span class="ob-time">128 µs<i title="0.2 % of run_tides"><i style="width:0.2%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">147 µs<i title="0.23 % of run_tides"><i style="width:0.2%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="config"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>128 µs</td><td>43 KiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>147 µs</td><td>43 KiB</td><td><span title="1.003 to 1.005">×1.00</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>example configurations use registered keys only <small>3</small></li>
@@ -57,9 +58,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Interior</b><small>Profiles, gravity and phases</small></span>
 <span class="ob-tests">35 checks</span>
-<span class="ob-time">10.8 µs<i title="0.017 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">10.8 µs<i title="0.017 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="interior"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>10.8 µs</td><td>24 KiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>10.8 µs</td><td>24 KiB</td><td><span title="0.997 to 1.001">×1.00</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>three branches with the default threshold (0.7715) <small>12</small></li>
@@ -75,15 +77,16 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Spectrum</b><small>Tidal modes and Hansen coefficients</small></span>
 <span class="ob-tests">229 checks</span>
-<span class="ob-time">2.28 ms<i title="3.5 % of run_tides"><i style="width:3.5%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<span class="ob-time">2.01 ms<i title="3.2 % of run_tides"><i style="width:3.2%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="spectrum"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>spectrum test_mantle_mush_full_test/e0.1</td><td>2.28 ms</td><td>710 KiB</td><td>new</td></tr>
-<tr><td>hansen e0.1/m0</td><td>1.13 ms</td><td>353 KiB</td><td><span title="1.001 to 1.004">×1.00</span></td></tr>
-<tr><td>hansen e0.1/m2</td><td>1.13 ms</td><td>353 KiB</td><td><span title="0.999 to 1.000">×1.00</span></td></tr>
-<tr><td>hansen e0.5/m0</td><td>1.54 ms</td><td>353 KiB</td><td><span title="1.002 to 1.004">×1.00</span></td></tr>
-<tr><td>hansen e0.5/m2</td><td>1.55 ms</td><td>353 KiB</td><td><span title="0.971 to 0.999">×1.00</span></td></tr>
-<tr><td>hansen e0.9/m0</td><td>1.83 ms</td><td>357 KiB</td><td><span title="0.973 to 1.007">×1.01</span></td></tr>
-<tr><td>hansen e0.9/m2</td><td>1.81 ms</td><td>360 KiB</td><td><span title="0.998 to 1.003">×1.00</span></td></tr>
+<tr><td>spectrum test_mantle_mush_full_test/e0.1</td><td>2.01 ms</td><td>710 KiB</td><td><span title="1.004 to 1.005">×1.00</span></td></tr>
+<tr><td>hansen e0.1/m0</td><td>1 ms</td><td>353 KiB</td><td><span title="0.999 to 1.009">×1.01</span></td></tr>
+<tr><td>hansen e0.1/m2</td><td>1 ms</td><td>353 KiB</td><td><span title="0.997 to 1.007">×1.00</span></td></tr>
+<tr><td>hansen e0.5/m0</td><td>1.33 ms</td><td>353 KiB</td><td><span title="0.999 to 1.003">×1.00</span></td></tr>
+<tr><td>hansen e0.5/m2</td><td>1.34 ms</td><td>353 KiB</td><td><span title="1.001 to 1.001">×1.00</span></td></tr>
+<tr><td>hansen e0.9/m0</td><td>1.57 ms</td><td>357 KiB</td><td><span title="0.997 to 0.999">×1.00</span></td></tr>
+<tr><td>hansen e0.9/m2</td><td>1.58 ms</td><td>360 KiB</td><td><span title="0.998 to 1.001">×1.00</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>symmetry factors <small>5</small></li>
@@ -102,9 +105,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Rheology</b><small>Complex moduli per frequency</small></span>
 <span class="ob-tests">118 checks</span>
-<span class="ob-time">57.9 µs<i title="0.09 % of run_tides"><i style="width:0.1%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">94.8 µs<i title="0.15 % of run_tides"><i style="width:0.1%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="rheology"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>57.9 µs</td><td>69 KiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>94.8 µs</td><td>69 KiB</td><td><span title="1.003 to 1.010">×1.01</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>closed forms <small>7</small></li>
@@ -126,9 +130,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Segments</b><small>Layers to segments, a model for each</small></span>
 <span class="ob-tests">42 checks</span>
-<span class="ob-time">1.13 µs<i title="0.0018 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">1.21 µs<i title="0.0019 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="segments"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>1.13 µs</td><td>2 KiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>1.21 µs</td><td>2 KiB</td><td><span title="1.002 to 1.014">×1.00</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>assignment and merging <small>5</small></li>
@@ -142,15 +147,16 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Solver</b><small>Love numbers and heating per segment</small></span>
 <span class="ob-tests">187 checks</span>
-<span class="ob-time">39.4 ms<i title="61 % of run_tides"><i style="width:61.1%"></i></i></span><span class="ob-change"><span class="ob-verdict slower">▲ 6 % slower</span></span></summary><div class="ob-body">
+<span class="ob-time">43.1 ms<i title="68 % of run_tides"><i style="width:67.8%"></i></i></span><span class="ob-change"><span class="ob-verdict slower">▲ 9 % slower</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="solver"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>solver test_mantle_mush_full_test/e0.1</td><td>39.4 ms</td><td>137 MiB</td><td>new</td></tr>
-<tr><td>response fluid1d-relax/tables_false/cold</td><td>11 s</td><td>22227 MiB</td><td><span title="1.064 to 1.067">×1.06</span></td></tr>
-<tr><td>response fluid1d-relax/tables_true/cold</td><td>3.25 s</td><td>6486 MiB</td><td><span title="0.285 to 0.313">×0.29</span></td></tr>
-<tr><td>response fluid1d-relax/tables_true/warm</td><td>2.32 s</td><td>5118 MiB</td><td><span title="0.223 to 0.236">×0.22</span></td></tr>
-<tr><td>response veitchii/tables_false/cold</td><td>703 ms</td><td>709 MiB</td><td>new</td></tr>
-<tr><td>response veitchii/tables_true/cold</td><td>533 ms</td><td>619 MiB</td><td>new</td></tr>
-<tr><td>response veitchii/tables_true/warm</td><td>93.7 ms</td><td>106 MiB</td><td>new</td></tr>
+<tr><td>solver test_mantle_mush_full_test/e0.1</td><td>43.1 ms</td><td>137 MiB</td><td><span title="0.948 to 1.421">×1.39</span></td></tr>
+<tr><td>response fluid1d-relax/tables_false/cold</td><td>9.7 s</td><td>22227 MiB</td><td><span title="1.033 to 1.037">×1.04</span></td></tr>
+<tr><td>response fluid1d-relax/tables_true/cold</td><td>2.93 s</td><td>6486 MiB</td><td><span title="1.081 to 1.088">×1.09</span></td></tr>
+<tr><td>response fluid1d-relax/tables_true/warm</td><td>2.7 s</td><td>6486 MiB</td><td><span title="1.012 to 1.024">×1.02</span></td></tr>
+<tr><td>response veitchii/tables_false/cold</td><td>538 ms</td><td>709 MiB</td><td>new</td></tr>
+<tr><td>response veitchii/tables_true/cold</td><td>437 ms</td><td>619 MiB</td><td>new</td></tr>
+<tr><td>response veitchii/tables_true/warm</td><td>130 ms</td><td>125 MiB</td><td>new</td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>distinct modes <small>4</small></li>
@@ -183,9 +189,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Stacking</b><small>Segments to one planet</small></span>
 <span class="ob-tests">18 checks</span>
-<span class="ob-time">6.16 ms<i title="9.6 % of run_tides"><i style="width:9.6%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">3.48 ms<i title="5.5 % of run_tides"><i style="width:5.5%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="stacking"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>6.16 ms</td><td>7 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>3.48 ms</td><td>7 MiB</td><td><span title="0.978 to 1.038">×1.01</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>one segment: unchanged <small>2</small></li>
@@ -200,9 +207,10 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Clamps</b><small>Passivity and Love number limits</small></span>
 <span class="ob-tests">25 checks</span>
-<span class="ob-time">331 ns<i title="0.00051 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">443 ns<i title="0.0007 % of run_tides"><i style="width:0.0%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="clamps"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>331 ns</td><td>1 KiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>443 ns</td><td>1 KiB</td><td><span title="1.001 to 1.024">×1.02</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>passivity clamp <small>4</small></li>
@@ -215,22 +223,24 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>Output</b><small>Heating, power and netCDF file</small></span>
 <span class="ob-tests">11 checks</span>
-<span class="ob-time">16.4 ms<i title="25 % of run_tides"><i style="width:25.4%"></i></i></span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">14.7 ms<i title="23 % of run_tides"><i style="width:23.2%"></i></i></span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="output"></div>
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/e0.1</td><td>16.4 ms</td><td>15 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/e0.1</td><td>14.7 ms</td><td>15 MiB</td><td><span title="1.007 to 1.045">×1.02</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>integral of the maps over the sphere <small>3</small></li>
 <li><span class="ob-mark ok" title="passed">✓</span>power and heating profile of a spectrum <small>3</small></li>
 <li><span class="ob-mark ok" title="passed">✓</span>netCDF file read back <small>5</small></li>
 </ul>
-</div></details><h3 id="Solvers"><a class="docs-heading-anchor" href="#Solvers">Solvers</a><a id="Solvers-1"></a><a class="docs-heading-anchor-permalink" href="#Solvers" title="Permalink"></a></h3><details class="ob-card"><summary>
+</div></details><h3 id="Solvers"><a class="docs-heading-anchor" href="#Solvers">Solvers</a><a id="Solvers-1"></a><a class="docs-heading-anchor-permalink" href="#Solvers" title="Permalink"></a></h3><div class="ob-chart" data-suites="solid1d,solid1d_relax,solid1d_mush,solid1d_mush_relax,fluid1d_relax"></div>
+<details class="ob-card"><summary>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>solid1d</b><small>Propagator matrix</small></span>
 <span class="ob-tests">44 checks</span>
-<span class="ob-time">14.1 ms</span><span class="ob-change"><span class="ob-verdict faster">▼ 29 % faster</span></span></summary><div class="ob-body">
+<span class="ob-time">15.8 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>runtests_mantle</td><td>14.1 ms</td><td>16 MiB</td><td><span title="0.701 to 0.723">×0.71</span></td></tr>
+<tr><td>runtests_mantle</td><td>15.8 ms</td><td>16 MiB</td><td><span title="0.995 to 1.049">×1.01</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>1. Layer Grid Discretization (expand_layers) <small>6</small></li>
@@ -248,9 +258,9 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>solid1d-relax</b><small>Relaxation</small></span>
 <span class="ob-tests">42 checks</span>
-<span class="ob-time">20.6 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<span class="ob-time">22.7 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>runtests_mantle</td><td>20.6 ms</td><td>35 MiB</td><td><span title="1.022 to 1.023">×1.02</span></td></tr>
+<tr><td>runtests_mantle</td><td>22.7 ms</td><td>35 MiB</td><td><span title="0.987 to 1.023">×0.99</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>Mathematical Helpers: doublefactorial <small>6</small></li>
@@ -267,9 +277,9 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>solid1d-mush</b><small>Propagator matrix, two-phase</small></span>
 <span class="ob-tests">41 checks</span>
-<span class="ob-time">14.3 ms</span><span class="ob-change"><span class="ob-verdict faster">▼ 20 % faster</span></span></summary><div class="ob-body">
+<span class="ob-time">15.7 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>runtests_mantle</td><td>14.3 ms</td><td>15 MiB</td><td><span title="0.793 to 0.804">×0.80</span></td></tr>
+<tr><td>runtests_mantle</td><td>15.7 ms</td><td>15 MiB</td><td><span title="1.006 to 1.034">×1.01</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>expand_layers <small>6</small></li>
@@ -289,9 +299,9 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>solid1d-mush-relax</b><small>Relaxation, two-phase</small></span>
 <span class="ob-tests">152 checks</span>
-<span class="ob-time">22.2 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<span class="ob-time">23.5 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>runtests_mantle</td><td>22.2 ms</td><td>39 MiB</td><td><span title="1.012 to 1.022">×1.02</span></td></tr>
+<tr><td>runtests_mantle</td><td>23.5 ms</td><td>39 MiB</td><td><span title="1.008 to 1.011">×1.01</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>1. Grid Generation &amp; Gravity Calculations <small>9</small></li>
@@ -320,9 +330,9 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>fluid1d-relax</b><small>Relaxation, whole column</small></span>
 <span class="ob-tests">260 checks</span>
-<span class="ob-time">278 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
+<span class="ob-time">237 ms</span><span class="ob-change"><span class="ob-verdict">no change</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/dr300-3000</td><td>278 ms</td><td>542 MiB</td><td><span title="1.021 to 1.047">×1.02</span></td></tr>
+<tr><td>test_mantle_mush_full_test/dr300-3000</td><td>237 ms</td><td>542 MiB</td><td><span title="1.039 to 1.042">×1.04</span></td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>interface conditions <small>33</small></li>
@@ -353,12 +363,12 @@ Click a block for its checks and timings.</p>
 <span class="ob-mark ok" title="passed">✓</span>
 <span class="ob-name"><b>veitchii</b><small>Face nodes and adapted grid, whole column</small></span>
 <span class="ob-tests">486 checks</span>
-<span class="ob-time">162 ms</span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
+<span class="ob-time">140 ms</span><span class="ob-change"><span class="ob-verdict">new</span></span></summary><div class="ob-body">
 <table class="ob-cases"><thead><tr><th>Benchmark</th><th>Time</th><th>Memory</th><th>vs previous</th></tr></thead><tbody>
-<tr><td>test_mantle_mush_full_test/limited/cold</td><td>162 ms</td><td>187 MiB</td><td>new</td></tr>
-<tr><td>test_mantle_mush_full_test/limited/warm</td><td>28.2 ms</td><td>23 MiB</td><td>new</td></tr>
-<tr><td>test_mantle_mush_full_test/layers/cold</td><td>177 ms</td><td>214 MiB</td><td>new</td></tr>
-<tr><td>test_mantle_mush_full_test/layers/warm</td><td>26.1 ms</td><td>27 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/limited/cold</td><td>140 ms</td><td>187 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/limited/warm</td><td>28.7 ms</td><td>23 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/layers/cold</td><td>137 ms</td><td>214 MiB</td><td>new</td></tr>
+<tr><td>test_mantle_mush_full_test/layers/warm</td><td>27.8 ms</td><td>27 MiB</td><td>new</td></tr>
 </tbody></table>
 <ul class="ob-checks">
 <li><span class="ob-mark ok" title="passed">✓</span>profile at any radius: interpolation of the centre-node column, exact enclosed mass <small>67</small></li>
@@ -465,4 +475,4 @@ Click a block for its checks and timings.</p>
 <li><span class="ob-mark ok" title="passed">✓</span>fluid-tide models <small>2</small></li>
 <li><span class="ob-mark ok" title="passed">✓</span>mushy-tide models <small>1</small></li>
 </ul>
-</div></details></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../benchmarking/">« 7 - Benchmarking</a><a class="docs-footer-nextpage" href="../../tutorials/0d_test/">1 - 0D Test »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 17 December 2026 21:16">Thursday 17 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+</div></details></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../benchmarking/">« 7 - Benchmarking</a><a class="docs-footer-nextpage" href="../../tutorials/0d_test/">1 - 0D Test »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 23 December 2026 13:38">Wednesday 23 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
