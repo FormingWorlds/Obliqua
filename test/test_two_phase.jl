@@ -97,6 +97,13 @@ end
     @test isnothing(prep(rho_liq=[NaN, Inf]).ρl)
     @test Obliqua.common.melt_densities(ρ, [0.,1.], ρ) == ρ
     @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0.,1.], [3300., 3000.])
+    # A mixing law can move the bulk density of a pure melt by one rounding step.
+    for p in (1., prevfloat(1.), 1 - 1e-12), f in (prevfloat(3100.), 3100., nextfloat(3100.))
+        @test Obliqua.common.melt_densities(ρ, [0., p], [3300., f]) == [3300., f]
+    end
+    for p in (1., 1 - 1e-12), f in (3100 * (1 - 1e-7), 3100 * (1 + 1e-7))
+        @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], [3300., f])
+    end
     for p in (NaN, -Inf, Inf, -eps(), nextfloat(1.0))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], ρ)
     end
@@ -212,8 +219,8 @@ end
     μ, K = fill(complex(60e9), 3), fill(complex(200e9), 3)
     m = Obliqua.common.refine_layers(3, r, ρ, fill(1e20, 3), μ, K, K/2, fill(1e10, 3), ϕ,
                                      fill(1e-4, 3); rho_liq=f)
-    @test m.ϕ[5] == 1
-    @test m.ρ[5] == m.ρl[5] == f[2]
+    @test m.ϕ[5] ≈ 1 && m.ρl[5] ≈ f[2]
+    @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) == m.ρl
 end
 
 @testset "Heat in a porous surface layer" begin
