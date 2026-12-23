@@ -232,15 +232,13 @@ module Obliqua
 
     All profiles are per interior layer (length N, from the core outwards) except `radius` (N + 1 layer boundaries).
 
-    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
-
     # Arguments
     - `omega::prec`                 : Orbital frequency of the body [rad s^-1].
     - `axial::prec`                 : Axial (spin) frequency of the body [rad s^-1].
     - `ecc::Float64`                : Orbital eccentricity.
     - `sma::Float64`                : Semi-major axis of the orbit [m].
     - `S_mass::Float64`             : Mass of the central body (e.g., star) inducing tides [kg].
-    - `rho::Array{prec,1}`          : Radial density profile of the planet, from core to surface [kg m^-3].
+    - `rho::Array{prec,1}`          : Bulk density from core to surface [kg/m³].
     - `radius::Array{prec,1}`       : Radial positions of layers, from core to surface [m].
     - `visc::Array{prec,1}`         : Shear viscosity profile [Pa s]; sets the complex shear modulus.
     - `bulk_visc::Array{prec,1}`    : Bulk viscosity profile [Pa s]; sets the complex grain and drained bulk moduli.
@@ -249,7 +247,7 @@ module Obliqua
     - `bulkd::Array{prec,1}`        : Drained bulk modulus profile [Pa].
     - `bulk_liq::Array{prec,1}`     : Melt bulk modulus profile [Pa], used in the two-phase (mush) solvers and in fluid1d-relax.
     - `phi::Array{prec,1}`          : Porosity (melt fraction) profile [-].
-    - `perm::Array{prec,1}`         : Permeability profile [m^2].
+    - `perm::Array{prec,1}`         : Darcy permeability [m²].
     - `cfg::Dict`                   : Configuration parameters from dictionary.
 
     # Keyword Arguments
@@ -691,11 +689,9 @@ module Obliqua
 
     Use 1D solid tides model with mush interface to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
 
-    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
-
     # Arguments
     - `omega::Float64`                  : Forcing frequency range.
-    - `rho::Array{prec,1}`              : Density profile of the planet.
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `visc::Array{prec,1}`             : Viscosity profile of the planet.
     - `shear::Array{precc,1}`           : Complex shear modulus profile of the planet.
@@ -703,7 +699,7 @@ module Obliqua
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet.
     - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
     - `alpha::Array{precc,1}`           : Biot's modulus profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `R::prec`                         : Planet radius.
     - `m_core::prec`                    : Core mass.
     - `ρ_core::prec`                    : Core density.
@@ -855,11 +851,9 @@ module Obliqua
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
     
-    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
-
     # Arguments
     - `omega::prec`                     : Forcing frequency range.
-    - `rho::Array{prec,1}`              : Density profile of the planet.
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `gravity::Array{prec,1}`          : Gravity profile of the planet.
     - `visc::Array{prec,1}`             : Viscosity profile of the planet.
@@ -868,7 +862,7 @@ module Obliqua
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet.
     - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
     - `alpha::Array{precc,1}`           : Biot's modulus profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `R::prec`                         : Planet radius.
     - `m_core::prec`                    : Core mass.
     - `ρ_core::prec`                    : Core density.
@@ -1430,11 +1424,9 @@ module Obliqua
     the heating is the same). `omega` must be nonzero: `run_tides` sends a zero-frequency mode to the equilibrium tide
     (`run_solid1d_equil_relax`).
 
-    The positional `rho` is the bulk density in kg/m³. The Darcy permeability `perm` is in m².
-
     # Arguments
     - `omega::Float64`                  : Forcing frequency [rad s^-1].
-    - `rho::Array{prec,1}`              : Density profile of the planet [kg m^-3].
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface [m].
     - `visc::Array{prec,1}`             : Viscosity profile of the planet [Pa s].
     - `shear::Array{precc,1}`           : Complex shear modulus profile of the planet [Pa].
@@ -1442,7 +1434,7 @@ module Obliqua
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet [Pa].
     - `alpha::Array{precc,1}`           : Biot coefficient 1 - K_d/K_s.
     - `phi::Array{prec,1}`              : Porosity profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet [m^2].
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `bulk_liq::Array{prec,1}`         : Melt bulk modulus profile of the planet [Pa].
     - `R::prec`                         : Planet radius [m].
     - `m_core::prec`                    : Core mass [kg].

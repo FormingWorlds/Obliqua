@@ -108,17 +108,13 @@ module fluid1d_relax
         # the fluid heating takes displacement differences between nodes, so one fluid node cannot resolve it
         check_arg(count(fluid) != 1, "$fn: the fluid layer has a single solver node; lower dr_min to resolve it")
 
-        # Immobile melt contributes to the undrained modulus. Fluid nodes use the same law below.
-        nopore = .!fluid .& ((ϕn .< porosity_thresh) .| iszero.(kn))
-        for i in findall(nopore)
-            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
+        # Immobile melt and fluid nodes have no Darcy flow. At pure melt the modulus is that of the liquid.
+        for i in findall(fluid .| (ϕn .< porosity_thresh) .| iszero.(kn))
+            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i])
+            α[i] = 0
+            ϕn[i] = 0
         end
-        ϕn[nopore] .= 0
-        # fluid nodes: the complex Gassmann modulus (kappa_l at phi = 1) as grain and drained modulus, no porosity
-        for i in findall(fluid)
-            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
-            ϕn[i] = 0; kn[i] = 0
-        end
+        kn[fluid] .= 0
 
         # gravity at the outer cell faces from the enclosed mass
         g_grid, M_tot = get_g(r_grid, ρn, prec(m_core))

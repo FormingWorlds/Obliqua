@@ -62,8 +62,8 @@ module interior
             # blend the three regimes
             F = (1.0 - w_rg) * F_bkc + (w_rg - w_stokes) * F_rg + w_stokes * F_stokes
             
-            # ensure result is strictly non-negative
-            # F relates phase velocity to pressure gradient. Darcy flux includes the melt fraction.
+            # McKenzie (1984), equations 4.3 and 4.4, give Darcy permeability.
+            # The velocity factor F needs the melt fraction to give a volume flux.
             max(p * F, 0.0)
         end).(phi)
 

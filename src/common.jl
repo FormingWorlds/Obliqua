@@ -293,7 +293,10 @@ module common
         # find the bracketing layers for each sub-layer centre
         for (s, x) in enumerate(rcs)
             j = clamp(searchsortedlast(rc0, x), 1, Nl)
-            if x <= rc0[1] || Nl == 1
+            # An odd subdivision puts a centre on the input sample, up to rounding of the two faces.
+            if !isnothing(rho_liq) && abs(x - rc0[parent[s]]) <= eps(rc0[parent[s]])
+                a[s] = b[s] = parent[s]
+            elseif x <= rc0[1] || Nl == 1
                 a[s] = b[s] = 1
             elseif x >= rc0[end]
                 a[s] = b[s] = Nl
@@ -331,22 +334,22 @@ module common
     function melt_densities(ρ, ϕ, rho_liq)
         rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
             throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer"))
-        values = Vector{prec}(undef, length(ρ))
-        for (i, (bulk, p, f)) in enumerate(zip(ρ, ϕ, rho_liq))
+        ρl = Vector{prec}(undef, length(ρ))
+        for (i, (ρb, p, f)) in enumerate(zip(ρ, ϕ, rho_liq))
             f isa Real && !(f isa Bool) && isfinite(prec(f)) && prec(f) > 0 ||
                 throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
-            values[i] = f
-            isfinite(bulk) && bulk > 0 && 0 <= p <= 1 ||
+            ρl[i] = f
+            isfinite(ρb) && ρb > 0 && 0 <= p <= 1 ||
                 throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
             if p == 1
-                bulk == values[i] || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+                ρb == ρl[i] || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
             else
-                grain = (bulk - p * values[i]) / (1 - p)
+                grain = (ρb - p * ρl[i]) / (1 - p)
                 isfinite(grain) && grain > 0 ||
                     throw(ArgumentError("rho_liq[$i] gives a nonpositive or nonfinite grain density"))
             end
         end
-        return values
+        return ρl
     end
 
 
@@ -679,7 +682,7 @@ module common
 
 
     """
-        optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})
+        optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec}; inertial_terms=false)
 
     Optimize the scaling parameters (R0, M0, G0) to minimize the condition number of the system matrix A across the radial profile for a mushy mantle model. This ensures numerical stability in solving the ODEs.
 
@@ -692,13 +695,16 @@ module common
     - `Ks::Vector{precc}`                : Solid bulk modulus profile (Pa).
     - `Kl::Vector{prec}`                 : Liquid bulk modulus profile (Pa).
     - `Kd::Vector{precc}`                : Drained bulk modulus profile (Pa).
-    - `α::Vector{precc}`                 : Biot modulus profile (dimensionless).
+    - `α::Vector{precc}`                 : Biot coefficient profile (dimensionless).
     - `ηl::Vector{prec}`                 : Liquid viscosity profile (Pa·s).
     - `ϕ::Vector{prec}`                  : Porosity profile (dimensionless).
     - `k::Vector{prec}`                  : Permeability profile (m^2).
     - `ω::prec`                          : Angular frequency (rad/s).
     - `n::Int`                           : Tidal degree.
     - `p0::Vector{prec}`                 : Initial guess for scales [R0, M0, G0].
+
+    # Keyword Arguments
+    - `inertial_terms`                   : Include inertia in the matrices as in the tidal solver.
 
     # Returns
     - `best_params::Vector{prec}`        : Optimized scales [R0, M0, G0].
