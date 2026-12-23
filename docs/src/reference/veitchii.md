@@ -63,7 +63,7 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |
 | `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
-| `buried_class` | `"off"` | Fluid-like regions below a solid: `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"`. |
+| `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"` (see [Classes and drag](@ref)). |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
@@ -143,14 +143,27 @@ is solved at 1e-14 rad/s instead, with a warning. Static modes return Re k only.
 
 ## Classes and drag
 
-- **Fluid**: the region connected to the surface where the viscosity is below `visc_fluid` (or, with
-  `fluid_criterion = "skeleton"`, where the drained frame has failed).
-- **Mush**: below the fluid, porosity at or above `porosity_thresh` with a positive permeability.
+The class of a piece of the column follows from statements on the profile at its midpoint:
+
+| STATEMENT | DEFINITION |
+| :--- | :--- |
+| fluid-like | viscosity below `visc_fluid`, or, with `fluid_criterion = "skeleton"`, no drained frame |
+| porous | porosity at or above `porosity_thresh` and a positive permeability |
+| loss-dominated | loss modulus above the storage modulus (drag with `"skeleton"`) |
+
+- **Fluid**: fluid-like. The region connected to the surface takes `fluid_class`. Any other fluid-like region (under a
+  lid, between two solids, on the core) takes `buried_class`; with `buried_class = "off"` (the default) it is classed
+  as mush or solid below, so only the surface-connected fluid is fluid.
+- **Mush**: not fluid-like and porous.
 - **Solid**: the rest; a solid below the porosity threshold takes the undrained bulk modulus.
 
 The drag law `"uniform"` (`[orbit.obliqua.fluid] drag_law`) applies the rate `sigma_R` from the top fluid-like layer
-down to the first layer that is not fluid-like. A liquid core is solved as `"inertial-liquid"` wherever that solution is
-finite and as the static `"liquid"` core below about 1e-11 rad/s.
+down to the first layer that is not fluid-like, and with `"skeleton"` also in the loss-dominated region connected to
+the surface. A fluid region not connected to the surface is dragged at the rate of its layers over its own extent,
+not in the loss-dominated region next to it, and its faces have closed pores (its liquid does not enter the pores of
+the mush next to it). Its faces with a solid or mush are free slip with `slip = "freeslip"`, in either orientation
+(fluid above or below). A liquid core is solved as `"inertial-liquid"` wherever that solution is finite and as the
+static `"liquid"` core below about 1e-11 rad/s.
 
 ## Inviscid fluid
 
@@ -180,9 +193,9 @@ density profile, stable or unstable, and does not use the equation of state. At 
 of A_T are those of the drag-limited buoyancy (gravity) wave, |λ| = k_h |N| / (σ |σ + iσ_R|)^1/2 with k_h = (n(n+1))^1/2 / r and
 N² = −g (ρ′/ρ + ρg/K), so the grid follows the actual stratification of the fluid. Node states stay (U, Φ, X, Ψ).
 
-A buried fluid region is dragged at `sigma_R` and its faces have closed pores (the liquid does not enter the pores of
-the solid next to it). Inviscid cells are Hermite-Simpson cells; they are not slaved, since the buoyancy wave is not
-separated far enough from the slow solution.
+A buried fluid region is dragged and has closed pores as described in [Classes and drag](@ref). Inviscid cells are
+Hermite-Simpson cells; they are not slaved, since the buoyancy wave is not separated far enough from the slow
+solution.
 
 ## Accuracy and cost
 
@@ -227,6 +240,11 @@ The first call in a Julia session includes about 45 s of compilation.
   saved in the measurements of the face-node solver), and so are the inviscid cells.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
+- A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks
+  (free slip in the toroidal ones); the inviscid class meets such a core free slip.
+- A fluid layer of constant density and finite bulk modulus is unstably stratified (N² = −g²ρ/K). Near σ = 0 its
+  response then depends on the face conditions: under a 5e10 Pa lid, a welded ocean (`buried_class = "off"`) and a
+  free-slip one differ by up to 9e-5 in Re k at K = 5e10 Pa, and by 1e-9 at K = 1e16 Pa.
 
 ## Function Documentation
 

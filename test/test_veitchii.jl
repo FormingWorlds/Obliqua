@@ -1674,6 +1674,130 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
                                                         inertial_terms = false), 2; cell_rule = :slaved)
     end
 
+    @testset "buried fluid below a solid: lid over an ocean, ocean between solids, liquid outer core" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # uniform regions (r_top, ρ, μ0, K, η) over a seed core, each face a step; μ0 = 0 marks a fluid (μ = i ω η)
+        function regions(ω, regs; rC = 3.0e6, ρc = 9000.0, Kc = 1e11, core = "liquid", μc = 0.1, dr = 50000, kw...)
+            Nl = length(regs); r = vcat(rC, [g[1] for g in regs])
+            ρ = [g[2] for g in regs]; K = [g[4] for g in regs]; η = [g[5] for g in regs]
+            μ = [g[3] == 0 ? ComplexF64(1im * ω * g[5]) : ComplexF64(maxwellf(g[3], g[5], ω)) for g in regs]
+            return FC.face_spec(ω, r, ρ, η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, zeros(Nl), zeros(Nl),
+                                4π / 3 * rC^3 * ρc, ρc, ComplexF64(μc), ComplexF64(Kc);
+                                merge((σ_R = 1e-5, dr_min = dr, dr_max = dr + 1, core = core, porosity_thresh = 1.0,
+                                       visc_fluid = 1e8, profile = :layers), kw)...)
+        end
+        # lid over an ocean that reaches the core; ocean between a mantle and a lid; liquid outer core under a mantle
+        lid(μ; ηf = 1e3) = [(5.8e6, 4000.0, 0.0, 1e11, ηf), (6.0e6, 3000.0, μ, 1e11, 1e24)]
+        mid(μ; ηf = 1e3) = [(5.0e6, 4500.0, μ, 1e11, 1e24), (5.8e6, 3500.0, 0.0, 1e11, ηf),
+                            (6.0e6, 3000.0, μ, 1e11, 1e24)]
+        core(; cut = false) = cut ? [(6.371e6, 4500.0, 7e10, 2e11, 1e21)] :
+                                    [(3.48e6, 1.1e4, 0.0, 1e16, 1e3), (6.371e6, 4500.0, 7e10, 2e11, 1e21)]
+        ckw(cut) = (rC = cut ? 3.48e6 : 1.221e6, ρc = 1.1e4, Kc = 1e16)
+
+        # classes from the local statements: the buried ocean is fluid with buried_class on, solid by default
+        f2 = regions(1e-5, mid(5e10); buried_class = :fluid)
+        @test [P.cls for P in f2.pieces] == [:solid, :fluid, :solid]
+        @test [P.buried for P in f2.pieces] == [false, true, false]
+        @test [P.dragged for P in f2.pieces] == [false, true, false]
+        @test all(P -> P.cls === :solid && !P.buried, regions(1e-5, mid(5e10)).pieces)
+        @test [P.cls for P in regions(1e-5, lid(5e10); buried_class = :inviscid).pieces] == [:inviscid, :solid]
+        # without the lid the ocean is the surface fluid (fluid_class), not buried
+        fs_open = regions(1e-5, lid(5e10)[1:1]; buried_class = :inviscid)
+        @test only(fs_open.pieces).cls === :fluid && !only(fs_open.pieces).buried
+        # closed pores at both faces of the buried ocean
+        @test FC.link_pores(f2.pieces[1], f2.pieces[2], :open) === :closed
+        @test FC.link_pores(f2.pieces[2], f2.pieces[3], :open) === :closed
+
+        # free slip at both faces (solid below and solid above the fluid): no shear traction on either side, V jumps
+        for cls in (:fluid, :inviscid)
+            fs = regions(1e-5, mid(5e10); buried_class = cls)
+            sol = FC.face_solve(fs, 2; cell_rule = :slaved)
+            Ym = maximum(abs, sol.y[4, :]); Vm = maximum(abs, sol.y[2, :])
+            links = findall(fs.grid.link)
+            @test length(links) == 2
+            for i in links
+                @test abs(sol.y[4, i]) < 1e-10 * Ym && abs(sol.y[4, i+1]) < 1e-10 * Ym
+                @test abs(sol.y[2, i] - sol.y[2, i+1]) > 1e-2 * Vm
+            end
+        end
+
+        # static limit: a weak lid over the ocean gives the equilibrium tide of the density profile (Saito), and a
+        # homogeneous body with a rigid shell under the ocean gives 3/2
+        ke = FC.equilibrium_k(regions(1e-8, lid(1e4)).material.p, 9000.0, 2; sub = 256)
+        for cls in (:fluid, :inviscid)
+            k = FC.face_solve(regions(1e-8, lid(1e4); buried_class = cls, dr = 20000), 2; cell_rule = :slaved).k
+            @test abs(k - ke) < 1e-6                     # measured 2.6e-7 (fluid), 1.7e-7 (inviscid): the lid rigidity
+        end
+        hom = [(5.0e6, 4000.0, 1e15, 1e16, 1e24), (5.8e6, 4000.0, 0.0, 1e16, 1e3), (6.0e6, 4000.0, 1e4, 1e16, 1e24)]
+        kh = FC.face_solve(regions(1e-8, hom; ρc = 4000.0, Kc = 1e16, buried_class = :inviscid, dr = 20000), 2;
+                           cell_rule = :slaved).k
+        @test abs(kh - 1.5) < 1e-5                       # measured 2.8e-6: the shell compressibility (9e-9 at K = 1e18)
+
+        # dynamic (σ = 1e-5, viscous ocean 1e9 Pa s): no work lost, closure error at fourth order, passive, no negative
+        # heating in a cell
+        for cls in (:fluid, :inviscid)
+            cs = [FC.face_solve_column(regions(1e-5, mid(5e10; ηf = 1e9); buried_class = cls, dr = dr,
+                                               visc_fluid = 1e12); n = 2, cell_rule = :slaved) for dr in (40000, 20000)]
+            # measured 1.5e-5 (fluid) and 6.1e-10 (inviscid) at 20 km, ratios 15 and 16
+            H = cs[2].heating
+            E = (H.shear .+ H.bulk .+ H.darcy .+ H.drag) .* (H.r_cells[2:end] .^ 3 .- H.r_cells[1:end-1] .^ 3) ./ 3
+            @test abs(cs[2].closure - 1) < 3e-5 && abs(cs[1].closure - 1) / abs(cs[2].closure - 1) > 10
+            @test all(c -> c.passive, cs) && minimum(E) >= 0
+        end
+
+        # liquid outer core without drag against the analytic liquid core at the CMB (the same mass and density)
+        for σ in (1e-6, 1e-4)
+            kr = FC.face_solve(regions(σ, core(cut = true); ckw(true)..., core = "inertial-liquid", σ_R = 0.0), 2;
+                               cell_rule = :slaved).k
+            for cls in (:fluid, :inviscid)
+                k = FC.face_solve(regions(σ, core(); ckw(false)..., buried_class = cls, σ_R = 0.0), 2;
+                                  cell_rule = :slaved).k
+                @test rel(k, kr) < 1e-5                  # measured 2.3e-7 (fluid), 7e-11 (inviscid)
+            end
+        end
+        # with the drag the core heats (measured share 0.7 of the heating at σ = 1e-5) and Re k stays
+        c = FC.face_solve_column(regions(1e-5, core(); ckw(false)..., buried_class = :inviscid); n = 2,
+                                 cell_rule = :slaved)
+        kr = FC.face_solve(regions(1e-5, core(cut = true); ckw(true)..., core = "inertial-liquid"), 2;
+                           cell_rule = :slaved).k
+        # measured: Im k 3.5 times the analytic core's, Re k within 9.6e-7
+        @test imag(c.k) / imag(kr) > 2 && rel(real(c.k), real(kr)) < 1e-5 && abs(c.closure - 1) < 1e-5
+
+        # the ocean classed as a solid (old rule: μ = i σ η, welded faces) against the buried classes (free slip),
+        # without drag: a nearly incompressible ocean has no shear strength either way, so k agrees (measured 1.3e-9 on
+        # adapted grids). A compressible ocean of uniform density is unstably stratified (N^2 = -g^2 ρ / K) and the two
+        # differ there by up to 9e-5 (K = 5e10), so the check uses K = 1e16. The fluid class with no slip is the old
+        # rule.
+        stiff = [(5.0e6, 4500.0, 7e10, 2e11, 1e22), (5.8e6, 3500.0, 0.0, 1e16, 1e3), (6.0e6, 3000.0, 5e10, 1e11, 1e24)]
+        ko = FC.face_solve(regions(1e-6, stiff; σ_R = 0.0, dr = 10000), 2; cell_rule = :slaved).k
+        for cls in (:fluid, :inviscid)
+            k = FC.face_solve(regions(1e-6, stiff; buried_class = cls, σ_R = 0.0, dr = 10000), 2; cell_rule = :slaved).k
+            @test rel(real(k), real(ko)) < 1e-7          # measured 3.2e-10 (fluid), 3.7e-10 (inviscid)
+        end
+        kn = FC.face_solve(regions(1e-6, stiff; buried_class = :fluid, slip = :noslip, σ_R = 0.0, dr = 10000), 2;
+                           cell_rule = :slaved).k
+        @test rel(kn, ko) < 1e-12
+
+        # porosity crossings inside a buried fluid are no breakpoints (interpolated profile, porosity 0 to 0.3)
+        function ramp(bc)
+            Nl = 20; r = collect(range(3.0e6, 6.0e6, length = Nl + 1)); ω = 1e-5
+            fl = 6 .<= (1:Nl) .<= 14
+            ϕ = [f ? 0.3 * (j - 6) / 8 : 0.0 for (j, f) in enumerate(fl)]
+            η = [f ? 1e3 : 1e22 for f in fl]
+            μ = [f ? ComplexF64(1im * ω * e) : ComplexF64(maxwellf(5e10, e, ω)) for (f, e) in zip(fl, η)]
+            K = fill(1e11, Nl)
+            return FC.face_spec(ω, r, fill(4000.0, Nl), η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, ϕ, fill(1e-9, Nl),
+                                4π / 3 * 3e6^3 * 9000.0, 9000.0, ComplexF64(0.1), ComplexF64(1e11);
+                                σ_R = 1e-5, dr_min = 50000, dr_max = 50001, porosity_thresh = 0.1, visc_fluid = 1e8,
+                                profile = :interpolated, buried_class = bc)
+        end
+        po, pf = ramp(:off), ramp(:fluid)
+        bur = filter(P -> P.buried, pf.pieces)
+        @test length(bur) == 1 && only(bur).cls === :fluid
+        @test any(P -> only(bur).lo < P.lo < only(bur).hi, po.pieces)        # the crossing splits the region by default
+        @test !any(P -> only(bur).lo < P.lo < only(bur).hi, pf.pieces)
+    end
+
     @testset "chain length per frequency: classes, rungs, probes, estimate, rung state" begin
         # classes: slow at |σ| <= σ_R / 10, fast at |σ| >= 1.2 x 2Ω (both edges inclusive), the inertial band between
         Ω, σR = 1e-4, 1e-5

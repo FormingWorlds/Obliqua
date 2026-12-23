@@ -375,14 +375,16 @@ end
 Breakpoints of the column (the faces where the profile steps, the base of the fluid, the base of the drag and the
 porosity threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between
 them, with the class of each piece at its midpoint. The other knots of the profile are kinks inside a piece; the
-adapted grid resolves them as far as its tolerance asks. Classes:
-- fluid: above the base of the surface-connected fluid-like region (`fluid_like`), class `fluid_class` (`:fluid`, or
-  `:inviscid` without shear stress);
-- buried fluid: a fluid-like region below a solid (liquid core, basal ocean). With `buried_class = :off` it is classed
-  as mush or solid below; with `:fluid` or `:inviscid` it is a fluid piece of that class, dragged, with closed pores at
-  its faces (`link_pores`), and its faces are breakpoints;
+adapted grid resolves them as far as its tolerance asks. Classes from the statements at the midpoint (`fluid_like`,
+`porous_at`, the porosity threshold):
+- fluid: above the base of the surface-connected fluid-like region, class `fluid_class` (`:fluid`, or `:inviscid`
+  without shear stress);
+- buried fluid: a fluid-like region not connected to the surface (under a lid, between solids, on the core). With
+  `buried_class = :off` it is classed as mush or solid below; with `:fluid` or `:inviscid` it is a fluid piece of that
+  class, dragged, with closed pores at its faces (`link_pores`), its faces are breakpoints and porosity crossings inside
+  it are not;
 - dragged: above the base of the drag (the fluid, and with the skeleton criterion also the surface-connected
-  loss-dominated region below it);
+  loss-dominated region below it), and every buried fluid piece;
 - mush: porous (`porous_at`) outside the fluid; solid otherwise.
 Breakpoints closer than tol * R are merged. `info` holds the class boundaries.
 """
@@ -401,15 +403,17 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         r_loss = top_region(loss_dominated, m, transitions(loss_dominated, m))
         r_drag = min(r_fluid, r_loss)
     end
-    # porosity threshold crossings below the fluid
+    # buried fluid: fluid-like below the surface-connected fluid, with buried_class on
+    bfl(v) = buried_class !== :off && ffl(v)
+    # porosity threshold crossings below the fluid, outside a buried fluid (no change of treatment inside it)
     fpo(v) = porous_at(m, v)
     fth(v) = v.ϕ >= m.porosity_thresh
-    r_pore = filter(x -> x < r_fluid, sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
+    r_pore = filter(x -> x < r_fluid && !bfl(values_at(m, x)),
+                    sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
 
     # faces of buried fluid regions
     r_bur = buried_class === :off ? Float64[] : filter(x -> x < r_fluid, tf)
     # faces where the profile steps; a step of the drag rates counts where a side of the face is dragged
-    bfl(v) = buried_class !== :off && ffl(v)
     function steps(x)
         lo, hi = values_at(m, x; below = true), values_at(m, x)
         return stepped(lo, hi; rates = x >= r_drag || bfl(lo) || bfl(hi))
