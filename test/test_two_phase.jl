@@ -1,10 +1,11 @@
 using DelimitedFiles, LinearAlgebra, Logging, Test, Obliqua
 
 """Tidal response of a porous mantle over a liquid core, in SI units."""
-function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false)
-    r = lid ? [700e3, 1751.6e3, 1801.6e3, 1821.6e3] : [700e3, 1521.6e3, 1821.6e3]
+function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false,
+                     R=1821.6e3, ω=4.11e-5, bulk=(1-φ)*3300 + φ*f, inertia=lid)
+    r = lid ? [700e3, R-70e3, R-20e3, R] : [700e3, R-300e3, R]
     ρ = lid ? [3300., 3300., 3000.] : [3300., 3300.]
-    ρ[2] = (1-φ)*3300 + φ*f
+    ρ[2] = bulk
     N = length(ρ)
     melt = fill(3300., N)
     melt[2] = f
@@ -17,10 +18,9 @@ function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false,
     Ks = fill(complex(200e9), N)
     Kd = (1 .- biot) .* Ks
     mc = 4π/3 * r[1]^3 * 7640.
-    ω = 4.11e-5
     args = (fill(1e30, N), fill(complex(60e9), N), Ks, Kd, por, biot, k,
             last(r), mc, 7640., complex(0.), complex(200e9))
-    opts = (; rho_liq=melt, inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales)
+    opts = (; rho_liq=melt, inertial_terms=inertia, visc_l=1., bulk_l=Kl, optimize_scales=scales)
     if shoot
         @assert !lid
         out = Obliqua.run_solid1d_mush(ω, ρ, r, args...; opts..., ncalc=4000)
@@ -66,6 +66,35 @@ end
     end
     if haskey(ENV, "OBLIQUA_PLOT_DIR")
         writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "errors.csv"), errors, ',')
+    end
+end
+
+@testset "Darcy heat against the mobility of the melt" begin
+    # Hay et al. (2025), Fig. 4a: values and inputs of the authors.
+    data = readdlm(joinpath(@__DIR__, "data", "hay2025.csv"), ',', Float64; skipstart=1)
+    @test size(data) == (206, 4)
+    R, ω, e = 1820e3, 4.1e-5, 0.0048
+    power(α, Kl, m; f=3300.) = -21/2 * e^2 * (ω*R)^5 / Obliqua.constants.G *
+        imag(porous_tide(f, 0.1, m, α, Kl*1e9; R, ω, bulk=3300., inertia=false))     # W, equation 2.41
+    # Position of a maximum from the parabola through its 3 highest points.
+    function peak(x, y)
+        i = argmax(y)
+        a, b, c = log.(y[i-1:i+1])
+        return x[i] + (x[i+1] - x[i]) * (a - c) / (2 * (a - 2b + c))
+    end
+    heat = [power(α, Kl, m) for (α, Kl, m, _) in eachrow(data)]
+    for α in (0.01, 0.99), Kl in (1, 10, 200)
+        @testset "α=$α, Kl=$Kl GPa" begin
+            curve = findall(row -> row[1] == α && row[2] == Kl, eachrow(data))
+            m, ref = data[curve, 3], data[curve, 4]
+            @test maximum(heat[curve]) ≈ maximum(ref) rtol=0.2
+            @test peak(m, heat[curve]) ≈ peak(m, ref) atol=0.1
+            # Control: the melt density times the melt fraction misses the peak.
+            @test power(α, Kl, m[argmax(ref)]; f=330.) < 0.8maximum(ref)
+        end
+    end
+    if haskey(ENV, "OBLIQUA_PLOT_DIR")
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "darcy_heat.csv"), hcat(data, heat), ',')
     end
 end
 
