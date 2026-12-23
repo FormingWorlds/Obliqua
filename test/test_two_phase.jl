@@ -1,7 +1,12 @@
 using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
-"""Tidal response of a porous mantle over a liquid core, in SI units."""
-function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false)
+"""
+Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
+heating profile in W/m³. The porous layer has the melt density `f`, melt fraction `φ`, Biot coefficient `α`, melt
+bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s, so `logmob` is also the log10
+mobility. The layer lies at the surface or, with `lid`, below 20 km of rock.
+"""
+function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false, heat=false, opts...)
     r = lid ? [700e3, 1751.6e3, 1801.6e3, 1821.6e3] : [700e3, 1521.6e3, 1821.6e3]
     ρ = lid ? [3300., 3300., 3000.] : [3300., 3300.]
     ρ[2] = (1-φ)*3300 + φ*f
@@ -20,7 +25,7 @@ function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, scales=false,
     ω = 4.11e-5
     args = (fill(1e30, N), fill(complex(60e9), N), Ks, Kd, por, biot, k,
             last(r), mc, 7640., complex(0.), complex(200e9))
-    opts = (; rho_liq=melt, inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales)
+    opts = (; rho_liq=melt, inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales, opts...)
     if shoot
         @assert !lid
         out = Obliqua.run_solid1d_mush(ω, ρ, r, args...; opts..., ncalc=4000)
@@ -97,9 +102,9 @@ end
     @test isnothing(prep(rho_liq=[NaN, Inf]).ρl)
     @test Obliqua.common.melt_densities(ρ, [0.,1.], ρ) == ρ
     @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0.,1.], [3300., 3000.])
-    # A mixing law can move the bulk density of a pure melt by one rounding step.
+    # A mixing law can move the bulk density of a pure melt by one rounding step. The layer keeps its bulk density.
     for p in (1., prevfloat(1.), 1 - 1e-12), f in (prevfloat(3100.), 3100., nextfloat(3100.))
-        @test Obliqua.common.melt_densities(ρ, [0., p], [3300., f]) == [3300., f]
+        @test Obliqua.common.melt_densities(ρ, [0., p], [3300., f]) == ρ
     end
     for p in (1., 1 - 1e-12), f in (3100 * (1 - 1e-7), 3100 * (1 + 1e-7))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], [3300., f])
@@ -186,7 +191,7 @@ end
                                          [0., 1e-4]; rho_liq=f)
         @test m.ϕ ≈ [ϕ[1], 0.75ϕ[1]+0.25ϕ[2], 0.25ϕ[1]+0.75ϕ[2], ϕ[2]]
         @test m.ρ .- m.ϕ .* m.ρl ≈ (1 .- m.ϕ) .* 3500
-        @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) == m.ρl
+        @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ m.ρl
     end
 end
 
@@ -222,7 +227,19 @@ end
     m = Obliqua.common.refine_layers(3, r, ρ, fill(1e20, 3), μ, K, K/2, fill(1e10, 3), ϕ,
                                      fill(1e-4, 3); rho_liq=f)
     @test m.ϕ[5] ≈ 1 && m.ρl[5] ≈ f[2]
-    @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) == m.ρl
+    @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ m.ρl
+end
+
+@testset "Refined layers next to a pure melt" begin
+    # The tolerance between the 2 densities of a pure melt must not give a negative grain density in a sub-layer.
+    r, ϕ = [3000e3, 4000e3, 5000e3], [1., 1 - 2e-9]
+    μ, K = fill(complex(60e9), 2), fill(complex(200e9), 2)
+    ρ = [2640., 2640. + 2e-9*(3300. - 2640.)]
+    for shift in (-5e-9, 5e-9)
+        f = Obliqua.common.melt_densities(ρ, ϕ, [2640.0*(1 + shift), 2640.])
+        m = Obliqua.common.refine_layers(4, r, ρ, fill(1e20, 2), μ, K, K/2, fill(1e10, 2), ϕ, fill(1e-4, 2); rho_liq=f)
+        @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ fill(2640., 8) rtol=1e-8
+    end
 end
 
 @testset "Heat in a porous surface layer" begin
@@ -288,9 +305,30 @@ end
         dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false)
         @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false) == dry
     end
+    # A layer without melt is dry at a zero threshold too, in each solver.
+    for (lid, shoot) in ((true, false), (false, false), (false, true))
+        opts = (; lid, shoot, heat=true, porosity_thresh=0.)
+        dry = porous_tide(2640., 0., -Inf, 0.5, 1e10; opts...)
+        @test porous_tide(2640., 0., -4, 0.5, 1e10; opts...) == dry
+    end
     args = ([3300.], [700e3, 1821.6e3], [1e21], [1e21], [6e10], [2e11], [1e11], [1e10], [0.1])
-    for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.])
+    for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.], [true], ["0.1"], [nothing], [big"1e400"])
         @test_throws ArgumentError Obliqua.interior.prepare_profiles(
             args..., perm; two_phase=true, rho_liq=[2640.])
     end
+    # The solvers check a permeability that does not pass through prepare_profiles.
+    x, z = [complex(2e11)], [complex(0.)]
+    core = (4π/3*700e3^3*7640., 7640., complex(0.), complex(2e11))
+    for bad in (-1e-6, NaN, Inf)
+        opts = (; rho_liq=[2640.])
+        @test_throws "perm" Obliqua.run_solid1d_mush(4.11e-5, [3234.], [700e3, 1821.6e3], [1e21], x, x, x,
+            [0.1], z, [bad], 1821.6e3, core...; opts...)
+        @test_throws "perm" Obliqua.run_solid1d_mush_relax(4.11e-5, [3234.], [700e3, 1821.6e3], [1.8], [1e21], x, x, x,
+            [0.1], z, [bad], 1821.6e3, core...; opts...)
+        @test_throws "perm" Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [1e21], x, x, x,
+            z, [1e10], 1., [0.1], [bad], core...; opts...)
+    end
+    dry = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3300.], [1e21], x, x, x/2, [complex(0.5)],
+        [1e10], 1., [0.], [1e-4], core...; rho_liq=[2640.])
+    @test all(==(:solid), dry.types) && dry.κd == dry.κs
 end
