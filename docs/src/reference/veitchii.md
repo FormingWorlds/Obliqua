@@ -264,8 +264,9 @@ The first call in a Julia session includes about 45 s of compilation.
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary; a solid seed sphere takes its
   regular toroidal solution).
 - In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the
-  mush runs are released, and their Hermite-Simpson cells across the compaction layers keep Im k but not the heating
-  closure. Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
+  mush runs are released to Hermite-Simpson cells across the compaction layers, whose heating closure falls with the
+  grid (5e-4 on the production grid of a Paper I mush state at 1e-9 rad/s, 9e-6 on a grid twice as fine).
+  Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it

@@ -238,7 +238,8 @@ holds the slaving data per node.
 The ratio grows as 1/σ in chains of many degrees (a slow mode of the reduced matrix of size about √L / σ): the default
 `slave_tol` 0.3 keeps the runs slaved, and the heating closed, down to about 1e-8 rad/s at n_max 20 (1e-2 released
 them at 1e-7 rad/s). Below about 3e-9 rad/s the ratio exceeds 0.3, and the released mush cells are Hermite-Simpson
-cells whose heating does not close.
+cells, whose heating closure falls with the grid (5e-4 on the production grid of a Paper I mush state at 1e-9 rad/s,
+9e-6 on a grid twice as fine).
 
 Fluid runs (`slave_classes = (:mush, :fluid)`) are optional: they make the fluid heating converge at 1e-6 to 1e-4 rad/s
 in rotating chains (closure of the thick ocean 1.2e-3 -> 1.3e-5 at 1e-6 rad/s, n_max 20), but cost more than they save
