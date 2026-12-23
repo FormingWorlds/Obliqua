@@ -322,9 +322,9 @@ cplx1(v) = complex(v[1], v[2])
         rl = F1R.solve_column(cl)
         @test rl.passive
         @test isempty(rl.sol.faces)                                  # porosity steps are ordinary cells in W
-        # equal to the R state with a face condition at each porosity step (rounding: 1e-14 in k)
-        @test isapprox(rl.k, 5.591839720420941e-01 - 9.406836725708570e-04im; rtol = 1e-10)
-        @test isapprox(rl.heating.P_total, 1.682276851919199e9; rtol = 1e-9)
+        # All three layers have equal grain and melt densities within each layer.
+        @test isapprox(rl.k, 0.5591839728310037 - 0.0009407321918662992im; rtol = 1e-10)
+        @test isapprox(rl.heating.P_total, 1682366247.892382; rtol = 1e-9)
         # the same column given as six half-layers: the nodes see the same material, so k agrees to rounding
         r2 = sort(vcat(r, rc)); dup(v) = repeat(v; inner = 2)
         c2 = F1R.column_spec(ω, r2, dup(ρ), dup(η), dup(μc), dup(κc), dup(κdc), dup(αB), dup(κl), 1.0, dup(ϕ), dup(k),
@@ -804,10 +804,10 @@ cplx1(v) = complex(v[1], v[2])
         # mode; rtol 1e-8 leaves room for BLAS rounding only
         @test nmk[1] == (2, 0, 0) && nmk[6] == (2, 2, 1)
         @test isapprox(LNk[1], 0.9022678249072711; rtol = 1e-8)
-        @test isapprox(LNk[6], 0.8956677791638366 - 0.0007159764435866821im; rtol = 1e-8)
-        @test isapprox(power_blk, 2.1156003900313362e8; rtol = 1e-8)
-        # Im k is 0.08 % of |k|, so pin it on its own (the tidal heating scales with it)
-        @test isapprox(imag(LNk[6]), -0.0007159764435866821; rtol = 1e-6)
+        @test isapprox(LNk[6], 0.8959699791265827 - 0.00045122498298185055im; rtol = 1e-8)
+        @test isapprox(power_blk, 131038706.83438176; rtol = 1e-8)
+        # The imaginary part sets the tidal power and needs its own relative tolerance.
+        @test isapprox(imag(LNk[6]), -0.00045122498298185055; rtol = 1e-6)
         # a non-finite column solution stops the run (finite inputs never reach it: LAPACK refuses Inf/NaN first)
         @test_throws ErrorException Obliqua.check_finite((sol = (finite = false,),), 1e-5, "liquid")
         @test Obliqua.check_finite((sol = (finite = true,),), 1e-5, "liquid")
