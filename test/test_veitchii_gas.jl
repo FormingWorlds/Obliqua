@@ -19,8 +19,8 @@ using Obliqua.constants
 #      against Poisson's equation (Green's function of the column's own mass redistribution), the lift of the gas at
 #      the ground, superposition with the tide, the energy balance with the work of the heating and σ -> -σ;
 #   7. the rotating chain (traditional approximation) with the radiation condition of the whole chain block, against
-#      a Python reference with a top per Hough mode (tide and heating), the height of the top, the energy balance with
-#      the full Coriolis force and Ω -> 0;
+#      a Python reference with a top per Hough mode (tide and heating), the height of the top; the full Coriolis
+#      force against the reference with the non-traditional terms and through the energy balance; Ω -> 0;
 #   8. argument checks.
 
 const GF = Obliqua.Veitchii
@@ -402,6 +402,13 @@ reldiff(a, b) = abs(a - b) / abs(b)
         Ft = sum(GF.gas_surface(c, col.sol; l = n).F_top for n in chf.degrees)
         @test abs((col.heating.P_total + Ft) / col.P_tide - 1) < 1e-9                  # measured 6e-14
         @test 0.1 < Ft / col.P_tide < 0.5                                               # 0.23
+        # the reference with the non-traditional terms (its coefficients checked by quadrature) and the same chain top
+        f2, f4 = (GF.gas_surface(c, col.sol; l = l) for l in (2, 4))
+        rf = 1.3373878188773203 - 0.4808897763757186im
+        @test reldiff(f2.ratio, rf) < 1e-6                                              # measured 1.5e-7
+        @test abs(f4.ratio - (-0.5683009610334857 + 0.34256072053544206im)) / abs(rf) < 1e-6
+        @test reldiff(f2.k_g, 0.00020216746871137836 - 7.248579470045904e-5im) < 1e-6  # measured 1.1e-7
+        @test reldiff(r2, rf) > 5e-3                                                    # traditional: 9e-3 away
         # Ω -> 0: the rows of the single degree (the difference is first order in Ω, 6e-9 at Ω = 1e-12 rad/s)
         s0 = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson, degrees = [2]))
         ch0 = GF.rotating_chain(2, 2, 10; Ω = 1e-15)
