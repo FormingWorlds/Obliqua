@@ -117,7 +117,7 @@ The Biot coefficient sets how strongly the pressure in the melt acts on the rock
 
 **How we know the right answer.** Figure 4a of [Hay et al. (2025)](../reference/bibliography.md#Porous-tides) shows these curves.
 The authors published the values in a [data archive](https://doi.org/10.5281/zenodo.17048152).
-Two separate readings of the printed figure agree with the archive: the median difference is at most 4 % for each curve.
+Two separate readings of the printed figure agree with the archive: the median difference is at most 4.2 % for each curve.
 Obliqua and Love.jl, the program of the authors, have a common origin.
 This case is therefore not independent and cannot find an error that both programs share.
 LNTools, used in the section above, is an independent program.
