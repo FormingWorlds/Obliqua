@@ -317,11 +317,11 @@ end
         dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false)
         @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false) == dry
     end
-    # A layer without melt is dry at a zero threshold too, in each solver.
+    # A layer without melt is dry at a zero threshold too, in each solver. The frame has a lossy drained modulus.
     for (lid, shoot) in ((true, false), (false, false), (false, true))
         opts = (; lid, shoot, heat=true, porosity_thresh=0.)
-        dry = porous_tide(2640., 0., -Inf, 0.5, 1e10; opts...)
-        @test porous_tide(2640., 0., -4, 0.5, 1e10; opts...) == dry
+        dry = porous_tide(2640., 0., -Inf, 0.5 - 0.01im, 1e10; opts...)
+        @test porous_tide(2640., 0., -4, 0.5 - 0.01im, 1e10; opts...) == dry
         # Melt flows in a layer with a melt fraction equal to the threshold.
         porous = porous_tide(2640., 0.01, -4, 0.5, 1e10; opts...)
         @test porous_tide(2640., 0.01, -4, 0.5, 1e10; opts..., porosity_thresh=0.01) == porous
