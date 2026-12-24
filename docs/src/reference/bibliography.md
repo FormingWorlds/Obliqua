@@ -1,6 +1,6 @@
 # Bibliography
 
-## Porous tides
+### Porous tides
 
 Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M. and Katz, R. F. (2025).
 [*Poro-viscoelastic tidal heating of Io*](https://doi.org/10.1098/rspa.2025.0607).
@@ -10,13 +10,13 @@ Kamata, S. (2023).
 [*Poroviscoelastic Gravitational Dynamics*](https://doi.org/10.1029/2022JE007700).
 Journal of Geophysical Research, Planets, 128, e2022JE007700.
 
-## Melt transport
+### Melt transport
 
 McKenzie, D. (1984).
 [*The Generation and Compaction of Partially Molten Rock*](https://doi.org/10.1093/petrology/25.3.713).
 Journal of Petrology, 25(3), 713-765.
 
-## Fluid tides
+### Fluid tides
 
 Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T. and Laskar, J. (2025).
 [*Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth-Moon System*](https://doi.org/10.3847/1538-4357/ad9b93).

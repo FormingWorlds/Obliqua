@@ -7,7 +7,7 @@ Obliqua describes a layer either as one phase, a solid or a liquid, or as two ph
 This page describes the properties of both, the inputs that carry them, and the viscoelastic laws that turn a modulus and a viscosity into a complex modulus at the forcing frequency.
 The [table of inputs](../how-to-guides/running_output.md#Input-parameters) shows which inputs each model reads.
 
-## One-phase layers
+### One-phase layers
 
 A one-phase layer has 5 properties, each given as one value per layer from the core to the surface.
 
@@ -30,7 +30,7 @@ Where `bulk_visc` is not a finite positive number, Obliqua uses the compaction v
 with the porosity ``\phi`` (see below) set to zero below `porosity_thresh`.
 A layer without connected melt then has a very large bulk viscosity, and its bulk modulus stays nearly elastic.
 
-## Two-phase layers
+### Two-phase layers
 
 `solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax` describe a layer as a porous frame of grains with melt in its pores.
 A tide squeezes the frame, and the melt flows relative to the grains.
@@ -47,14 +47,14 @@ These models read 5 more profiles than a one-phase model, and they read `bulk` a
 | `bulk_liq` | ``\kappa_l`` | Melt bulk modulus | Pa |
 | `perm` | ``k`` | Darcy permeability | m² |
 
-### Porosity
+#### Porosity
 
 The porosity ``\phi`` is the melt volume fraction, between 0 and 1.
 Obliqua works with volume fractions only and has no input for the melt fraction by mass.
 An interior model that gives the melt fraction by mass converts it with the two phase densities before the call.
 PROTEUS, for example, writes the melt volume fraction as ``v`` and the mass fraction as ``\phi``.
 
-### Densities
+#### Densities
 
 The bulk density includes both phases,
 
@@ -80,7 +80,7 @@ Its volume flux already includes the fraction of the area through which the melt
 Passing `rho` as `rho_liq` gives grains and melt of equal density.
 This is a valid limit, and the choice to make when the interior model gives no melt density.
 
-### Moduli
+#### Moduli
 
 The grain modulus ``\kappa_s`` is the stiffness of the solid material itself, and stays elastic in the two-phase models.
 The drained modulus ``\kappa_d`` is the stiffness of the frame when the melt can leave its pores freely.
@@ -111,7 +111,7 @@ which equals ``\kappa_s`` for ``\phi = 0``.
 \end{cases}
 ```
 
-### Melt flow
+#### Melt flow
 
 In Darcy's law the melt flux relative to the grains is the driving pressure gradient times the mobility ``k/\eta_l``.
 The melt viscosity ``\eta_l`` is `visc_l` in `[orbit.obliqua]`, one value in Pa s for all layers.
@@ -133,7 +133,7 @@ The first 2 laws are equations 4.3 and 4.4 of [McKenzie (1984)](bibliography.md#
 For example, grains with a radius of 1 mm and a porosity of 0.2 give a permeability of 1.0 × 10⁻¹⁰ m².
 An entry of `orbit.obliqua.interfaces` with `variable = "permeability"` compares its value with the Darcy permeability in m².
 
-### Input rules
+#### Input rules
 
 The two-phase models stop with an error when an input breaks one of these rules:
 
@@ -146,7 +146,7 @@ The two-phase models stop with an error when an input breaks one of these rules:
 
 The one-phase models do not read `rho_liq`, `bulkd`, `bulk_liq` and `perm`, so a caller may pass zeros for them; they read `phi` only for the bulk viscosity above.
 
-### Try a layer with lighter melt
+#### Try a layer with lighter melt
 
 Run this example from the root of the Obliqua repository with `julia --project=.`.
 A dry inner layer lies beneath 300 km of rock with 10 % melt.
@@ -185,7 +185,7 @@ The last line prints the complex Love number of the single tidal mode, about `0.
 Pass `rho` as the melt density too to compare with melt and grains of equal density at the same bulk density.
 The grain density is then 3234 kg/m³ instead of 3300 kg/m³.
 
-## Viscoelastic laws
+### Viscoelastic laws
 
 The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the bulk modulus.
 The one-phase models apply the bulk rheology to the bulk modulus; the two-phase models apply it to the drained modulus of the frame and keep the grain modulus elastic.
@@ -194,7 +194,7 @@ The rheology is chosen separately for shear (`material_mu`) and bulk (`material_
 
 Below, ``\mu`` is the unrelaxed (elastic) modulus, ``\eta`` the viscosity, ``\tau_M = \eta/\mu`` the Maxwell time and ``s = \mathrm{i}\sigma\tau_M``.
 
-### Models in series
+#### Models in series
 
 Maxwell, Andrade, Burgers and Sundberg-Cooper are elements in series, so their compliances ``J = 1/\tilde\mu`` add. Each starts from the elastic compliance ``1/\mu`` and the Maxwell dashpot ``1/(\mathrm{i}\sigma\eta)``:
 
@@ -218,7 +218,7 @@ Maxwell, Andrade, Burgers and Sundberg-Cooper are elements in series, so their c
 
 All four are fully relaxed at ``\sigma = 0`` and in a layer with zero viscosity (``\tilde\mu = 0``). For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade.
 
-### Models in parallel and limits
+#### Models in parallel and limits
 
 - **Voigt** (`"voigt"`, Kelvin-Voigt solid): spring and dashpot in parallel, ``\tilde\mu = \mu + \mathrm{i}\sigma\eta``. Elastic at ``\sigma = 0``, increasingly viscous at high frequency.
 - **Newton** (`"newton"`, Newtonian fluid): ``\tilde\mu = \mathrm{i}\sigma\eta``; ``\mu`` is not used.
@@ -228,7 +228,7 @@ Every model satisfies ``\tilde\mu(-\sigma) = \overline{\tilde\mu(\sigma)}``, so 
 
 ---
 
-## Function documentation
+### Function Documentation
 
 ```@docs
 Obliqua.complex_modulus

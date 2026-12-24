@@ -1,6 +1,6 @@
 # Melt flow in a porous layer
 
-## What this page checks
+### What this page checks
 
 A tide can force melt through the spaces between solid grains.
 Friction then converts part of the tidal energy into heat.
@@ -8,7 +8,7 @@ We compare the tidal response with a second program and the permeability with 2 
 An error here would give a wrong Love number and a wrong heating profile.
 Both checks use the same [layer inputs](../reference/rheology.md#Two-phase-layers) as the solvers.
 
-## Tidal response of a buried porous layer
+### Tidal response of a buried porous layer
 
 **Why this check exists.** In a porous layer the melt flows relative to the grains.
 That flow carries melt mass, which changes the gravity of the layer, and its friction turns tidal energy into heat.
@@ -108,7 +108,7 @@ This case gives `Re[k] = 3.67812473E-02` and `Im[k] = -3.96409508E-04` under `Ti
 </details>
 ```
 
-## Permeability from low porosity to pure melt
+### Permeability from low porosity to pure melt
 
 **Why this check exists.** The permeability sets how easily melt flows through the pores, so it scales the Darcy friction and the heat.
 It must follow the published laws for a packing of grains.
@@ -161,7 +161,7 @@ The differences at the reference points are too small to see on the logarithmic 
 </details>
 ```
 
-## Limits of the comparison
+### Limits of the comparison
 
 The LNTools comparison covers the buried layer in `solid1d-mush-relax` and in `fluid1d-relax` without a molten layer.
 The exposed surface has different liquid boundary conditions in the two codes.
