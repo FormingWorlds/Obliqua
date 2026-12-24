@@ -93,7 +93,7 @@ An absolute path selects the directory you specify.
 
 ### Output and results
 
-In addition to the NETCDF datafile, the immidiate output of the function includes the specific power profile (W/kg), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (s⁻¹), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The heating profiles in the NETCDF file (`P_T_s_prf`, one per mode) are in W/m³. The tree below outlines the purpose of the main files and subfolders:
+In addition to the NETCDF datafile, the immidiate output of the function includes the specific power profile (W/kg), the total power (W), the tidal modes (n,m,k), the forcing frequencies per mode (rad/s), and the complex tidal k-Love number per mode. This is all the information needed within the PROTEUS framework, and as such omits additional file reading overhead. The heating profiles in the NETCDF file (`P_T_s_prf`, one per mode) are in W/m³. The tree below outlines the purpose of the main files and subfolders:
 
 ```bash
 Obliqua/
