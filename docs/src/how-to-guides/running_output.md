@@ -62,13 +62,13 @@ Each material array contains ``N`` layer values.
 | `perm` | Darcy permeability | m² |
 | `cfg` | Configuration from `Obliqua.open_config` | |
 
-Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass`, `rho`, `radius` and `cfg`.
-The table below shows which of the other profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
+Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass` and `cfg`.
+The table below shows which profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
 A model ignores the profiles without a mark, so they may hold zeros.
 
 ```@eval
 using Markdown, Obliqua
-profiles = ("rho_liq", "visc", "bulk_visc", "shear", "bulk", "bulkd", "bulk_liq", "phi", "perm")
+profiles = ("rho", "rho_liq", "radius", "visc", "bulk_visc", "shear", "bulk", "bulkd", "bulk_liq", "phi", "perm")
 models = filter(m -> haskey(Obliqua.MODEL_INPUTS, m),
                 unique((Obliqua.SOLID_MODULES..., Obliqua.MUSH_MODULES..., Obliqua.FLUID_MODULES...)))
 rows = ["| Model | " * join(("`$x`" for x in profiles), " | ") * " |",
@@ -82,8 +82,9 @@ Markdown.parse(join(rows, "\n"))
 
 - Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, so a model that reads `bulk_visc` then reads `phi` too.
 - An interface in `[[orbit.obliqua.interfaces]]` on viscosity, porosity or permeability reads that profile to sort the layers into phases, whatever the model.
-- `fluid1d` takes the melt viscosity from `visc_l` in the configuration, not from `visc`.
-- `interp` reads no profile itself: it spreads the heating at the boundaries of its neighbouring segments.
+- `solid1d-equil-relax` gives the fully relaxed (equilibrium) tide, so it reads no modulus or viscosity.
+- `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`, and for `fluid1d` also the melt viscosity `visc_l` instead of `visc`.
+- `interp` reads no material profile: it spreads the heating at the boundaries of its neighbouring segments over its own layers.
 
 The table comes from `Obliqua.MODEL_INPUTS`, and `test/test_model_inputs.jl` checks it: a 10 % change in a marked profile changes the output, and NaN in all the others leaves it bit-identical.
 

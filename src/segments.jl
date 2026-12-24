@@ -34,23 +34,24 @@ const MODEL_INFO = Dict(
 """
     MODEL_INPUTS
 
-Profiles of `run_tides` that each model reads when it is the only model configured, besides `rho` and `radius`, which
-every model reads. A model ignores the other profiles, so they may hold zeros, unless an interface of the configuration
-sorts the layers by them (viscosity, porosity or permeability). `fluid1d` takes the melt viscosity from
-`visc_l` in the configuration, and `interp` spreads the heating of its neighbouring segments. The table of inputs in
-the documentation is rendered from this list, and `test_model_inputs.jl` checks every entry.
+Profiles of `run_tides` that each model reads when it is the only model configured. Every model reads `rho` (the
+heating profile is returned per unit mass) and `radius`. A model ignores the other profiles, so they may hold zeros,
+unless an interface of the configuration sorts the layers by them (viscosity, porosity or permeability). `fluid1d`
+takes the melt viscosity from `visc_l` in the configuration, and `interp` spreads the heating of its neighbouring
+segments. The table of inputs in the documentation is rendered from this list, and `test_model_inputs.jl` checks every
+entry.
 """
 const MODEL_INPUTS = Dict(
-    "solid0d"             => (:visc, :shear),
-    "solid1d"             => (:visc, :bulk_visc, :shear, :bulk),
-    "solid1d-relax"       => (:visc, :bulk_visc, :shear, :bulk),
-    "solid1d-mush"        => (:rho_liq, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
-    "solid1d-mush-relax"  => (:rho_liq, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
-    "solid1d-equil-relax" => (),
-    "fluid0d"             => (),
-    "fluid1d"             => (),
-    "fluid1d-relax"       => (:rho_liq, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
-    "interp"              => (),
+    "solid0d"             => (:rho, :radius, :visc, :shear),
+    "solid1d"             => (:rho, :radius, :visc, :bulk_visc, :shear, :bulk),
+    "solid1d-relax"       => (:rho, :radius, :visc, :bulk_visc, :shear, :bulk),
+    "solid1d-mush"        => (:rho, :rho_liq, :radius, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
+    "solid1d-mush-relax"  => (:rho, :rho_liq, :radius, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
+    "solid1d-equil-relax" => (:rho, :radius),
+    "fluid0d"             => (:rho, :radius),
+    "fluid1d"             => (:rho, :radius),
+    "fluid1d-relax"       => (:rho, :rho_liq, :radius, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm),
+    "interp"              => (:rho, :radius),
 )
 
 # models that solve the whole column, core to surface

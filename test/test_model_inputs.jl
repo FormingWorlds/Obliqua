@@ -5,7 +5,7 @@
 using Test
 using Obliqua
 
-const INP_PROFILES = (:rho_liq, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm)
+const INP_PROFILES = (:rho, :rho_liq, :radius, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm)
 
 """Two-layer mantle with a porous top layer; the fluid models get a fluid viscosity."""
 inp_profiles(phase) = (rho = [3300.0, 3234.0], rho_liq = [3300.0, 2640.0], radius = [700e3, 1521.6e3, 1821.6e3],
@@ -37,9 +37,10 @@ function inp_run(a, cfg)
 end
 
 @testset "model inputs" begin
-    # every model with a solver has an entry (veitchii has none in this version), and only profiles of run_tides
+    # every model with a solver has an entry (veitchii has none in this version), and only profiles of run_tides,
+    # among them the density and the radii that every model reads
     @test issetequal(keys(Obliqua.MODEL_INPUTS), setdiff(keys(Obliqua.MODEL_INFO), ("none", "veitchii")))
-    @test all(v -> v ⊆ INP_PROFILES && allunique(v), values(Obliqua.MODEL_INPUTS))
+    @test all(v -> v ⊆ INP_PROFILES && allunique(v) && (:rho, :radius) ⊆ v, values(Obliqua.MODEL_INPUTS))
 
     # interp spreads the heating of its neighbours: alone it has none, so its entry is checked by the list above only
     for model in sort(setdiff(collect(keys(Obliqua.MODEL_INPUTS)), ["interp"]))
@@ -48,7 +49,8 @@ end
         reads = Obliqua.MODEL_INPUTS[model]
         y0 = inp_run(a, cfg)
         @test all(x -> all(isfinite, x), y0)
-        # a listed profile changes the output (10 % less melt density and drained modulus keeps both valid)
+        # a listed profile changes the output (10 % less melt density and drained modulus keeps both valid; 10 % larger
+        # radii scale the whole planet)
         for x in reads
             changed = merge(a, (x => (x in (:rho_liq, :bulkd) ? 0.9 : 1.1) .* getfield(a, x),))
             @test !isequal(inp_run(changed, cfg), y0)
