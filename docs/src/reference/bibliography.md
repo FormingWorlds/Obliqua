@@ -14,10 +14,10 @@ Journal of Geophysical Research, Planets, 128, e2022JE007700.
 
 McKenzie, D. (1984).
 [*The Generation and Compaction of Partially Molten Rock*](https://doi.org/10.1093/petrology/25.3.713).
-Journal of Petrology, 25, 713 to 765.
+Journal of Petrology, 25(3), 713-765.
 
 ## Fluid tides
 
 Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T. and Laskar, J. (2025).
-[*Tides on Lava Worlds*](https://doi.org/10.3847/1538-4357/ad9b93).
-The Astrophysical Journal, 979, 133.
+[*Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth-Moon System*](https://doi.org/10.3847/1538-4357/ad9b93).
+The Astrophysical Journal, 979(2), 133.

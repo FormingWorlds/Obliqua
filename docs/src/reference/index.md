@@ -42,7 +42,8 @@ core-inertia-aware solver.
   stable.
 - [Solid-Phase - solid1d-mush](@ref) and
   [Solid-Phase - solid1d-mush-relax](@ref) — their poro-viscoelastic
-  extensions, for a mantle with a partially molten layer.
+  extensions, for a mantle with a partially molten layer. Their inputs
+  are on the page [Melt density and permeability](melt.md).
 - [Solid-Phase (Equilibrium) - solid1d-equil-relax](@ref) — the reduced,
   two-component equilibrium-tide limit used automatically at very low
   forcing frequencies.

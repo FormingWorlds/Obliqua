@@ -7,11 +7,10 @@ This page covers how to work with the main `Obliqua.run_tides` function within O
 
 ### Loading dummy interior data
 
-The example uses a mantle profile from `res/interior_data`.
-The JSON file supplies the orbital parameters, material properties and number of calculation points (`ncalc`).
-The Julia code below calculates the drained bulk modulus and permeability.
-
-Load the interior data using the `Obliqua.load` module. For example, to load the `test_mantle_mush_full_test.json` data file, use the following command:
+Run the code on this page from the root of the Obliqua repository with `julia --project=.`.
+The example uses the mantle profile `test_mantle_mush_full_test.json` from `res/interior_data`.
+The file supplies the orbital parameters, material properties and number of calculation points (`ncalc`).
+Load it with the `Obliqua.load` module:
 
 ```julia
 using Obliqua
@@ -41,23 +40,28 @@ omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
 ### Input parameters
 
 Supply the positional arguments in the order of the call below.
-The orbit specifies the orbital and spin angular frequencies (rad/s), eccentricity, semi-major axis (m) and mass of the central body (kg).
 For a mantle with ``N`` layers, supply ``N+1`` boundary radii in metres from the core to the surface.
 Each material array contains ``N`` layer values.
 
 | Argument | Quantity | Unit |
 |:--|:--|:--|
+| `omega`, `axial` | Orbital and spin angular frequency | rad/s |
+| `ecc` | Eccentricity | 1 |
+| `sma` | Semi-major axis | m |
+| `S_mass` | Mass of the central body | kg |
 | `rho` | Bulk density | kg/m³ |
+| `radius` | Layer boundaries | m |
 | `visc`, `bulk_visc` | Shear and bulk viscosity | Pa s |
 | `shear`, `bulk` | Shear and grain bulk moduli | Pa |
 | `bulkd`, `bulk_liq` | Drained and melt bulk moduli | Pa |
 | `phi` | Melt fraction by volume | 1 |
 | `perm` | Darcy permeability | m² |
+| `cfg` | Configuration from `Obliqua.open_config` | |
 | `rho_liq` | Intrinsic melt density, a keyword for models with melt flow | kg/m³ |
 
 ### Running Obliqua
 
-Use the interior arrays from the example above.
+The code below calculates the permeability and the drained bulk modulus from the arrays above and calls `run_tides`.
 
 ```julia
 cfg = Obliqua.open_config("res/config/all_options.toml")
@@ -75,7 +79,8 @@ power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
 ```
 
 A zero `bulk_visc` selects the default bulk viscosity.
-This model has no melt flow and ignores `bulk_liq`.
+Julia then warns that `bulk_visc` is not positive, which is expected here.
+The file `all_options.toml` selects `solid1d-relax`, `interp` and `fluid1d`, which have no melt flow and ignore `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 The example writes `out/<timestamp>_obliqua.nc` under the current directory.

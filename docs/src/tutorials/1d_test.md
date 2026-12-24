@@ -2,7 +2,7 @@
 
 # One-dimensional test case: The Earth
 
-This is an advanced test case to demonstrate the use of Obliqua for a one-dimensional model of the Earth. We will create a basic data lookup table for the Earth's tidal ``k``-Love number response, and map out the radial distribution of thedissipative tidal response. 
+This is an advanced test case to demonstrate the use of Obliqua for a one-dimensional model of the Earth. We will create a basic data lookup table for the Earth's tidal ``k``-Love number response, and map out the radial distribution of the tidal dissipation. 
 
 ---
 
@@ -109,7 +109,7 @@ Create it in the `res/config` directory of the Obliqua package and name it `eart
 
 ### Running the test case
 
-With these files in place, we can now run the test case. The following code snippet demonstrates how to do this.
+With these files in place, we can now run the test case. Save the code below as `run_earth.jl` in the root directory of the Obliqua package.
 
 ```julia
 using Obliqua
@@ -138,7 +138,8 @@ power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
 ```
 
 A zero `bulk_visc` selects the default bulk viscosity.
-This model has no melt flow and ignores `bulk_liq`.
+Julia then warns that `bulk_visc` is not positive, which is expected here.
+None of `solid1d-relax`, `interp` and `fluid1d` has melt flow, so they ignore `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 !!! check 
@@ -167,17 +168,15 @@ julia --project run_earth.jl
 At this point, the function will return several outputs in the terminal:
 
 ```bash
-[ Info: Loading interior from JSON file: res/interior_data/1d_test_earth.json
+[ Info: Loading interior from JSON file: /path/to/Obliqua/res/interior_data/1d_test_earth.json
 [ Info: Using configuration 'Earth'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
-[ Info: Smoothing complex modulus profiles to avoid sharp jumps in viscosity...
-[ Info: Smoothing between indices 15 and 20 (r = 3.14531757e6 to 3.21782745e6 m)
-[ Info: Writing results to /home/marijn/LovePy/fwlLove.jl/out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.4659699632690844e14
-[ Info: Obtained bulk heating: 2.4659699632690838e14
+[ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
+[ Info: Expected bulk heating: 2.880751961950589e14
+[ Info: Obtained bulk heating: 2.880751961950589e14
 ```
 
-First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Next, the complex modulus profiles are smoothed to avoid sharp jumps in viscosity, which can cause numerical instabilities. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
+First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 

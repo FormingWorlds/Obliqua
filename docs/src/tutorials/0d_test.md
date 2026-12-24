@@ -32,7 +32,20 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 }
 ```
 
-The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
+| Key | Meaning | Unit |
+|:--|:--|:--|
+| `omega`, `axial` | Orbital and axial rotation frequency | rad/s |
+| `ecc` | Orbital eccentricity | 1 |
+| `sma` | Semi-major axis | m |
+| `S_mass` | Mass of the central body | kg |
+| `density` | Density of the solid mantle, then of the molten crust | kg/m³ |
+| `radius` | Outer radius of the iron core, the solid mantle and the molten crust | m |
+| `visc` | Viscosity of the 2 layers | Pa s |
+| `shear`, `bulk` | Shear and bulk modulus of the 2 layers | Pa |
+| `phi` | Melt fraction of the 2 layers | 1 |
+| `ncalc` | Number of calculation points, not used by the script below | 1 |
+
+The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
 
 ---
 
@@ -155,7 +168,8 @@ power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
 ```
 
 A zero `bulk_visc` selects the default bulk viscosity.
-This model has no melt flow and ignores `bulk_liq`.
+Julia then warns that `bulk_visc` is not positive, which is expected here.
+Neither `solid0d` nor `fluid0d` has melt flow, so they ignore `bulk_liq`.
 For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
 
 !!! check 
