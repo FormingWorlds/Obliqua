@@ -107,7 +107,7 @@ end
     @test_throws "rho_liq" prep(two_phase=true)
     for bad in (nothing, true, 2800., [3000.], [1.,2.,3.], ["3000","2800"],
                 Any[3000.,true], [NaN,2800.], [3000.,Inf], [0.,2800.], [3000.,-1.],
-                [3000.,12400.], [3000.,nextfloat(12400.)])
+                [3000.,12400.], [3000.,nextfloat(12400.)], [3000.,big"1e-400"])
         @test_throws ArgumentError prep(two_phase=true,rho_liq=bad)
     end
     @test_throws ArgumentError Obliqua.common.melt_densities([floatmax()], [0.5], [1.])
@@ -322,12 +322,18 @@ end
         opts = (; lid, shoot, heat=true, porosity_thresh=0.)
         dry = porous_tide(2640., 0., -Inf, 0.5, 1e10; opts...)
         @test porous_tide(2640., 0., -4, 0.5, 1e10; opts...) == dry
+        # Melt flows in a layer with a melt fraction equal to the threshold.
+        porous = porous_tide(2640., 0.01, -4, 0.5, 1e10; opts...)
+        @test porous_tide(2640., 0.01, -4, 0.5, 1e10; opts..., porosity_thresh=0.01) == porous
+        @test imag(first(porous)) < 0
     end
     args = ([3300.], [700e3, 1821.6e3], [1e21], [1e21], [6e10], [2e11], [1e11], [1e10], [0.1])
-    for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.], [true], ["0.1"], [nothing], [big"1e400"])
+    for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.], [true], ["0.1"], [nothing],
+                 [big"1e400"], [-big"1e-400"])
         @test_throws ArgumentError Obliqua.interior.prepare_profiles(
             args..., perm; two_phase=true, rho_liq=[2640.])
     end
+    @test Obliqua.interior.prepare_profiles(args..., [NaN]).ρ == [3300.]     # no melt flow, no use of perm
     # The solvers check a permeability that does not pass through prepare_profiles.
     x, z = [complex(2e11)], [complex(0.)]
     core = (4π/3*700e3^3*7640., 7640., complex(0.), complex(2e11))
