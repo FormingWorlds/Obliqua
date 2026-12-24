@@ -312,6 +312,8 @@ With a `work` (`ColumnWork`) the matrices of the solve come from it and stay val
 Dict from degree to such (`gas_heating`), solved with the tidal forcing of the forced degrees (none with
 `forced = Int[]`); it enters the sweep as gap right-hand sides (`gas_rhs`) and the top rows. The returned `heating`
 holds it per block; `ks` then are the potentials at R of the whole response less the unit tidal forcing.
+`forced` (the unit-forced degrees, default [n]) applies to `degrees` and to a given `chain` alike (`Int[]` for heating
+alone); give `degrees` or `chain`, not both.
 
 # Returns
 NamedTuple: `k`, `h` (Love numbers at R), `y` (8 x N physical node profiles, standard order U, V, y3, y4, Phi, Psi,
@@ -328,7 +330,9 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))
     check_option("face_solve", "elimination", elimination, (:auto, :henyey, :pivoted))
     check_option("face_solve", "core_route", core_route, (:auto, :ic, :interface))
-    ch = chain !== nothing ? chain : degrees === nothing ? Chain(n) : Chain(degrees, forced === nothing ? [n] : forced)
+    check_arg(chain === nothing || degrees === nothing, "face_solve: give degrees or chain, not both")
+    ch = chain === nothing ? Chain(something(degrees, [n]), something(forced, [n])) :
+         forced === nothing ? chain : with_forced(chain, forced)
     fg = fs.grid; N = length(fg.r)
     heat = gas_heating(heating, ch, n)
     check_arg(heat === nothing || has_gas(fs), "face_solve: heating needs a gas piece (with_gas)")

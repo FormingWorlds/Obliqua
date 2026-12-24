@@ -391,6 +391,17 @@ reldiff(a, b) = abs(a - b) / abs(b)
         @test reldiff(h2.ratio, rh) < 1e-7                                              # measured 2e-9
         @test abs(h4.ratio - (-2.7900111370110903 - 16.536616973317518im)) / abs(rh) < 1e-7
         @test reldiff(h2.k_g, 0.00035896621741126483 + 0.004323220919421264im) < 1e-6
+        # `forced` replaces the forced degrees of a given chain (it was ignored, so the degree-2 tide stayed on):
+        # heating alone equals the hand-built unforced chain, no forcing gives no response, and moving the tide to
+        # degrees 2 and 4 gives the sum of the two single-degree tides
+        hf = GF.face_solve(c, 2; cell_rule = :simpson, chain = ch, forced = Int[], heating = Dict(2 => (J = J,)))
+        @test hf.ks == sh.ks && hf.z == sh.z
+        nf = GF.face_solve(c, 2; cell_rule = :simpson, chain = ch, forced = Int[])
+        @test all(iszero, nf.ks) && all(iszero, nf.z[end])
+        k24, k4 = (GF.face_solve(c, 2; cell_rule = :simpson, chain = ch, forced = f).ks for f in ([2, 4], [4]))
+        # to the rounding of k = Phi - 1, about 1e-11 of the unit forcing (two eliminations differ as much)
+        @test maximum(abs, k24 .- (sol.ks .+ k4)) < 1e-9                               # measured 1.1e-11
+        @test maximum(abs, k4 .- sol.ks) > 0.1 * maximum(abs, sol.ks)                 # the tide did move
         # the height of the top hardly matters (cooling damps what reaches it): the top per degree moved the ratio by
         # 17 % from x_top 15 to 20, the reference by 1.4e-3
         c20 = rot(20.0)
@@ -450,5 +461,12 @@ reldiff(a, b) = abs(a - b) / abs(b)
         @test_throws ArgumentError GF.face_solve(cg, 2; heating = (Jx = x -> 1.0,))
         @test_throws ArgumentError GF.face_solve(cg, 2; heating = (J = 1e-4,))
         @test_throws ArgumentError GF.face_solve(cg, 2; heating = x -> 1.0)
+        # forced degrees: a degree of the chain, and degrees or chain, not both; without degrees, `forced` still counts
+        cr = GF.rotating_chain(2, 2, 4; Ω = 0.5σL)
+        @test_throws ArgumentError GF.face_solve(cg, 2; chain = cr, forced = [3])         # 3 is toroidal
+        @test_throws ArgumentError GF.face_solve(cg, 2; chain = cr, degrees = [2, 4])
+        @test GF.face_solve(cg, 2; forced = Int[], heating = (Q_s = 1.0,)).k ==
+              GF.face_solve(cg, 2; degrees = [2], forced = Int[], heating = (Q_s = 1.0,)).k
+        @test all(iszero, GF.face_solve(cg, 2; forced = Int[]).z[end])
     end
 end

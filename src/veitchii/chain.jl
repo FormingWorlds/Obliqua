@@ -56,6 +56,14 @@ as_chain(c::Chain) = c
 nblocks(ch::Chain) = length(ch.degrees)
 
 """
+    with_forced(ch, forced) -> Chain
+
+The chain `ch` with the unit-forced degrees `forced` instead of its own (`Int[]` for a solve under heating alone).
+"""
+with_forced(ch::Chain, forced::AbstractVector{<:Integer}) =
+    Chain(ch.degrees, forced; tdeg = ch.tdeg, Ω = ch.Ω, m = ch.m, full = ch.full, cor_classes = ch.cor_classes)
+
+"""
     block_layout(cls, ch) -> (offs, Mb, M, upper, lower, toffs)
 
 Layout of a node of class `cls` carrying the chain `ch`: spheroidal block offsets, block size, node size, the upper
