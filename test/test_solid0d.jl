@@ -66,13 +66,14 @@ using Obliqua.solid0d
         η, K, nul = fill(1e20, 3), fill(1.3e11, 3), zeros(3)   # viscosity [Pa s], bulk modulus [Pa], no melt
 
         # Orbit at 1e-5 rad/s for the shear moduli `μ` [Pa] and the spin [rad/s]
-        function tides(μ; spin=1.2e-5, ecc=0.1, m=[0, 2])
+        function tides(μ; spin=1.2e-5, ecc=0.1, m=[0, 2], rheology="andrade")
             cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
             ob = cfg["orbit"]["obliqua"]
             ob["module_solid"] = "solid0d"
             ob["module_mushy"] = ob["module_fluid"] = "none"
             ob["m"] = m
             ob["s_min"] = ob["s_max"] = "none"
+            ob["material_mu"] = rheology
             mktempdir() do dir
                 cfg["params"]["out"]["path"] = dir
                 Obliqua.run_tides(1e-5, spin, ecc, 1.1e10, 2e30, ρ, r, η, η, μ, K, K, nul, nul, nul, cfg)
@@ -99,7 +100,9 @@ using Obliqua.solid0d
         end
 
         @testset "NaN in the static mode alone" begin
-            @test_throws r"row 1, .*\(2, 2, 2\).* 0\.0 rad/s" tides([NaN, 6e10, 6e10]; spin=1e-5, ecc=0.0, m=[2])
+            # An elastic modulus keeps the NaN at zero frequency; Andrade relaxes to zero there.
+            nan_shell() = tides([NaN, 6e10, 6e10]; spin=1e-5, ecc=0.0, m=[2], rheology="elastic")
+            @test_throws r"row 1, .*\(2, 2, 2\).* 0\.0 rad/s" nan_shell()
         end
     end
 
