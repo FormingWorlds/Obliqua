@@ -1,5 +1,6 @@
 using Test
 using LinearAlgebra
+using NCDatasets
 using Obliqua
 using Obliqua.constants
 using Obliqua.solid0d
@@ -40,6 +41,48 @@ using Obliqua.solid0d
         k2_T_el, k2_L_el = compute_solid_lovenumbers(μc_elastic, mass_tot, R, n2)
         @test imag(k2_T_el) == 0.0
         @test imag(k2_L_el) == 0.0
+    end
+
+    @testset "Hill mean with a relaxed shell" begin
+        r = [1e6, 2e6, 3e6]
+        μ = complex(5e10, 2e8)
+        # The shells occupy 7/26 and 19/26 of the volume.
+        relaxed = mean_cmu([zero(μ), μ], r)
+        @test relaxed ≈ (19/52) * μ
+        @test mean_cmu([μ, zero(μ)], r) ≈ (7/52) * μ
+        @test iszero(mean_cmu(zeros(ComplexF64, 2), r))
+        @test mean_cmu([1e-14 * μ, μ], r) ≈ relaxed rtol=1e-12
+        @test mean_cmu(fill(1e-20 * μ, 2), r) ≈ 1e-20 * μ
+    end
+
+    @testset "Static tide and tidal work on an eccentric orbit" begin
+        cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
+        ob = cfg["orbit"]["obliqua"]
+        ob["module_solid"] = "solid0d"
+        ob["module_mushy"] = ob["module_fluid"] = "none"
+        ob["m"] = [0, 2]
+        ob["s_min"] = ob["s_max"] = "none"
+
+        r = [3e6, 4e6, 5e6, 6e6]
+        ρ = [4500.0, 4200.0, 3800.0]
+        η, μ, K = fill(1e20, 3), fill(6e10, 3), fill(1.3e11, 3)
+        z = zeros(3)
+        mktempdir() do dir
+            cfg["params"]["out"]["path"] = dir
+            heat, work, modes, σ, k = Obliqua.run_tides(
+                1e-5, 1.2e-5, 0.1, 1.1e10, 2e30, ρ, r, η, z, μ, K, K, z, z, z, cfg
+            )
+            i = only(findall(==((2, 0, 0)), modes))
+            @test iszero(σ[i])
+            @test all(isfinite, k)
+            @test k[i] == 1.5
+            NCDataset(joinpath(dir, "0_obliqua.nc")) do ds
+                @test all(iszero, ds["P_T_s_prf"][i, :])
+            end
+            mass = (4π / 3) .* diff(r.^3) .* ρ
+            @test isfinite(work) && work > 0
+            @test dot(heat, mass) ≈ work rtol=1e-10
+        end
     end
 
     @testset "mean_cmu (Hill-Averaging)" begin
