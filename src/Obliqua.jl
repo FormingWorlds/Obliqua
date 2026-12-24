@@ -524,10 +524,8 @@ module Obliqua
         # get gravity at each layer
         g = solid1d.get_g(rr, ρ, m_core)
 
-        # compute mass of each layer and total mass of planet
-        dm    = m_core + sum(4/3 * π * ρ .* diff(r.^3))
-        M_enc = cumsum(dm) .+ m_core    # cumulative mass of planet
-        M_tot = M_enc[end]              # total mass of planet
+        # total mass of the planet, as in the relaxation solvers: the mass scale of the non-dimensional equations
+        _, M_tot = solid1d.common.get_g(r, ρ, m_core)
 
         # get non-dimensionalization scales
         if optimize_scales
@@ -800,10 +798,8 @@ module Obliqua
         # get gravity at each layer
         g = solid1d_mush.get_g(rr, ρ, m_core)
 
-        # compute mass of each layer and total mass of planet
-        dm    = m_core + sum(4/3 * π * ρ .* diff(r.^3))
-        M_enc = cumsum(dm) .+ m_core    # cumulative mass of planet
-        M_tot = M_enc[end]              # total mass of planet
+        # total mass of the planet, as in the relaxation solvers: the mass scale of the non-dimensional equations
+        _, M_tot = solid1d_mush.common.get_g(r, ρ, m_core)
 
         # get non-dimensionalization scales
         if optimize_scales

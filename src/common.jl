@@ -590,7 +590,7 @@ module common
 
     Compute the radial gravity structure associated with a density profile `r` at intervals given by `r`.
 
-    Note: exclusively used with relaxation method discretization.
+    The relaxation solvers use it on their grid; the shooting solvers take only the total mass from it.
     # Arguments
     - `r::Array{prec,1}`               : 1D array of layer boundaries. 
     - `ρ::Array{prec,1}`               : 1D array of layer densities. The length of `ρ` must be equal to the number of columns in `r`.
