@@ -2,7 +2,7 @@ using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
 """
 Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
-heating profile in W/m³. The porous layer has the melt density `f`, melt fraction `φ`, Biot coefficient `α`, melt
+heating profile in W/m³. The porous layer has the melt density `f`, porosity (melt volume fraction) `φ`, Biot coefficient `α`, melt
 bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s, so `logmob` is also the log10
 mobility. The layer lies at the surface or, with `lid`, below 20 km of rock. The relaxation solver gives the result, or
 the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only).
@@ -65,20 +65,21 @@ end
 @testset "Tidal Love number of a buried porous layer" begin
     data = readdlm(joinpath(@__DIR__, "data", "lntools.csv"), ',', Float64; skipstart=1)
     @test size(data) == (72, 7)
-    errors = Matrix{Float64}(undef, size(data, 1), 4)
+    love = Matrix{Float64}(undef, size(data, 1), 4)    # Re and Im of k: solid1d-mush-relax, then fluid1d-relax
     for (i, (α, Kl, φ, m, f, kr, ki)) in enumerate(eachrow(data))
         @testset "ρl=$f, φ=$φ, log10 mobility=$m, α=$α, Kl=$Kl GPa" begin
-            k = porous_tide(f, φ, m, α, Kl*1e9)
             tol = m == -2 ? 0.03 : 0.01
-            for x in (k, porous_tide(f, φ, m, α, Kl*1e9; column=true))
+            ks = (porous_tide(f, φ, m, α, Kl*1e9), porous_tide(f, φ, m, α, Kl*1e9; column=true))
+            for x in ks
                 @test real(x) ≈ kr rtol=0.005
                 @test imag(x) ≈ ki rtol=tol
             end
-            errors[i, :] .= (f, m, abs(real(k)/kr - 1), abs(imag(k)/ki - 1))
+            love[i, :] .= (real(ks[1]), imag(ks[1]), real(ks[2]), imag(ks[2]))
         end
     end
     if haskey(ENV, "OBLIQUA_PLOT_DIR")
-        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "errors.csv"), errors, ',')
+        # the LNTools cases followed by the Love numbers of both solvers, for test/porous_plots.py
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "love.csv"), hcat(data, love), ',')
     end
 end
 

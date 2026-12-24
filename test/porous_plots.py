@@ -11,6 +11,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.lines import Line2D
 from proteus_mpl.validation import save
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,39 +29,83 @@ def check_legend(fig, legend):
 
 
 def love(data):
-    """Plot peak relative errors for each mobility and melt density.
+    """Plot the Love number of both solvers and of LNTools, and the largest relative errors.
 
-    The columns of `data` are the melt density (kg/m³), the log10 mobility and the relative errors of the
-    real and imaginary parts. The limits (%) are the tolerances in `test_two_phase.jl`.
+    The columns of `data` are those of `test/data/lntools.csv` (Biot coefficient, melt modulus in GPa, porosity,
+    log10 mobility, melt density in kg/m³, Re k and Im k of LNTools), then Re k and Im k of solid1d-mush-relax and
+    of fluid1d-relax. The top panels show the 12 cases with alpha = 0.99 and a melt modulus of 1 GPa; the bottom
+    panels take the largest error over all cases. The limits (%) are the tolerances
+    in `test_two_phase.jl`.
     """
     plt.rcParams["svg.fonttype"] = "none"
-    fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.1))
-    fig.subplots_adjust(left=0.105, right=0.97, top=0.73, bottom=0.21, wspace=0.29)
+    # φ, superscripts and subscripts come from the fallback font
+    plt.rcParams["font.family"] = list(
+        dict.fromkeys([*plt.rcParams["font.family"], "DejaVu Sans"])
+    )
+    fig, axes = plt.subplots(
+        2, 2, figsize=(7.6, 6.4), sharex=True, gridspec_kw={"height_ratios": [2, 1]}
+    )
+    fig.subplots_adjust(
+        left=0.11, right=0.97, top=0.85, bottom=0.095, hspace=0.12, wspace=0.3
+    )
     powers = np.arange(-5, -1)
-    for j, ax in enumerate(axes):
-        for density, symbol in zip([3300, 2970, 2640], "os^", strict=True):
-            worst = []
-            for exponent in powers:
-                group = data[(data[:, 0] == density) & (data[:, 1] == exponent)]
-                assert group.shape == (6, 4)
-                worst.append(100 * group[:, 2 + j].max())
-            ax.plot(10.0**powers, worst, marker=symbol, label=f"{density} kg/m$^3$")
+    mobility = 10.0**powers
+    densities = (3300, 2970, 2640)
+    colours = [f"C{i}" for i in range(len(densities))]
+    shown = (data[:, 0] == 0.99) & (data[:, 1] == 1)
+    for density, colour in zip(densities, colours, strict=True):
+        for phi, style in ((0.1, "-"), (0.3, "--")):
+            case = data[shown & (data[:, 4] == density) & (data[:, 2] == phi)]
+            case = case[np.argsort(case[:, 3])]
+            assert np.array_equal(case[:, 3], powers)
+            for j, sign in ((0, 1), (1, -1)):
+                ax = axes[0, j]
+                ax.plot(mobility, sign * case[:, 7 + j], style, color=colour)
+                ax.plot(
+                    mobility, sign * case[:, 5 + j], "o", mfc="none", color=colour, ms=6
+                )
+    axes[0, 0].set_ylabel("Re k₂")
+    axes[0, 1].set_ylabel("−Im k₂")
+    axes[0, 1].set_yscale("log")
+    for j in range(2):
+        for col, marker, name in (
+            (7, "s", "solid1d-mush-relax error"),
+            (9, "x", "fluid1d-relax error"),
+        ):
+            error = np.abs(data[:, col + j] / data[:, 5 + j] - 1)
+            worst = [100 * error[data[:, 3] == p].max() for p in powers]
+            axes[1, j].plot(
+                mobility, worst, marker=marker, color="0.3", ls="none", ms=5, label=name
+            )
         limits = [1, 1, 1, 3] if j else [0.5] * 4
-        ax.plot(
-            10.0**powers, limits, linestyle="none", marker="_", ms=14, label="Limit"
+        axes[1, j].plot(
+            mobility,
+            limits,
+            ls="none",
+            marker="_",
+            ms=14,
+            color="C3",
+            label="Test limit",
         )
-        ax.set(
-            xscale="log",
-            title=["Real part", "Imaginary part"][j],
-            ylim=(0, max(limits) * 1.12),
-        )
+        axes[1, j].set_ylim(0, max(limits) * 1.15)
+        axes[1, j].set_xscale("log")
+        axes[1, j].set_xticks(mobility)
+    axes[1, 0].set_ylabel("Largest error (%)")
+    fig.supxlabel("Mobility (m²/(Pa s))", y=0.015, fontsize=11)
+    for ax in axes.flat:
         ax.minorticks_off()
-        ax.set_xticks(10.0**powers)
-    axes[0].set_ylabel("Maximum relative error (%)")
-    fig.supxlabel("Mobility (m$^2$/(Pa s))", y=0.023, fontsize=11)
-    handles, labels = axes[0].get_legend_handles_labels()
+    handles = [
+        Line2D([], [], color=c, label=f"{d} kg/m³")
+        for d, c in zip(densities, colours, strict=True)
+    ]
+    handles += [
+        Line2D([], [], color="0.3", ls="-", label="solid1d-mush-relax, φ = 0.1"),
+        Line2D([], [], color="0.3", ls="--", label="solid1d-mush-relax, φ = 0.3"),
+        Line2D([], [], color="0.3", marker="o", mfc="none", ls="none", label="LNTools"),
+    ]
+    handles += axes[1, 0].get_legend_handles_labels()[0]
     leg = fig.legend(
-        handles, labels, loc="upper center", ncol=4, frameon=False, fontsize=10
+        handles=handles, loc="upper center", ncol=3, frameon=False, fontsize=9
     )
     check_legend(fig, leg)
     return fig
@@ -95,12 +140,12 @@ def darcy(data):
 
 def render(folder):
     """Render the light and dark plots from the output of the Julia tests."""
-    errors = np.loadtxt(folder / "errors.csv", delimiter=",", ndmin=2)
+    love_data = np.loadtxt(folder / "love.csv", delimiter=",", ndmin=2)
     perm = np.loadtxt(folder / "permeability.csv", delimiter=",", ndmin=2)
-    assert errors.shape == (72, 4) and perm.shape[1] == 3
-    assert np.isfinite(errors).all() and np.all(perm > 0)
+    assert love_data.shape == (72, 11) and perm.shape[1] == 3
+    assert np.isfinite(love_data).all() and np.all(perm > 0)
     paths = save(
-        lambda: love(errors),
+        lambda: love(love_data),
         "porous",
         OUT,
         test_id="Tidal Love number of a buried porous layer",
