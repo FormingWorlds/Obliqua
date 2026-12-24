@@ -70,7 +70,7 @@ using Obliqua.solid0d
         mktempdir() do dir
             cfg["params"]["out"]["path"] = dir
             heat, work, modes, σ, k = Obliqua.run_tides(
-                1e-5, 1.2e-5, 0.1, 1.1e10, 2e30, ρ, r, η, z, μ, K, K, z, z, z, cfg
+                1e-5, 1.2e-5, 0.1, 1.1e10, 2e30, ρ, r, η, η, μ, K, K, z, z, z, cfg
             )
             i = only(findall(==((2, 0, 0)), modes))
             @test iszero(σ[i])

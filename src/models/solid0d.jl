@@ -79,7 +79,7 @@ module solid0d
         μV = sum(f .* μc)
 
         # Reuss average (uniform stress)
-        μR = inv(sum(f ./ μc))
+        μR = any(iszero, μc) ? zero(precc) : inv(sum(f ./ μc))
 
         # Hill average
         mean_μc = 0.5 * (μV + μR)

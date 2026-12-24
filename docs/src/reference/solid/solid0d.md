@@ -16,6 +16,8 @@ $$\mu_V = \sum_{i} f_i \mu_i^*, \quad \mu_R = \left( \sum_{i} \frac{f_i}{\mu_i^*
 
 $$\bar{\mu}^* = \frac{1}{2} \left( \mu_V + \mu_R \right)$$
 
+As the shear modulus of any shell tends to zero, its contribution to the sum of compliances grows without bound. At zero shear modulus, `solid0d` therefore sets ``\mu_R = 0`` and uses ``\bar{\mu}^* = \mu_V/2``.
+
 ---
 
 ### Dimensionless Rigidity
