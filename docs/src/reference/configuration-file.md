@@ -188,7 +188,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
-| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
+| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt volume fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
 | `porosity_thresh` | float | Percolation threshold, at which there is a first-order transition from fully connected to fully isolated pore space [dimensionless]. |
 
 ```@raw html

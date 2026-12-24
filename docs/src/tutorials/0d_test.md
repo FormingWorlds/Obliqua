@@ -17,40 +17,35 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 
 ```json
 {
-    "omega": 1.0e-06,       // Orbital frequency in rad/s
-    "axial": 1.0e-06,       // Axial rotation frequency in rad/s
-    "ecc": 0.1,             // Orbital eccentricity
-    "sma": 1.82e7,          // Semi-major axis in meters
-    "S_mass": 6e24,         // Mass of the central body in kg
-    "density": [            // Radial density profile in kg/m^3
-        3500.0,             // Solid mantle density
-        3500.0              // Molten crust density
-    ],
-    "radius": [             // Radial radius profile in meters
-        480000.0,           // Radius of the iron core in meters
-        995613.0,           // Radius of the solid mantle in meters
-        1650000.0           // Radius of the molten crust in meters (i.e. the surface)
-    ],
-    "visc": [               // Viscosity profile in Pa.s
-        1e22,               // Viscosity of the solid mantle in Pa.s
-        1e2                 // Viscosity of the molten crust in Pa.s
-    ],
-    "shear": [              // Shear modulus profile in Pa
-        65857968278.256905, // Shear modulus of the solid mantle in Pa
-        10.0                // Shear modulus of the molten crust in Pa
-    ],
-    "bulk": [               // Bulk modulus profile in Pa
-        147739735943.7933,  // Bulk modulus of the solid mantle in Pa
-        1000000000.0        // Bulk modulus of the molten crust in Pa
-    ],
-    "phi": [                // Porosity profile (dimensionless)
-        0.0,                // Porosity of the solid mantle (dimensionless)
-        1.0                 // Porosity of the molten crust (dimensionless
-    ]
+    "omega": 1e-06,
+    "axial": 1e-06,
+    "ecc": 0.1,
+    "sma": 18200000.0,
+    "S_mass": 6e+24,
+    "density": [3500.0, 3500.0],
+    "radius": [480000.0, 995613.0, 1650000.0],
+    "visc": [1e+22, 100.0],
+    "shear": [65857968278.256905, 10.0],
+    "bulk": [147739735943.7933, 1000000000.0],
+    "phi": [0.0, 1.0],
+    "ncalc": 100
 }
 ```
 
-The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
+| Key | Meaning | Unit |
+|:--|:--|:--|
+| `omega`, `axial` | Orbital and axial rotation frequency | rad/s |
+| `ecc` | Orbital eccentricity | 1 |
+| `sma` | Semi-major axis | m |
+| `S_mass` | Mass of the central body | kg |
+| `density` | Density of the solid mantle, then of the molten crust | kg/m³ |
+| `radius` | Outer radius of the iron core, the solid mantle and the molten crust | m |
+| `visc` | Viscosity of the 2 layers | Pa s |
+| `shear`, `bulk` | Shear and bulk modulus of the 2 layers | Pa |
+| `phi` | Porosity (melt volume fraction) of the 2 layers | 1 |
+| `ncalc` | Number of calculation points, not used by the script below | 1 |
+
+The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
 
 ---
 
@@ -149,18 +144,14 @@ With these files in place, we can now run the test case. Create a new Julia scri
 ```julia
 using Obliqua
 
-# Clean up output directory
-rm("out/",force=true,recursive=true)
-if !isdir("out/") && !isfile("out/")
-    mkdir("out/")
-end
-
 # Load configuration
 cfg = Obliqua.open_config("res/config/moon_config.toml")
+cfg["params"]["out"]["path"] = abspath("out")
+mkpath(cfg["params"]["out"]["path"])
 
 # Load interior model
 omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
-    load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
+    Obliqua.load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
 
 # Extract mush zone properties
 perm      = Obliqua.interior.get_permeability(phi, cfg)
@@ -168,10 +159,19 @@ perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
+bulk_visc = zeros(length(rho))
+rho_liq = zeros(length(rho))
+bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, rho_liq, radius, visc, bulk_visc, shear, bulk,
+    bulkd, bulk_liq, phi, perm, cfg
 )
 ```
+
+A zero `bulk_visc` selects the default bulk viscosity.
+Julia then warns that `bulk_visc` is not positive, which is expected here.
+Neither `solid0d` nor `fluid0d` has melt flow, so they ignore `rho_liq` and `bulk_liq`.
+For a [model with melt flow](../reference/rheology.md#Two-phase-layers), supply the melt density in kg/m³ and the melt modulus in Pa.
 
 !!! check 
     The filetree should look like this: 
@@ -215,10 +215,4 @@ Let us now run the `examples/visualize_output.ipynb` notebook to visualize the r
 
 Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is dominant at low frequencies, while the fluid contribution is dominant at high frequencies. This is the expected behaviour for a partially molten Moon. 
 
-```@raw html
-<div style="font-size: 0.85em; color: #777777; border-top: 1px solid #eee; padding-top: 10px; margin-top: 20px;">
-
-Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T., & Laskar, J. (2025). Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth–Moon System. *The Astrophysical Journal*, 979(2), 133. DOI: 10.3847/1538-4357/ad9b93
-
-</div>
-```
+For the tidal response of a planet with a magma ocean, see [Farhat et al. (2025)](../reference/bibliography.md#Fluid-tides).

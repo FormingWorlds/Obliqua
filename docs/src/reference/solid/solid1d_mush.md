@@ -7,6 +7,16 @@ The `solid1d-mush` model also uses the shooting method approach and is in many r
 
 The governing equations are an extension of the `solid1d` model. The additional complexity is handled through two extra variables: the 7th and 8th $y$-functions, representing **pore pressure** and the **radial melt flux** $W = \phi R$ relative to the matrix ($R$ the relative melt displacement), respectively.
 
+For the two-phase inputs (densities, porosity, moduli and permeability), see [Two-phase layers](../rheology.md#Two-phase-layers).
+
+This shooting model permits melt flow only in the top layer of the solid segment.
+It lowers a porosity above 0.3 there to 0.3 without a message and keeps the supplied densities and permeability.
+It treats the deeper layers as solid, uses the grain modulus there and gives no message.
+The top layer deforms at its undrained modulus if its permeability is zero or its porosity is below `porosity_thresh`.
+Its mobility, the permeability divided by the melt viscosity, is tested at 10⁻⁶ and 10⁻⁴ m²/(Pa s).
+In a 300 km layer the solver is unstable below about 10⁻⁷ m²/(Pa s) and can return a wrong Love number without a warning.
+Use `solid1d-mush-relax` for a smaller mobility, a larger porosity or a buried layer.
+
 ### Porous Transitions and Elementary Solutions
 The solver initially treats the system as a $6 \times 6$ problem. When it encounters a porous layer, it updates the elementary solutions by embedding the $3 \times 1$ coefficient set into a $4 \times 1$ matrix and adding a fourth elementary solution vector, $\pmb{y}^{(4)}_n(r_i)$.
 
