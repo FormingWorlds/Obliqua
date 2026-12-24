@@ -296,8 +296,9 @@ module Obliqua
         spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc))
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
-        # S5: total Love number from the segments, then the passivity check (segments.jl)
+        # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)
         knms_total = stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
+        check_lovenumbers(knms_total, nmk, σ_range)
         passivity_clamp!(knms_total, σ_range, N_σ, out)
 
         # S6: heating, netCDF output, return values (output.jl)

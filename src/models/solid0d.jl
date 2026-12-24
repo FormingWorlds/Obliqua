@@ -55,13 +55,14 @@ module solid0d
     Calculate the Hill-averaged complex shear modulus in a spherical segment (Hill+1952).
     
     # Arguments
-    - `μc::Array{precc,1}`              : Complex shear modulus profile of the planet.
-    - `r::Array{prec,1}`                : Radial positions of layers, from bottom to top of segment.
+    - `μc::Array{precc,1}`              : Complex shear modulus profile of the segment [Pa].
+    - `r::Array{prec,1}`                : Boundaries of the layers, from bottom to top of segment [m].
 
     # Returns
-    - `mean_μc::precc`                  : Mean complex shear modulus in segment.
+    - `mean_μc::precc`                  : Mean complex shear modulus in segment [Pa].
     
     # Notes
+    - If the shear modulus of any layer is zero, the Reuss average is zero and the mean is half the Voigt average.
     - (DOI 10.1088/0370-1298/65/5/307)
     """
     function mean_cmu(
@@ -78,8 +79,8 @@ module solid0d
         # Voigt average (uniform strain)
         μV = sum(f .* μc)
 
-        # Reuss average (uniform stress)
-        μR = any(iszero, μc) ? zero(precc) : inv(sum(f ./ μc))
+        # Reuss average (uniform stress); complex division by a zero modulus gives NaN, so take the limit directly
+        μR = any((f .> 0) .& iszero.(μc)) ? zero(precc) : inv(sum(f ./ μc))
 
         # Hill average
         mean_μc = 0.5 * (μV + μR)

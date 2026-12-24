@@ -786,6 +786,19 @@ end
 
 
 """
+    check_lovenumbers(knms_total, nmk, σ_range)
+
+Throw a `DomainError` if a total Love number is NaN or infinite. `nmk` holds the modes (n, m, s) and `σ_range` the
+forcing frequencies [rad/s]. The power checks of the output do not see such a value at zero frequency.
+"""
+function check_lovenumbers(knms_total, nmk, σ_range)
+    for (i, k) in enumerate(knms_total)
+        isfinite(k) || throw(DomainError(k, "Love number in row $i, mode (n, m, s) = $(nmk[i]), is not finite at the forcing frequency $(σ_range[i]) rad/s"))
+    end
+end
+
+
+"""
     passivity_clamp!(knms_total, σ_range, N_σ, heating=nothing)
 
 Last resort after stacking (S5): a Love number that still violates passivity (sign(σ) Im k > 0) gets Im k = 0. With
