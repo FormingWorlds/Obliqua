@@ -3,9 +3,11 @@ using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 """
 Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
 heating profile in W/m³. The porous layer has the melt density `f`, melt fraction `φ`, Biot coefficient `α`, melt
-bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s, so `logmob` is also the log10
-mobility. The layer lies at the surface or, with `lid`, below 20 km of rock. The relaxation solver gives the result, or
-the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only).
+bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s without the option `visc_l`, so
+`logmob` is also the log10 mobility. The layer has the bulk density `bulk` and lies at the surface of a planet with
+radius `R` or, with `lid`, below 20 km of rock. `ω` is the forcing frequency. The relaxation solver gives the result, or
+the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only). The other options
+go to the solver.
 """
 function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false, scales=false, heat=false,
                      R=1821.6e3, ω=4.11e-5, bulk=(1-φ)*3300 + φ*f, opts...)
@@ -87,24 +89,34 @@ end
     data = readdlm(joinpath(@__DIR__, "data", "hay2025.csv"), ',', Float64; skipstart=1)
     @test size(data) == (206, 4)
     R, ω, e = 1820e3, 4.1e-5, 0.0048
-    power(α, Kl, m; f=3300.) = -21/2 * e^2 * (ω*R)^5 / Obliqua.constants.G *
-        imag(porous_tide(f, 0.1, m, α, Kl*1e9; R, ω, bulk=3300., inertial_terms=false))     # W, equation 2.41
-    # Position of a maximum from the parabola through its 3 highest points.
+    vol = 4π/3 .* diff([700e3, 1750e3, 1800e3, R].^3)
+    tide(α, Kl, m; f=3300., opts...) = porous_tide(f, 0.1, m, α, Kl*1e9; R, ω, bulk=3300., inertial_terms=false, opts...)
+    # Heat (W) of a synchronous moon at small eccentricity, as in test_spectrum.jl with GM/a³ = ω².
+    power(k) = -21/2 * e^2 * (ω*R)^5 / Obliqua.constants.G * imag(k)
+    # Position of a maximum: parabola through the logarithm of the largest value and of its 2 neighbours.
     function peak(x, y)
         i = argmax(y)
         a, b, c = log.(y[i-1:i+1])
         return x[i] + (x[i+1] - x[i]) * (a - c) / (2 * (a - 2b + c))
     end
-    heat = [power(α, Kl, m) for (α, Kl, m, _) in eachrow(data)]
-    for α in (0.01, 0.99), Kl in (1, 10, 200)
-        @testset "α=$α, Kl=$Kl GPa" begin
-            curve = findall(row -> row[1] == α && row[2] == Kl, eachrow(data))
-            m, ref = data[curve, 3], data[curve, 4]
-            @test maximum(heat[curve]) ≈ maximum(ref) rtol=0.2
-            @test peak(m, heat[curve]) ≈ peak(m, ref) atol=0.1
-            # Control: the melt density times the melt fraction misses the peak.
-            @test power(α, Kl, m[argmax(ref)]; f=330.) < 0.8maximum(ref)
-        end
+    heat = [power(tide(α, Kl, m)) for (α, Kl, m, _) in eachrow(data)]
+    @test all(h -> isfinite(h) && h > 0, [data[:, 4]; heat])
+    @testset "α=$α, Kl=$Kl GPa" for α in (0.01, 0.99), (Kl, grid) in ((1, -8:0.2:-2), (10, -9:0.2:-2), (200, -9:0.2:-2))
+        curve = findall(row -> row[1] == α && row[2] == Kl, eachrow(data))
+        m, ref, model = data[curve, 3], data[curve, 4], heat[curve]
+        @test m == grid
+        @test abs(maximum(model) / maximum(ref) - 1) <= 0.2
+        @test peak(m, model) ≈ peak(m, ref) atol=0.1
+        # Control: the melt density times the melt fraction misses the published peak.
+        top = argmax(ref)
+        @test 0 < power(tide(α, Kl, m[top]; f=330.)) < 0.8ref[top]
+        # The heat profile holds the work of the tide. The elastic layers get no more than the solver cell across a boundary.
+        k, q = tide(α, Kl, m[top]; heat=true)
+        work = -5R*ω / (8π*Obliqua.constants.G) * imag(k)
+        @test sum(vol .* q) ≈ work rtol=0.03
+        @test all(x -> 0 <= x < 0.003work, (vol .* q)[[1, 3]])
+        # Only the ratio of permeability and melt viscosity counts.
+        @test imag(tide(α, Kl, m[top] + 1; visc_l=10.)) ≈ imag(k) rtol=1e-9
     end
     if haskey(ENV, "OBLIQUA_PLOT_DIR")
         writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "darcy_heat.csv"), hcat(data, heat), ',')

@@ -94,33 +94,42 @@ def darcy(data):
 
 
 def darcy_heat(data):
-    """Plot the Darcy heat in W and the difference of the peaks from Hay et al. (2025)."""
+    """Plot the Darcy heat in W and the difference of the peaks from Hay et al. (2025).
+
+    The dots are every third published value and the largest value of each curve.
+    """
     plt.rcParams["svg.fonttype"] = "none"
     fig, (ax, peaks) = plt.subplots(1, 2, figsize=(7.6, 4.6), width_ratios=[1.7, 1])
     fig.subplots_adjust(left=0.1, right=0.97, top=0.77, bottom=0.14, wspace=0.33)
-    moduli, colors = [1, 10, 200], ["C1", "C2", "C4"]
+    colors = {1: "C1", 10: "C2", 200: "C4"}
+    ticks = np.arange(len(colors))
     text = plt.rcParams["text.color"]
     points = {"marker": ".", "ms": 4, "linestyle": "none", "color": text}
     for alpha, line, symbol, shift in ((0.01, "--", "s", -0.1), (0.99, "-", "o", 0.1)):
         excess = []
-        for j, modulus in enumerate(moduli):
+        for modulus, color in colors.items():
             curve = data[(data[:, 0] == alpha) & (data[:, 1] == modulus)]
             mobility, paper, model = 10 ** curve[:, 2], curve[:, 3], curve[:, 4]
-            ax.loglog(mobility, model, line, color=colors[j])
-            ax.loglog(mobility[::3], paper[::3], **points, zorder=4)
+            shown = np.union1d(np.arange(0, len(paper), 3), paper.argmax())
+            ax.loglog(mobility, model, line, color=color)
+            ax.loglog(mobility[shown], paper[shown], **points, zorder=4)
             excess.append(100 * (model.max() / paper.max() - 1))
-        place = [j + shift for j in range(3)]
         peaks.plot(
-            place, excess, symbol, color="C3", label=rf"Peak, $\alpha$ = {alpha}"
+            ticks + shift,
+            excess,
+            symbol,
+            color="C3",
+            label=rf"Peak, $\alpha$ = {alpha}",
         )
         ax.plot([], [], line, color="C3", label=rf"Obliqua, $\alpha$ = {alpha}")
-    for j, modulus in enumerate(moduli):
-        ax.plot([], [], color=colors[j], label=rf"$K_l$ = {modulus} GPa")
+    for modulus, color in colors.items():
+        ax.plot([], [], color=color, label=rf"$K_l$ = {modulus} GPa")
     ax.plot([], [], **points, label="Hay et al. (2025)")
-    peaks.plot(range(3), [20] * 3, "_", ms=22, color=text, label="Limit")
+    for limit, label in ((20, "Limit"), (-20, None)):
+        peaks.plot(ticks, [limit] * 3, "_", ms=22, color=text, label=label)
     ax.set(xlabel="Mobility (m$^2$/(Pa s))", ylabel="Darcy heat (W)")
-    peaks.set(xlabel="Melt bulk modulus $K_l$ (GPa)", ylabel="Peak above the paper (%)")
-    peaks.set(xlim=(-0.5, 2.5), ylim=(-1, 22), xticks=range(3), xticklabels=moduli)
+    peaks.set(xlabel="Melt bulk modulus $K_l$ (GPa)", ylabel="Peak difference (%)")
+    peaks.set(xlim=(-0.5, 2.5), ylim=(-22, 22), xticks=ticks, xticklabels=list(colors))
     peaks.minorticks_off()
     leg = fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=10)
     check_legend(fig, leg)
