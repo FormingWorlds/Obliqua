@@ -11,6 +11,8 @@ $\pmb{A}_n(r)$ listed earlier in the document). In order to grasp what
 is going on in the system let us draw schematically the structure of the
 solver.
 
+For the inputs `rho_liq` and `perm` and the limits of this model, see [Melt density and permeability](../melt.md).
+
 ![Schematic of "solid1d-mush-relax"
 model.](images/solid1d_mush_relax.png)
 
