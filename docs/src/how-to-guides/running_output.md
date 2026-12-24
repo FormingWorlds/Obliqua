@@ -62,6 +62,31 @@ Each material array contains ``N`` layer values.
 | `perm` | Darcy permeability | m² |
 | `cfg` | Configuration from `Obliqua.open_config` | |
 
+Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass`, `rho`, `radius` and `cfg`.
+The table below shows which of the other profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
+A model ignores the profiles without a mark, so they may hold zeros.
+
+```@eval
+using Markdown, Obliqua
+profiles = ("rho_liq", "visc", "bulk_visc", "shear", "bulk", "bulkd", "bulk_liq", "phi", "perm")
+models = filter(m -> haskey(Obliqua.MODEL_INPUTS, m),
+                unique((Obliqua.SOLID_MODULES..., Obliqua.MUSH_MODULES..., Obliqua.FLUID_MODULES...)))
+rows = ["| Model | " * join(("`$x`" for x in profiles), " | ") * " |",
+        "|:--|" * repeat(":-:|", length(profiles))]
+for m in models
+    marks = (Symbol(x) in Obliqua.MODEL_INPUTS[m] ? "✔️" : "–" for x in profiles)
+    push!(rows, "| `$m` | " * join(marks, " | ") * " |")
+end
+Markdown.parse(join(rows, "\n"))
+```
+
+- Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, so a model that reads `bulk_visc` then reads `phi` too.
+- An interface in `[[orbit.obliqua.interfaces]]` on viscosity, porosity or permeability reads that profile to sort the layers into phases, whatever the model.
+- `fluid1d` takes the melt viscosity from `visc_l` in the configuration, not from `visc`.
+- `interp` reads no profile itself: it spreads the heating at the boundaries of its neighbouring segments.
+
+The table comes from `Obliqua.MODEL_INPUTS`, and `test/test_model_inputs.jl` checks it: a 10 % change in a marked profile changes the output, and NaN in all the others leaves it bit-identical.
+
 ### Running Obliqua
 
 The code below calculates the permeability and the drained bulk modulus from the arrays above and calls `run_tides`.
