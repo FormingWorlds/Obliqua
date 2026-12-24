@@ -1,12 +1,21 @@
-# Tests of the safeguards on the results: the passivity clamp after the stacking (src/segments.jl) and the rescaling of
-# the heating to the tidal work (src/Obliqua.jl). The Love number cap is tested in test_obliqua.jl, the non-negative
-# heating in test_profile_coupling.jl.
+# Tests of the safeguards on the results: the finite check and the passivity clamp after the stacking (src/segments.jl)
+# and the rescaling of the heating to the tidal work (src/Obliqua.jl). The Love number cap is tested in test_obliqua.jl,
+# the non-negative heating in test_profile_coupling.jl.
 
 using Test
 using Obliqua
 using Obliqua.constants: G
 
 @testset "clamps" begin
+    @testset "finite Love numbers" begin
+        nmk, σ = [(2, 2, 1), (2, 0, 0)], [1e-5, 0.0]
+        @test Obliqua.check_lovenumbers([0.3 - 0.01im, 1.5 + 0.0im], nmk, σ) === nothing
+        for bad in (complex(NaN, 0.0), complex(1.5, NaN), complex(Inf, 0.0), complex(1.5, -Inf))
+            @test_throws r"row 2, .*\(2, 0, 0\).* 0\.0 rad/s" Obliqua.check_lovenumbers([0.3 - 0.01im, bad], nmk, σ)
+            @test_throws r"row 1, .*\(2, 2, 1\).* 1\.0e-5 rad/s" Obliqua.check_lovenumbers([bad, bad], nmk, σ)
+        end
+    end
+
     @testset "passivity clamp" begin
         # dissipative modes (sign(σ) Im k <= 0) pass unchanged, at either sign of the frequency
         k = [0.3 - 0.01im, 0.3 + 0.01im, 0.3 + 0.0im]
