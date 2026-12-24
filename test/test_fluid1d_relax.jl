@@ -49,6 +49,8 @@ function column1(layers; ω = 1e-5, dr = 3e3, R = 6000e3, rc = 3000e3, core = "l
     ρ_core = 10000.0
     g, M_tot = CMN1.get_g(r_grid, ρ, 4π / 3 * rc^3 * ρ_core)
     μ_core, κ_core = core in ("liquid", "inertial-liquid") ? (0.1 + 0im, 5e11 + 0im) : (1e11 + 0im, 2e11 + 0im)
+    # melt density ρϕ (zero in dry nodes, which have no melt flow): the input of the earlier implementations whose
+    # values the tests pin, which cannot be run again with another melt density
     return (σ = Float64(ω), r_grid = r_grid, r_c = r_c, ρ = ρ, g = g, μ = μ, κs = κs, κl = κl, κd = κd, α = α, ηl = ηl,
             ϕ = ϕ, k = k, ρl = ρ .* ϕ, scales = [R, M_tot, Gc1], ρ_core = ρ_core, μ_core = μ_core, κ_core = κ_core,
             core = core, inertial_terms = true, fluid = types .=== :fluid, σR = σ, types = types, slip = slip, pores = pores)
@@ -266,7 +268,7 @@ cplx1(v) = complex(v[1], v[2])
             cs = merge(cs, (k = fill(1e-6, length(cs.k)),))
             up = cs.r_c .> 4500e3
             ϕ = copy(cs.ϕ); ϕ[up] .= ϕ2
-            cs = merge(cs, (ϕ = ϕ, ρl = cs.ρ .* ϕ))
+            cs = merge(cs, (ϕ = ϕ, ρl = cs.ρ .* ϕ))     # melt density ρϕ, as in column1
             res = F1R.solve_column(cs)
             @test abs(res.closure - 1) < 5e-4
             @test res.passive

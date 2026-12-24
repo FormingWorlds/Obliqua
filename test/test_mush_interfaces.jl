@@ -34,6 +34,8 @@ const MI_BULK  = ComplexF64[1.3e11, 1.3e11, 1.1e11]
 const MI_MCORE = 4/3*pi*MI_RC^3*1.0e4
 const MI_OMEGA = 1e-5
 const MI_PERM  = 1e-5
+# The solves pass the melt density ρϕ (zero in dry layers, which have no melt flow): the input of the earlier
+# implementations whose values the tests pin, which cannot be run again with another melt density.
 
 """Solve the tidal problem with one porous layer at `pos` (1 = on the core, 2 = mid, 3 = surface).
 Returns (kT, P_love, E_heat, r_centres, y, phi_on_grid)."""
