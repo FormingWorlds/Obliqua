@@ -785,22 +785,22 @@ L 542.904 87.860364
    </g>
    <g id="line2d_51">
     <defs>
-     <path id="mdfb663e833" d="M -3.5 3.5
+     <path id="m89d3496407" d="M -3.5 3.5
 L 3.5 3.5
 L 3.5 -3.5
 L -3.5 -3.5
 z
-" style="stroke: #57a05c; stroke-linejoin: miter"/>
+" style="stroke: #4a4a4a; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#p3cec7de7a1)">
-     <use xlink:href="#mdfb663e833" x="411.736046" y="182.322883" style="fill: #57a05c; stroke: #57a05c; stroke-linejoin: miter"/>
-     <use xlink:href="#mdfb663e833" x="462.185259" y="181.946297" style="fill: #57a05c; stroke: #57a05c; stroke-linejoin: miter"/>
-     <use xlink:href="#mdfb663e833" x="512.634472" y="126.711055" style="fill: #57a05c; stroke: #57a05c; stroke-linejoin: miter"/>
+     <use xlink:href="#m89d3496407" x="411.736046" y="182.322883" style="fill: #4a4a4a; stroke: #4a4a4a; stroke-linejoin: miter"/>
+     <use xlink:href="#m89d3496407" x="462.185259" y="181.946297" style="fill: #4a4a4a; stroke: #4a4a4a; stroke-linejoin: miter"/>
+     <use xlink:href="#m89d3496407" x="512.634472" y="126.711055" style="fill: #4a4a4a; stroke: #4a4a4a; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="line2d_52">
     <defs>
-     <path id="m00a218bbb7" d="M 0 3.5
+     <path id="ma3eb3e3b4b" d="M 0 3.5
 C 0.928211 3.5 1.81853 3.131218 2.474874 2.474874
 C 3.131218 1.81853 3.5 0.928211 3.5 0
 C 3.5 -0.928211 3.131218 -1.81853 2.474874 -2.474874
@@ -810,12 +810,12 @@ C -3.131218 -1.81853 -3.5 -0.928211 -3.5 0
 C -3.5 0.928211 -3.131218 1.81853 -2.474874 2.474874
 C -1.81853 3.131218 -0.928211 3.5 0 3.5
 z
-" style="stroke: #57a05c"/>
+" style="stroke: #4a4a4a"/>
     </defs>
     <g clip-path="url(#p3cec7de7a1)">
-     <use xlink:href="#m00a218bbb7" x="421.825888" y="171.288871" style="fill: #57a05c; stroke: #57a05c"/>
-     <use xlink:href="#m00a218bbb7" x="472.275102" y="142.246676" style="fill: #57a05c; stroke: #57a05c"/>
-     <use xlink:href="#m00a218bbb7" x="522.724315" y="126.877449" style="fill: #57a05c; stroke: #57a05c"/>
+     <use xlink:href="#ma3eb3e3b4b" x="421.825888" y="171.288871" style="fill: #4a4a4a; stroke: #4a4a4a"/>
+     <use xlink:href="#ma3eb3e3b4b" x="472.275102" y="142.246676" style="fill: #4a4a4a; stroke: #4a4a4a"/>
+     <use xlink:href="#ma3eb3e3b4b" x="522.724315" y="126.877449" style="fill: #4a4a4a; stroke: #4a4a4a"/>
     </g>
    </g>
    <g id="line2d_53">
@@ -853,7 +853,7 @@ L 542.904 287.032
     <path d="M 123.154621 15.2
 L 133.154621 15.2
 L 143.154621 15.2
-" style="fill: none; stroke-dasharray: 8.14,3.52; stroke-dashoffset: 0; stroke: #57a05c; stroke-width: 2.2"/>
+" style="fill: none; stroke-dasharray: 8.14,3.52; stroke-dashoffset: 0; stroke: #4a4a4a; stroke-width: 2.2"/>
    </g>
    <g id="text_21">
     <!-- Obliqua, $\alpha$ = 0.01 -->
@@ -883,7 +883,7 @@ L 143.154621 15.2
     <path d="M 123.154621 32.4
 L 133.154621 32.4
 L 143.154621 32.4
-" style="fill: none; stroke: #57a05c; stroke-width: 2.2; stroke-linecap: square"/>
+" style="fill: none; stroke: #4a4a4a; stroke-width: 2.2; stroke-linecap: square"/>
    </g>
    <g id="text_22">
     <!-- Obliqua, $\alpha$ = 0.99 -->
@@ -991,7 +991,7 @@ L 269.054621 32.4
    </g>
    <g id="line2d_61">
     <g>
-     <use xlink:href="#mdfb663e833" x="381.065559" y="15.2" style="fill: #57a05c; stroke: #57a05c; stroke-linejoin: miter"/>
+     <use xlink:href="#m89d3496407" x="381.065559" y="15.2" style="fill: #4a4a4a; stroke: #4a4a4a; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="text_27">
@@ -1017,7 +1017,7 @@ L 269.054621 32.4
    </g>
    <g id="line2d_62">
     <g>
-     <use xlink:href="#m00a218bbb7" x="381.065559" y="32.4" style="fill: #57a05c; stroke: #57a05c"/>
+     <use xlink:href="#ma3eb3e3b4b" x="381.065559" y="32.4" style="fill: #4a4a4a; stroke: #4a4a4a"/>
     </g>
    </g>
    <g id="text_28">

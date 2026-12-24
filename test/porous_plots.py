@@ -11,6 +11,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_rgb
 from proteus_mpl.validation import save
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,7 @@ def darcy_heat(data):
     colors = {1: "C1", 10: "C2", 200: "C4"}
     ticks = np.arange(len(colors))
     text = plt.rcParams["text.color"]
+    grey = str(np.mean(to_rgb(plt.rcParams["xtick.color"])))
     points = {"marker": ".", "ms": 4, "linestyle": "none", "color": text}
     for alpha, line, symbol, shift in ((0.01, "--", "s", -0.1), (0.99, "-", "o", 0.1)):
         excess = []
@@ -118,10 +120,10 @@ def darcy_heat(data):
             ticks + shift,
             excess,
             symbol,
-            color="C3",
+            color=grey,
             label=rf"Peak, $\alpha$ = {alpha}",
         )
-        ax.plot([], [], line, color="C3", label=rf"Obliqua, $\alpha$ = {alpha}")
+        ax.plot([], [], line, color=grey, label=rf"Obliqua, $\alpha$ = {alpha}")
     for modulus, color in colors.items():
         ax.plot([], [], color=color, label=rf"$K_l$ = {modulus} GPa")
     ax.plot([], [], **points, label="Hay et al. (2025)")

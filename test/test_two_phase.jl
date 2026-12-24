@@ -167,6 +167,13 @@ end
         @test Obliqua.common.melt_densities([3100.], [p], [3100 * (1 - 5e-9)]) == [3100.]
         @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [p], [3100 * (1 + 2e-8)])
     end
+    # Adjacent Float64 values straddle the grain fraction and relative density limits.
+    pure = 1 - 1e-9
+    outside = 3100 * (1 - 1e-8)
+    inside = nextfloat(outside)
+    @test Obliqua.common.melt_densities([3100.], [pure], [inside]) == [3100.]
+    @test Obliqua.common.melt_densities([3100.], [prevfloat(pure)], [inside]) == [inside]
+    @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [1.], [outside])
     # A few grains are enough for the two densities to differ.
     @test Obliqua.common.melt_densities([3100., 3100.], [0.995, 1 - 1e-6], [2640., 2640.]) == [2640., 2640.]
     @test Obliqua.common.melt_densities([3100.], [0.995], [3100 * (1 + 5e-9)]) == [3100 * (1 + 5e-9)]
