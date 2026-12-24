@@ -346,7 +346,7 @@ module common
                 throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
             out[i] = ρli
             isfinite(ρb) && ρb > 0 && 0 <= ϕi <= 1 ||
-                throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
+                throw(ArgumentError("invalid bulk density or porosity (melt volume fraction) in layer $i"))
             if 1 - ϕi < 1e-9     # no grains, up to rounding
                 isapprox(ρb, out[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
                 out[i] = ρb

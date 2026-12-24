@@ -6,7 +6,7 @@ A tide can force melt through the spaces between solid grains.
 Friction then converts part of the tidal energy into heat.
 We compare the tidal response with a second program and the permeability with 2 published laws.
 An error here would give a wrong Love number and a wrong heating profile.
-Both checks use the same [layer inputs](../reference/melt.md) as the solvers.
+Both checks use the same [layer inputs](../reference/rheology.md#Two-phase-layers) as the solvers.
 
 ## Tidal response of a buried porous layer
 

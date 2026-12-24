@@ -85,7 +85,7 @@ power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
 A zero `bulk_visc` selects the default bulk viscosity.
 Julia then warns that `bulk_visc` is not positive, which is expected here.
 The file `all_options.toml` selects `solid1d-relax`, `interp` and `fluid1d`, which have no melt flow and ignore `rho_liq` and `bulk_liq`.
-For a [model with melt flow](../reference/melt.md), supply the melt density in kg/m³ and the melt modulus in Pa.
+For a [model with melt flow](../reference/rheology.md#Two-phase-layers), supply the melt density in kg/m³ and the melt modulus in Pa.
 
 The example writes `out/<timestamp>_obliqua.nc` under the current directory.
 The value of `params.out.time` sets the timestamp.

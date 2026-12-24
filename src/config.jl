@@ -130,7 +130,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_SO,  "core_props",      REQUIRED,    CORE_PROPS,    "",           "1D models",                         "Core moduli and density from [struct] or the lowest layer"),
     ConfigKey(SEC_SO,  "inertial_terms",  REQ_INERT,   BOOLS,         "",           "1D models",                         "Inertial terms in the equations of motion"),
     ConfigKey(SEC_SO,  "dbulk_power",     REQ_CALLER,  nothing,       "",           "interior",                          "Exponent of the drained bulk modulus law"),
-    ConfigKey(SEC_SO,  "dbulk_phi_crit",  0.7715,      nothing,       "",           "interior",                          "Melt fraction above which the drained bulk modulus is zero"),
+    ConfigKey(SEC_SO,  "dbulk_phi_crit",  0.7715,      nothing,       "",           "interior",                          "Melt volume fraction above which the drained bulk modulus is zero"),
     ConfigKey(SEC_SO,  "porosity_thresh", REQUIRED,    nothing,       "",           "two-phase models, interior",        "Percolation threshold of the pore space"),
     # mush model
     ConfigKey(SEC_MU,  "b_width",         REQ_INTERP,  nothing,       "",           "interp",                            "Width of the lower heating peak, fraction of the segment"),

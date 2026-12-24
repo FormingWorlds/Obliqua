@@ -83,7 +83,6 @@ makedocs(
         "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
             "Overview" => "reference/index.md",
-            "Melt inputs" => "reference/melt.md",
             "Bibliography" => "reference/bibliography.md",
             "0 - Configuring Model" => "reference/configuration-file.md",
             "1 - Forcing Frequency" => "reference/forcing-frequency.md",

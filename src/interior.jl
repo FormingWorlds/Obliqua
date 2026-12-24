@@ -14,11 +14,11 @@ module interior
     """
         get_permeability(phi, cfg; ϕ0_width=0.02, ϕcrit_width=0.05)
 
-    Calculate permeability profile based on melt fraction (porosity) and configuration parameters.
+    Calculate permeability profile based on the porosity (melt volume fraction) and configuration parameters.
     Uses continuous tanh smoothing between the Blake-Kozeny-Carman, Rumpf-Gupte, and Stokes regimes.
 
     # Arguments
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
     # Keyword Arguments
@@ -63,7 +63,7 @@ module interior
             F = (1.0 - w_rg) * F_bkc + (w_rg - w_stokes) * F_rg + w_stokes * F_stokes
             
             # McKenzie (1984), equations 4.3 and 4.4, give Darcy permeability.
-            # The velocity factor F needs the melt fraction to give a volume flux.
+            # The velocity factor F needs the melt volume fraction to give a volume flux.
             max(p * F, 0.0)
         end).(phi)
 
@@ -74,17 +74,17 @@ module interior
     """
         limit_porosity(perm, phi, cfg)
 
-    Zero the permeability where the melt fraction is below the percolation threshold `porosity_thresh` (isolated melt
+    Zero the permeability where the porosity (melt volume fraction) is below the percolation threshold `porosity_thresh` (isolated melt
     does not flow).
 
     # Arguments
     - `perm::Array{prec,1}`             : Darcy permeability in m².
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
     # Returns
     - `perm::Array{prec,1}`             : Permeability profile, zero below the threshold.
-    - `phi::Array{prec,1}`              : Melt fraction profile, unchanged.
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile, unchanged.
     """
     function limit_porosity(perm, phi, cfg)
 
@@ -112,8 +112,8 @@ module interior
         K_d = 0                       for phi >= phi_crit   (no coherent skeleton; Biot alpha = 1 - K_d/K_s = 1)
 
     phi_0 = 0.0769 and b = `orbit.obliqua.solid.dbulk_power`. phi_crit = `orbit.obliqua.solid.dbulk_phi_crit` (default
-    0.7715) is the melt fraction above which the solid skeleton no longer resists isotropic stress. The values 0.0769 and
-    0.7715 are the crossover melt fractions of the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes permeability laws in
+    0.7715) is the melt volume fraction above which the solid skeleton no longer resists isotropic stress. The values 0.0769 and
+    0.7715 are the crossover melt volume fractions of the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes permeability laws in
     `get_permeability`. Hay et al. (2025) place phi_crit at the disaggregation limit (~0.3), where the Kervazo et al. (2021)
     moduli also lose their shear rigidity. With K_d = 0 and a liquid-like shear modulus the radial stiffness K_d + 4 mu/3
     becomes very small, and the porous solver then loses passivity and energy closure for 0.3 < phi < ~0.7; the default
@@ -121,7 +121,7 @@ module interior
 
     # Arguments
     - `bulk::Array{prec,1}`            : Bulk modulus profile of the planet.
-    - `phi::Array{prec,1}`             : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`             : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                      : Configuration dictionary containing interior energetics parameters.
 
     # Returns
@@ -136,9 +136,9 @@ module interior
         T  = eltype(bulk)
         cT = complex(T)
 
-        # melt fraction below which the skeleton behaves like a coherent solid
+        # melt volume fraction below which the skeleton behaves like a coherent solid
         ϕ0    = 0.0769
-        # melt fraction above which there is no coherent solid skeleton to resist isotropic stresses
+        # melt volume fraction above which there is no coherent solid skeleton to resist isotropic stresses
         ϕcrit = Float64(get(cfg["orbit"]["obliqua"]["solid"], "dbulk_phi_crit", 0.7715))
         if !(ϕ0 < ϕcrit <= 1.0)
             throw(ArgumentError("dbulk_phi_crit = $ϕcrit must lie in ($ϕ0, 1]"))

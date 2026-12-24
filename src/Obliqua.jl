@@ -784,7 +784,7 @@ module Obliqua
 
         # set porosity to zero outside mush region (otherwise code cannot solve system)
         ϕ[1:ii-1]   .= 0.0      # zero below ii
-        # The shooting method limits the surface melt fraction to 0.3 for stability.
+        # The shooting method limits the surface melt volume fraction to 0.3 for stability.
         ϕ[ii] = min(ϕ[ii], 0.3)
 
         # subdivide input layers such that we have ~ncalc in total
