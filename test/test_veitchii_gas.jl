@@ -29,19 +29,20 @@ const R_G = 6.371e6
 const GS = 9.81
 const RHO_I = 3GS / (4π * G * R_G)            # interior density with g = 9.81 m s^-2 at R
 
-"""Stiff homogeneous interior (μ = 1e22 Pa): its ground moves by ~1e-13 of the gas at the top."""
-function stiff_interior(σ; Nl = 10, μ = 1e22)
-    r = collect(range(0.1R_G, R_G, length = Nl + 1))
-    return GF.face_spec(σ, r, fill(RHO_I, Nl), fill(1e30, Nl), fill(ComplexF64(μ), Nl), fill(ComplexF64(μ), Nl),
-                        fill(ComplexF64(μ), Nl), fill(μ, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (0.1R_G)^3 * RHO_I,
-                        RHO_I, ComplexF64(μ), ComplexF64(μ); σ_R = 0.0, dr_min = 300000, dr_max = 300001,
+"""Stiff homogeneous interior (μ = 1e22 Pa) of radius R with g = 9.81 m s^-2 at R: its ground moves by ~1e-13 of the
+gas at the top."""
+function stiff_interior(σ; Nl = 10, μ = 1e22, R = R_G)
+    r = collect(range(0.1R, R, length = Nl + 1)); ρ = 3GS / (4π * G * R); dr = round(Int, 300000 * R / R_G)
+    return GF.face_spec(σ, r, fill(ρ, Nl), fill(1e30, Nl), fill(ComplexF64(μ), Nl), fill(ComplexF64(μ), Nl),
+                        fill(ComplexF64(μ), Nl), fill(μ, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (0.1R)^3 * ρ,
+                        ρ, ComplexF64(μ), ComplexF64(μ); σ_R = 0.0, dr_min = dr, dr_max = dr + 1,
                         core = "solid", porosity_thresh = 1.0, visc_fluid = 1e8, profile = :interpolated)
 end
 const GM_G = G * stiff_interior(1e-4).M_tot
 
 """Gas profile and the Lamb frequency (Γ1 g H Λ)^1/2 / R of its ground: isothermal Earth-like or steam-like, or the
 smooth column T = 200 + 100 exp(-x/2) K with ∇ = -dlnT/dx."""
-function gas_case(name::Symbol; cent = 0.0)
+function gas_case(name::Symbol; cent = 0.0, R = R_G)
     if name === :smooth
         x = collect(range(0, 40, length = 8001)); T = 200 .+ 100 .* exp.(-x ./ 2); nab = 50 .* exp.(-x ./ 2) ./ T
         Rs, g1, ps = 287.0, 1.4, 1e5
@@ -49,8 +50,9 @@ function gas_case(name::Symbol; cent = 0.0)
         Ts, Rs, g1, ps = name === :earth ? (250.0, 287.0, 1.4, 1e5) : (1500.0, 461.5, 1.3, 2.6e7)
         x = collect(range(0, 60, length = 601)); T = fill(Ts, 601); nab = zeros(601)
     end
-    gp = GF.gas_profile(ps .* exp.(-x), T; Rs = Rs, Γ1 = g1, nabla = nab, R = R_G, GM = GM_G, cent = cent)
-    return gp, sqrt(g1 * Rs * T[1] * 6) / R_G
+    GM = R == R_G ? GM_G : G * stiff_interior(1e-4; R = R).M_tot
+    gp = GF.gas_profile(ps .* exp.(-x), T; Rs = Rs, Γ1 = g1, nabla = nab, R = R, GM = GM, cent = cent)
+    return gp, sqrt(g1 * Rs * T[1] * 6) / R
 end
 
 gas_column(gp, σ, σL; law = :fixed_p, per_H = 20, x_top = 15.0, σ_Rr = 0.05σL) =
@@ -444,6 +446,74 @@ reldiff(a, b) = abs(a - b) / abs(b)
         sΩ = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson, chain = ch0))
         @test reldiff(sΩ.ratio, s0.ratio) < 1e-10
         @test reldiff(sΩ.k_g, s0.k_g) < 1e-9
+    end
+
+    @testset "budget of a heated line, load relation and symmetries" begin
+        gp, σL = gas_case(:earth)
+        σ = 1.5σL; Ω = 0.75σ
+        rot(σ) = GF.with_gas(stiff_interior(σ), gp; σ_C = 0.1σL, σ_R = 0.0, σ_Rr = 0.0, x_top = 15.0, per_H = 20)
+        c = rot(σ); chf = GF.rotating_chain(2, 2, 10; Ω = Ω, full = true)
+        J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        line = Obliqua.thermal_line(2, 2, 0.0, chf.degrees; J_a = (x, μ) -> J(x) * μ)
+        # energy with the tide and the m = 2 line on degrees 2 to 10, full Coriolis force: tidal work + work of the
+        # heating = dissipation + energy leaving the top; the heating's work is needed to close it
+        col = GF.face_solve_column(c; n = 2, cell_rule = :simpson, chain = chf, heating = line)
+        b = GF.gas_budget(c, col)
+        @test abs(b.closure) < 1e-9                                                     # measured 1.3e-12
+        @test abs(b.P_tide - b.P_total - b.F_top) > 0.01 * (abs(b.P_tide) + abs(b.W_heat))
+        # the closure is partly an identity (the gas dissipation is built from the face fluxes); independently, the
+        # radiative damping against its quadrature Σ_l (σ/2) Im K |χ_l|^2 r^2 over the degrees of the chain
+        sol = col.sol; fg = c.grid; Sd = c.scales.Sd; ig = GF.gas_surface(c, sol).i_ground
+        function damp(r, z)
+            x = GF.gas_x(gp, r); mt = GF.gas_at_x(c.gas, x, σ); d = 0.0
+            for (k, h) in enumerate(sol.heating)
+                o = 4(k - 1); sj = h === nothing ? 0.0 : mt.SJ * h.J(x)
+                d += abs2((Sd[3] * z[o+3] + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks)
+            end
+            return 0.5σ * imag(mt.Ks) * d * r^2
+        end
+        quad = sum((fg.r[i+1] - fg.r[i]) / 6 * (damp(fg.r[i], sol.z[i]) + damp(fg.r[i+1], sol.z[i+1]) +
+                   4damp(0.5(fg.r[i] + fg.r[i+1]), GF.cell_stage(GF.GasCell(), c, sol, i, sol.chain)))
+                   for i in ig:length(fg.r)-1)
+        @test abs(sum(col.heating.bulk .* 4π / 3 .* diff(col.heating.r_cells .^ 3)) / quad - 1) < 1e-6  # 7.7e-7
+        # the potential of the response at R is that of the ground pressure as a surface load, 4πG R δp_s / (5 g)
+        # (so the torque m Im[conj(U) Phi] is AD2's pressure torque), to O(H/R): the misfit falls by 4 when R grows by 4
+        # at the same g and air. A wrong (2n+1), G or sign in the torque would be off by O(1).
+        function load_misfit(R)
+            gR, σLR = gas_case(:earth; R = R); σR = 1.5σLR
+            cR = GF.with_gas(stiff_interior(σR; R = R), gR; σ_C = 0.1σLR, σ_R = 0.0, σ_Rr = 0.0, x_top = 15.0,
+                             per_H = 20)
+            sh = GF.face_solve(cR, 2; cell_rule = :simpson, chain = GF.rotating_chain(2, 2, 10; Ω = 0.5σR),
+                               forced = Int[], heating = Dict(2 => (J = J,)))
+            return abs(sh.ks[1] / (4π * G * R * GF.gas_surface(cR, sh).dp / (5 * GF.gas_background(gR, 0.0).a)) - 1)
+        end
+        m1, m4 = load_misfit(R_G), load_misfit(4R_G)
+        @test m1 < 1e-2                                                                  # measured 6.0e-3
+        @test 3.5 < m1 / m4 < 4.6                                                        # measured 4.06
+        # R4: k_J(σ; Ω) = conj k_J(-σ; -Ω) for a real heating; m = 0 is even in Ω, which the folding of the m = 0 lines
+        # of an eccentric orbit (s < 0 into s > 0) relies on
+        hl(cc, ch) = GF.face_solve(cc, 2; cell_rule = :simpson, chain = ch, forced = Int[], heating = line).ks
+        kp = hl(c, chf); km = hl(rot(-σ), GF.rotating_chain(2, 2, 10; Ω = -Ω, full = true))
+        @test maximum(abs, km .- conj.(kp)) < 1e-12 * maximum(abs, kp)
+        for full in (false, true)
+            s0(Ωs) = GF.face_solve(c, 2; cell_rule = :simpson, chain = GF.rotating_chain(2, 0, 10; Ω = Ωs, full = full))
+            sp, sn = s0(Ω), s0(-Ω)
+            @test maximum(abs, sp.ks .- sn.ks) < 1e-12                                   # measured 0
+            @test maximum(abs, sp.ks .- s0(0.0).ks) > 0.1 * maximum(abs, sp.ks)         # rotation matters (141 %)
+            # the toroidal states are odd in Ω and not zero
+            @test all(maximum(abs, a .+ b) <= 1e-12 * maximum(abs, a) for (a, b) in zip(sp.ts, sn.ts))
+            @test maximum(maximum(abs, a) for a in sp.ts) > 0
+        end
+        # ν = 1: the thermal torque spins up for forcing periods longer than the first Hough-mode resonance (spin period
+        # near 21 h here; Earth's solar tide is on that side), brakes for shorter; the gravitational one always brakes
+        for (P, sgn) in ((18.0, -1), (24.0, 1))
+            ΩP = 2π / (P * 3600); cP = rot(2ΩP); chP = GF.rotating_chain(2, 2, 10; Ω = ΩP, full = true)
+            lP = Obliqua.thermal_line(2, 2, 0.0, chP.degrees; J_a = (x, μ) -> J(x) * μ)
+            kJ = GF.face_solve(cP, 2; cell_rule = :simpson, chain = chP, forced = Int[], heating = lP).ks[1]
+            kT = GF.face_solve(cP, 2; cell_rule = :simpson, chain = chP).ks[1]
+            @test sign(Obliqua.line_torque(2, 2, R_G, 1.0, kJ)) == sgn
+            @test Obliqua.line_torque(2, 2, R_G, 1.0, kT) < 0
+        end
     end
 
     @testset "argument checks" begin

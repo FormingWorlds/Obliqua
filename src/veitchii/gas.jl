@@ -651,3 +651,22 @@ function gas_surface(fs, sol; l::Int = sol.n)
     kg = y[5, ig] - (l in sol.chain.forced ? 1 : 0)
     return (dp = dp, ratio = dp / fs.mat[ig].ρ, k_g = kg, F_top = Ft, i_ground = ig)
 end
+
+"""
+    gas_budget(fs, col) -> NamedTuple
+
+Energy budget of a solve of a column with a gas piece (`face_solve_column`, one degree or a chain), per unit tidal
+potential at R and with the heating as given: per degree of the chain (`degrees`) the ground pressure change `dp` [Pa],
+the potential at the ground `k_g` and the energy leaving the top `F_top_l` [W] (`gas_surface`); their sum `F_top`, the
+tidal work of the forced degrees `P_tide`, the work of the heating on the motion `W_heat` (`gas_heating_work`), the
+dissipation `P_total`, and `closure` = (P_total + F_top) / (P_tide + W_heat) - 1. The Coriolis force does no work, so
+the closure vanishes for an energy-consistent solve with or without rotation.
+"""
+function gas_budget(fs, col)
+    sol = col.sol
+    s = [gas_surface(fs, sol; l = l) for l in sol.chain.degrees]
+    Ft = sum(x.F_top for x in s); W = gas_heating_work(fs, sol); P = col.heating.P_total
+    return (degrees = sol.chain.degrees, dp = [x.dp for x in s], k_g = [x.k_g for x in s],
+            F_top_l = [x.F_top for x in s], F_top = Ft, P_tide = col.P_tide, W_heat = W, P_total = P,
+            closure = (P + Ft) / (col.P_tide + W) - 1)
+end

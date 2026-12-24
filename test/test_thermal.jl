@@ -1,5 +1,6 @@
 # Tests of the stellar heating lines (src/thermal.jl): Legendre coefficients of the day-side heating, the weights per
-# degree, the heating field rebuilt from its lines on a circular and an eccentric orbit, and the flux Hansen coefficients.
+# degree, the heating field rebuilt from its lines on a circular and an eccentric orbit, the flux Hansen coefficients,
+# and the power and torque of a line.
 
 using Test
 using Obliqua
@@ -141,6 +142,21 @@ end
         for e in (0.0167, 0.3, 0.6)
             @test Obliqua.flux_hansen(e, 0, 0) ≈ (1 - e^2)^-0.5 rtol = 1e-13
         end
+    end
+
+    @testset "power and torque of a line" begin
+        # without heating, Phi = k U: the power is mode_power and the torque PROTEUS's spin torque of the planar model,
+        # C dΩ/dt = -(3/2) G M^2 R^5 / a^6 X^2 (-Im k) for n = m = 2 (orbit.py), braking for σ > 0
+        G = Obliqua.constants.G
+        R, M, a, X, k, σ = 6.4e6, 2e30, 1.5e11, 0.86, 0.3 - 0.02im, 1.4e-4
+        U = Obliqua.potential_amplitude(2, 2, 2, X, R, M, a)
+        @test Obliqua.line_power(2, σ, R, U, k * U) ≈ Obliqua.mode_power(2, σ, -imag(k), abs2(U), R) rtol = 1e-14
+        T = Obliqua.line_torque(2, 2, R, U, k * U)
+        @test T ≈ -1.5 * G * M^2 * R^5 / a^6 * X^2 * (-imag(k)) rtol = 1e-12
+        @test T < 0
+        # T = -(m/σ) P for any induced potential, the thermal part included
+        Φ = k * U + (0.1 + 0.4im) * abs(U)
+        @test Obliqua.line_torque(2, 2, R, U, Φ) ≈ -(2 / σ) * Obliqua.line_power(2, σ, R, U, Φ) rtol = 1e-14
     end
 
     @testset "argument checks" begin

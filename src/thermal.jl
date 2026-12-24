@@ -1,5 +1,5 @@
-# Stellar heating of a gas column on an eccentric orbit at zero obliquity (included in module Obliqua): the lines
-# (m, s) of the thermal forcing, the analogue of the tidal modes of spectrum.jl, as the `heating` of Veitchii's face_solve.
+# Stellar heating of a gas column on an eccentric orbit at zero obliquity (included in module Obliqua): the lines (m, s)
+# of the thermal forcing as the `heating` of Veitchii's face_solve, and the power and torque of a line.
 
 
 """
@@ -72,3 +72,25 @@ function thermal_line(m::Int, s::Int, e::Real, degrees; J_a = nothing, Q_a = not
     end
     return out
 end
+
+
+"""
+    line_power(n, σ, R, U, Φ) -> Float64
+
+Work [W] of the degree-n tidal potential of amplitude U [m^2 s^-2] at the radius R [m], at forcing frequency σ
+[rad s^-1], on a body whose induced potential at R is Φ [m^2 s^-2]: (2n+1) R σ / (8πG) (-Im[conj(U) Φ]). With Φ = k U
+it is `mode_power`. Under heating Φ = k U + Φ_J holds the thermal response too; the power is then the work of the
+potential alone, which with the work of the heating balances the dissipation and the energy leaving the top.
+"""
+line_power(n::Integer, σ::Real, R::Real, U::Number, Φ::Number) = (2n + 1) * R * σ / (8π * G) * (-imag(conj(U) * Φ))
+
+
+"""
+    line_torque(n, m, R, U, Φ) -> Float64
+
+Axial torque [N m] on the planet of the degree-n, order-m tidal potential U acting on the induced potential Φ at R (as
+`line_power`): (2n+1) R m / (8πG) Im[conj(U) Φ] = -(m/σ) `line_power`. With Φ = k U and n = m = 2 it is the spin torque
+of PROTEUS's planar model, -(3/2) G M^2 R^5 / a^6 X^2 (-Im k), which brakes a dissipative planet spinning faster than
+the pattern (σ > 0). With Φ = k U + Φ_J the thermal part m Im[conj(U) Φ_J] is included; it need not have the sign of σ.
+"""
+line_torque(n::Integer, m::Integer, R::Real, U::Number, Φ::Number) = (2n + 1) * R * m / (8π * G) * imag(conj(U) * Φ)
