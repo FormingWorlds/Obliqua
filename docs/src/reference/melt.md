@@ -8,9 +8,8 @@ This page lists their inputs and limits.
 ## Inputs for melt flow
 
 The interior model supplies 1 value per layer, from the core to the surface.
-Use the keyword `rho_liq` with `run_tides` for the three models.
-The functions `run_solid1d_mush`, `run_solid1d_mush_relax` and `run_fluid1d_relax` require the same keyword.
-Models without melt flow use the positional call.
+The melt density `rho_liq` follows the bulk density `rho` in the arguments of `run_tides`, `run_solid1d_mush`, `run_solid1d_mush_relax` and `run_fluid1d_relax`.
+Models without melt flow do not read `rho_liq` and `bulk_liq`, so a caller may pass zeros for them.
 
 | Input | Meaning | Unit |
 |:--|:--|:--|
@@ -20,11 +19,12 @@ Models without melt flow use the positional call.
 | `bulk` | Grain bulk modulus | Pa |
 | `bulkd` | Drained bulk modulus of the frame | Pa |
 | `bulk_liq` | Melt bulk modulus | Pa |
-| `phi` | Fraction of the layer volume occupied by melt | 1 |
+| `phi` | Porosity: the fraction of the layer volume occupied by melt | 1 |
 | `perm` | Darcy permeability | m² |
 
-Supply a positive finite density for melt in every layer, even where no melt flows.
-The melt fraction must lie between 0 and 1.
+For a model with melt flow, supply a positive finite melt density in every layer, even where no melt flows.
+`phi` is a volume fraction and must lie between 0 and 1.
+An interior model that gives the melt fraction by mass converts it with the two phase densities before the call.
 Supply a finite, nonnegative `perm` in each layer.
 An entry of `orbit.obliqua.interfaces` with `variable = "permeability"` compares its value with the Darcy permeability in m².
 In pure melt both densities describe the same liquid, so they must agree to 1 part in 10⁸.
@@ -111,13 +111,12 @@ bulk_liq = fill(10e9, 2)
 perm = [0.0, 1e-4]
 omega = 4.11e-5
 q, power, modes, freq, k = Obliqua.run_tides(
-    omega, omega, 0.0048, 4.218e8, 1.898e27, rho, r, visc, visc, fill(60e9, 2),
-    bulk, bulkd, bulk_liq, phi, perm, cfg; rho_liq=rho_liq
-)
+    omega, omega, 0.0048, 4.218e8, 1.898e27, rho, rho_liq, r, visc, visc, fill(60e9, 2),
+    bulk, bulkd, bulk_liq, phi, perm, cfg)
 @assert (rho[2] - phi[2]*rho_liq[2]) / (1 - phi[2]) ≈ 3300
 println(only(k))
 ```
 
-The last line prints the complex Love number of the single tidal mode, `0.03866928974359851 - 0.0020989045215810105im`.
-Repeat the call with `rho_liq=rho` to see how the response changes at fixed bulk density.
-This also changes the implied grain density.
+The last line prints the complex Love number of the single tidal mode, about `0.038669 - 0.0020989im`; the last digits depend on the machine.
+Pass `rho` as the melt density too to compare with melt and grains of equal density at the same bulk density.
+The grain density is then 3234 kg/m³ instead of 3300 kg/m³.

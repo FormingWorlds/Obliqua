@@ -129,12 +129,12 @@ function do_profiling(cfg_path, report_dir)
     perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
     bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
     N = length(rho)
-    args = (omega, axial, ecc, sma, S_mass, rho, radius, visc, visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
+    args = (omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
             fill(1e9, N), phi, perm, cfg)
 
     @info "Executing warm-up run to isolate JIT compilation overhead..."
     try
-        Obliqua.run_tides(args...; rho_liq=rho)
+        Obliqua.run_tides(args...)
     catch e
         @warn "Warm-up run failed" exception = e
     end
@@ -145,7 +145,7 @@ function do_profiling(cfg_path, report_dir)
     
     Profile.Allocs.@profile sample_rate=0.01 begin
         Profile.@profile begin
-            power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(args...; rho_liq=rho)
+            power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(args...)
         end
     end
 

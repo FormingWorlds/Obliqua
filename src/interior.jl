@@ -237,16 +237,17 @@ module interior
 
 
     """
-        prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm; two_phase=false,
-                         porosity_thresh=0.0, rho_liq=nothing) -> NamedTuple
+        prepare_profiles(rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+                         two_phase=false, porosity_thresh=0.0) -> NamedTuple
 
-    Interior profiles in solver precision. A two-phase model requires a positive melt bulk modulus (Pa)
-    and intrinsic melt density (kg/m³) in every layer. The bulk density `rho` includes both phases.
+    Interior profiles in solver precision. The bulk density `rho` includes both phases. The melt density `rho_liq`
+    and melt bulk modulus `bulk_liq` are read by the two-phase models only: they need a valid value in every layer
+    (`common.melt_densities`, a positive finite modulus in Pa), while a one-phase model may pass zeros.
     For a missing bulk viscosity use visc / phi, with phi = 0 below `porosity_thresh`.
     Offset a zero inner radius to avoid the singularity of the 1D models.
     """
-    function prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
-                              two_phase::Bool = false, porosity_thresh::Real = 0.0, rho_liq=nothing)
+    function prepare_profiles(rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+                              two_phase::Bool = false, porosity_thresh::Real = 0.0)
         ρ = convert(Vector{prec}, rho)
         r = copy(convert(Vector{prec}, radius))     # copy: r[1] is offset below
         η = convert(Vector{prec}, visc)
@@ -254,13 +255,15 @@ module interior
         κ = convert(Vector{precc}, bulk)
         κd = convert(Vector{precc}, bulkd)
         ϕ = convert(Vector{prec}, phi)
-        two_phase && check_permeability(perm, ρ)
+        two_phase && check_permeability(perm, length(ρ))
         K = convert(Vector{prec}, perm)
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
-        ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : nothing
 
-        # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
+        # melt density and bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
+        rho_liq isa AbstractVector && length(rho_liq) == length(ρ) ||
+            throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer, for $(length(ρ)) layers"))
+        ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : convert(Vector{prec}, rho_liq)
         length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
         if two_phase && !all(x -> isfinite(x) && x > 0, κl_prf)
             throw(ArgumentError("bulk_liq must be positive and finite in every layer for the two-phase models"))
@@ -278,7 +281,7 @@ module interior
         # 1D models are singular at r = 0 (0D models only use r[end])
         iszero(r[1]) && (r[1] = 1e-6 * r[2])
 
-        return (ρ = ρ, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, ρl = ρl, N_layers = length(r) - 1)
+        return (ρ = ρ, ρl = ρl, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, N_layers = length(r) - 1)
     end
 
 

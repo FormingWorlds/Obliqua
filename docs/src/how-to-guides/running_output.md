@@ -9,14 +9,17 @@ This page covers how to work with the main `Obliqua.run_tides` function within O
 
 Run the code on this page from the root of the Obliqua repository with `julia --project=.`.
 The example uses the mantle profile `test_mantle_mush_full_test.json` from `res/interior_data`.
-The file supplies the orbital parameters, material properties and number of calculation points (`ncalc`).
+The file supplies the orbital parameters and material properties.
 Load it with the `Obliqua.load` module:
 
 ```julia
 using Obliqua
-omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
+omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, _ =
         Obliqua.load.load_interior_mush_full("res/interior_data/test_mantle_mush_full_test.json", false)
 ```
+
+The loader also returns the `ncalc` value of the file, which `run_tides` does not use.
+The number of sub-layers comes from `ncalc` in `[orbit.obliqua.solid]` of the configuration, and only the shooting models `solid1d` and `solid1d-mush` read it.
 
 !!! tip 
     First let's test if the provided data is compatible.
@@ -49,15 +52,15 @@ Each material array contains ``N`` layer values.
 | `ecc` | Eccentricity | 1 |
 | `sma` | Semi-major axis | m |
 | `S_mass` | Mass of the central body | kg |
-| `rho` | Bulk density | kg/m³ |
+| `rho` | Bulk density, both phases | kg/m³ |
+| `rho_liq` | Intrinsic melt density | kg/m³ |
 | `radius` | Layer boundaries | m |
 | `visc`, `bulk_visc` | Shear and bulk viscosity | Pa s |
 | `shear`, `bulk` | Shear and grain bulk moduli | Pa |
 | `bulkd`, `bulk_liq` | Drained and melt bulk moduli | Pa |
-| `phi` | Melt fraction by volume | 1 |
+| `phi` | Porosity: melt volume fraction | 1 |
 | `perm` | Darcy permeability | m² |
 | `cfg` | Configuration from `Obliqua.open_config` | |
-| `rho_liq` | Intrinsic melt density, a keyword for models with melt flow | kg/m³ |
 
 ### Running Obliqua
 
@@ -71,17 +74,18 @@ perm = Obliqua.interior.get_permeability(phi, cfg)
 perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 bulk_visc = zeros(length(rho))
+rho_liq = zeros(length(rho))
 bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk,
+    omega, axial, ecc, sma, S_mass, rho, rho_liq, radius, visc, bulk_visc, shear, bulk,
     bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
 A zero `bulk_visc` selects the default bulk viscosity.
 Julia then warns that `bulk_visc` is not positive, which is expected here.
-The file `all_options.toml` selects `solid1d-relax`, `interp` and `fluid1d`, which have no melt flow and ignore `bulk_liq`.
-For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
+The file `all_options.toml` selects `solid1d-relax`, `interp` and `fluid1d`, which have no melt flow and ignore `rho_liq` and `bulk_liq`.
+For a [model with melt flow](../reference/melt.md), supply the melt density in kg/m³ and the melt modulus in Pa.
 
 The example writes `out/<timestamp>_obliqua.nc` under the current directory.
 The value of `params.out.time` sets the timestamp.

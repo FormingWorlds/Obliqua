@@ -166,7 +166,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
 
     @testset "Kelvin-Voigt keys through run_tides: solid1d" begin
         cfg = kv_cfg("solid1d")
-        out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+        out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),
                                 zeros(N), zeros(N), zeros(N), cfg)
         σ = σ_of(out)
         @test isapprox(abs(σ), 1e-4; rtol = 1e-12)                           # 2 axial - omega
@@ -182,7 +182,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         @test relerr(direct(0.1, 0.5, 0.5, 0.1), kd) > 1e-3
         @test relerr(direct(0.5, 0.1, 0.1, 0.5), kd) > 1e-3
         # and the defaults (0.2, 0.02) differ as well, so the keys are read
-        out0 = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+        out0 = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),
                                  zeros(N), zeros(N), zeros(N), kv_cfg("solid1d"; Δ=0.2, r=0.02))
         @test relerr(k221(out0), kd) > 1e-3
     end
@@ -195,8 +195,8 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         perm = Obliqua.interior.get_permeability(phi, cfg)
         bulkd = bulk .* (1 .- phi ./ 0.9)                      # Nur-type frame, so K_d < K_s where porous
         kl = fill(1e10, N)
-        out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, bulkd, kl, phi,
-                                perm, cfg; rho_liq=rho)
+        out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, bulkd, kl, phi,
+                                perm, cfg)
         σ = σ_of(out)
         R, m_core, ρc, μ_core, κ_core = core_args(cfg)
         g = Obliqua.G .* (cumsum(4π / 3 .* (radius[2:end] .^ 3 .- radius[1:end-1] .^ 3) .* rho) .+ m_core) ./
@@ -206,8 +206,8 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
             μc = CM([σ], PC.(shear), visc; material="sundberg-cooper", α=0.3, Δ=0.5, ηK_ratio=0.1)[:, 1]
             κc = PC.(bulk)
             κdc = CM([σ], PC.(bulkd), ζ; material="burgers", Δ=Δκ, ηK_ratio=rκ)[:, 1]
-            return Obliqua.run_solid1d_mush_relax(σ, rho, radius, g, visc, μc, κc, κdc, phi, 1 .- κdc ./ κc, perm,
-                R, m_core, ρc, μ_core, κ_core; rho_liq=rho, dr_min=1000, dr_max=10000, n=2, m=2, core=s["core"],
+            return Obliqua.run_solid1d_mush_relax(σ, rho, rho, radius, g, visc, μc, κc, κdc, phi, 1 .- κdc ./ κc, perm,
+                R, m_core, ρc, μ_core, κ_core; dr_min=1000, dr_max=10000, n=2, m=2, core=s["core"],
                 inertial_terms=false, visc_l=Float64(o["visc_l"]), bulk_liq=kl,
                 porosity_thresh=Float64(s["porosity_thresh"]), optimize_scales=false, patch=false)[5]
         end
@@ -227,8 +227,8 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
             o["s_min"] = "none"; o["s_max"] = "none"
             o["tables"] = tables; o["table_prior"] = false
             o["solid"]["dr_min"] = 10000; o["solid"]["dr_max"] = 100000
-            return Obliqua.run_tides(omega, axial, 0.6, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
-                                     fill(1e10, N), zeros(N), zeros(N), cfg; rho_liq=rho)
+            return Obliqua.run_tides(omega, axial, 0.6, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+                                     fill(1e10, N), zeros(N), zeros(N), cfg)
         end
         direct, table = run_tab(false), run_tab(true)
         σ = abs.(direct[4])
@@ -239,7 +239,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
     end
 
     @testset "Kelvin-Voigt config keys are checked at the config read" begin
-        run_kv(; kw...) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk,
+        run_kv(; kw...) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk,
                                             copy(bulk), zeros(N), zeros(N), zeros(N), kv_cfg("solid0d"; kw...))
         # the error is an ArgumentError that names the config key
         function key_error(key; kw...)
@@ -255,13 +255,13 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         out_d0 = run_kv(; Δ=0, r=1)
         @test all(isfinite, out_d0[5]) && isfinite(out_d0[2])
         cfg_a = kv_cfg("solid0d"); cfg_a["orbit"]["obliqua"]["material_mu"] = "andrade"
-        out_a = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+        out_a = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),
                                   zeros(N), zeros(N), zeros(N), cfg_a)
         @test isapprox(out_d0[5], out_a[5]; rtol = 1e-12)
         # the keys are optional: without them the defaults (0.2, 0.02) are used
         cfg_n = kv_cfg("solid0d"); delete!(cfg_n["orbit"]["obliqua"], "kelvin_delta")
         delete!(cfg_n["orbit"]["obliqua"], "kelvin_eta_ratio")
-        out_n = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, ζ, shear, bulk, copy(bulk),
+        out_n = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),
                                   zeros(N), zeros(N), zeros(N), cfg_n)
         @test out_n[5] == run_kv(; Δ=0.2, r=0.02)[5]
         @test relerr(out_n[5][1], run_kv()[5][1]) > 1e-3

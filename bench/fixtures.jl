@@ -15,7 +15,8 @@ function interior_args(name::AbstractString)
     bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
     z = zeros(length(rho))                     # no bulk viscosity: run_tides falls back to visc / phi where needed
     bulk_liq = fill(1e9, length(rho))          # melt bulk modulus [Pa], as in the tests
-    return (omega = omega, axial = axial, ecc = ecc, sma = sma, S_mass = S_mass, rho = rho, radius = radius,
+    rho_liq = copy(rho)                        # the files give no melt density: equal phase densities
+    return (omega = omega, axial = axial, ecc = ecc, sma = sma, S_mass = S_mass, rho = rho, rho_liq = rho_liq, radius = radius,
             visc = visc, bulk_visc = z, shear = shear, bulk = bulk, bulkd = bulkd, bulk_liq = bulk_liq, phi = phi,
             perm = perm)
 end
@@ -73,13 +74,16 @@ function legacy_keys!(o)
     return o
 end
 
-"""Equal phase densities for benchmarks of versions that accept the melt density profile."""
-melt_input(a, mod=Obliqua.common) = isdefined(mod, :melt_densities) ? (; rho_liq=a.rho) : (;)
+"""
+The profiles of interior `a` in the order run_tides and prepare_profiles take them, from the density to the
+permeability. A version of Obliqua from before the melt density argument (run_tides with 16 arguments) gets them
+without `rho_liq`, so an A/B comparison can run it.
+"""
+profiles(a) = (a.rho, (any(m -> m.nargs == 18, methods(Obliqua.run_tides)) ? (a.rho_liq,) : ())..., copy(a.radius),
+               a.visc, a.bulk_visc, a.shear, a.bulk, a.bulkd, a.bulk_liq, a.phi, a.perm)
 
 """run_tides on interior `a` (`interior_args`) with eccentricity `ecc` (the stored one by default) and `cfg`."""
-run_case(a, cfg; ecc = a.ecc) = Obliqua.run_tides(a.omega, a.axial, Float64(ecc), a.sma, a.S_mass, a.rho,
-                                                  copy(a.radius), a.visc, a.bulk_visc, a.shear, a.bulk, a.bulkd,
-                                                  a.bulk_liq, a.phi, a.perm, cfg; melt_input(a)...)
+run_case(a, cfg; ecc = a.ecc) = Obliqua.run_tides(a.omega, a.axial, Float64(ecc), a.sma, a.S_mass, profiles(a)..., cfg)
 
 """Recorded results of a run_tides return value: the Love number of the first mode with a nonzero frequency, the
 power, the number of modes."""

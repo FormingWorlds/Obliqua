@@ -45,8 +45,8 @@ function mi_solve(pos::Int; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     α = ComplexF64.(phi .> 0) .* (1 .- κd ./ MI_BULK)
     k = Float64.(phi .> 0) .* perm
     κl = fill(1e9, 4); ηl = fill(1e2, 4)
-    r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
-        copy(MI_RAD), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
+    r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
+        copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
     y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
@@ -194,8 +194,8 @@ function mi_two(phi2, phi3; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     α = ComplexF64.(phi .> 0) .* (1 .- κd ./ MI_BULK)
     k = Float64.(phi .> 0) .* perm
     κl = fill(1e9, 4); ηl = fill(1e2, 4)
-    r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
-        copy(MI_RAD), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
+    r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
+        copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
     y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
@@ -237,8 +237,8 @@ end
         η = Float64[1e21, 1e21, 1e15]
         α = ComplexF64.(phi .> 0) .* (1 .- κd ./ MI_BULK)
         k = Float64.(phi .> 0) .* MI_PERM
-        r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
-            copy(MI_RAD), copy(MI_RHO), η, μc, copy(MI_BULK), fill(1e9, 4), κd, α, fill(1e2, 4), phi, k, MI_MCORE, 2000, 2020)
+        r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
+            copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), fill(1e9, 4), κd, α, fill(1e2, 4), phi, k, MI_MCORE, 2000, 2020)
         rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
         y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
             1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
@@ -260,9 +260,9 @@ end
         phi = Float64[0.0, 0.0, 0.2]
         μc = ComplexF64[6e10, 6e10, 1e9]; κd = copy(MI_BULK); κd[3] = 2e9; κd[1:2] .*= kdfac
         α = ComplexF64.(1 .- κd ./ MI_BULK)
-        prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(MI_OMEGA, copy(MI_RHO), copy(MI_RAD), zeros(3),
+        prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(MI_OMEGA, copy(MI_RHO), MI_RHO, copy(MI_RAD), zeros(3),
             Float64[1e21, 1e21, 1e15], μc, copy(MI_BULK), κd, phi, α, Float64[0, 0, MI_PERM], MI_RP, MI_MCORE, 1.0e4,
-            ComplexF64(0), ComplexF64(1.3e11); rho_liq=MI_RHO, dr_min=2000, dr_max=2020, core="liquid", inertial_terms=false,
+            ComplexF64(0), ComplexF64(1.3e11); dr_min=2000, dr_max=2020, core="liquid", inertial_terms=false,
             visc_l=1e2, bulk_l=1e9, porosity_thresh=1e-5)
         P_love = -(2*2 + 1) * MI_RP / (8π*G) * MI_OMEGA * imag(kT)
         return P_love / sum(prf .* (4π/3 .* diff(MI_RAD.^3))), kT

@@ -111,7 +111,7 @@ end
                     for enforce in (true, false)
                         !enforce && (startswith(solid, "solid1d") || fluid == "fluid1d") && continue
                         ob["enforce_ec"] = enforce
-                        H, P, _, σ, _ = Obliqua.run_tides(ω, ω, 0.05, 2.21740365e7, 7.1664e22, ρ, r, η,
+                        H, P, _, σ, _ = Obliqua.run_tides(ω, ω, 0.05, 2.21740365e7, 7.1664e22, ρ, ρ, r, η,
                             η ./ (ϕ .+ 1e-15), μ, fill(1.8e11, 12), fill(1e11, 12), fill(1e10, 12), ϕ, perm, cfg)
                         @test minimum(σ) < 0 < maximum(σ) && any(iszero, σ)
                         q = H .* ρ
@@ -151,7 +151,7 @@ end
         cfg["params"]["out"]["path"] = dir
         for enforce in (false, true)
             ob["enforce_ec"] = enforce
-            H, P, _, _, _ = Obliqua.run_tides(ω, ω, 0.05, 2.21740365e7, 7.1664e22, ρ, r, η,
+            H, P, _, _, _ = Obliqua.run_tides(ω, ω, 0.05, 2.21740365e7, 7.1664e22, ρ, ρ, r, η,
                 η ./ (ϕ .+ 1e-15), fill(6.5e10, 12), fill(1.8e11, 12), fill(1e11, 12),
                 fill(1e10, 12), ϕ, zeros(12), cfg)
             @test P > 0

@@ -35,15 +35,16 @@ using Obliqua.constants
 
     @testset "1. Grid Generation & Gravity Calculations" begin
         # Test profile resampling
-        r_new_b, ρ_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot_calc = 
+        r_new_b, ρ_new, ρl_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot_calc =
             solid1d_mush_relax.resample_profiles(
-                radius, rho, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max
+                radius, rho, rho, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max
             )
 
         # Basic size and dimension validations
         N = length(r_new_b)
         @test N > 1
         @test length(ρ_new)  == N - 1
+        @test ρl_new == ρ_new     # equal phase densities in, equal out
         @test length(μ_new)  == N - 1
         @test length(g_new)  == N - 1
         @test length(k_new)  == N - 1
@@ -331,9 +332,9 @@ using Obliqua.constants
 
         function mush_love_numbers_lim(phi_arr, alpha_arr, perm_arr)
             _, _, _, _, kT, kL = Obliqua.run_solid1d_mush_relax(
-                omega_lim, rho_lim, radius_lim, gravity_dummy_lim, visc_lim, shear_lim, bulk_lim, bulkd_lim,
+                omega_lim, rho_lim, rho_lim, radius_lim, gravity_dummy_lim, visc_lim, shear_lim, bulk_lim, bulkd_lim,
                 phi_arr, alpha_arr, perm_arr,
-                R_planet_lim, mcore_lim, rhocore_lim, mucore_lim, kcore_lim; rho_liq=rho_lim,
+                R_planet_lim, mcore_lim, rhocore_lim, mucore_lim, kcore_lim;
                 dr_min=drmin_lim, dr_max=drmax_lim, n=ndeg_lim, m=2, core="liquid",
                 inertial_terms=false, visc_l=1e2, bulk_l=1e9,
                 porosity_thresh=0.0, optimize_scales=false, patch=false
