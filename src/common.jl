@@ -324,7 +324,7 @@ module common
 
     """Check that each layer has a finite, nonnegative Darcy permeability in m²."""
     function check_permeability(k, ρ)
-        length(k) == length(ρ) && all(x -> isfinite(x) && x >= 0, k) ||
+        length(k) == length(ρ) && all(x -> x isa Real && !(x isa Bool) && isfinite(prec(x)) && x >= 0, k) ||
             throw(ArgumentError("perm requires one finite nonnegative permeability in m² per layer"))
     end
 
@@ -334,22 +334,23 @@ module common
 
     Validate the intrinsic melt density (kg/m³) in each layer. The bulk density
     ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains,
-    and the two densities must agree to a relative difference of 1e-8.
+    and the two densities must agree to a relative difference of 1e-8. The result is then ρ.
     """
     function melt_densities(ρ, ϕ, rho_liq)
         rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
             throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer"))
         ρl = Vector{prec}(undef, length(ρ))
-        for (i, (ρb, p, f)) in enumerate(zip(ρ, ϕ, rho_liq))
-            f isa Real && !(f isa Bool) && isfinite(prec(f)) && prec(f) > 0 ||
+        for (i, (ρb, ϕi, ρli)) in enumerate(zip(ρ, ϕ, rho_liq))
+            ρli isa Real && !(ρli isa Bool) && isfinite(prec(ρli)) && prec(ρli) > 0 ||
                 throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
-            ρl[i] = f
-            isfinite(ρb) && ρb > 0 && 0 <= p <= 1 ||
+            ρl[i] = ρli
+            isfinite(ρb) && ρb > 0 && 0 <= ϕi <= 1 ||
                 throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
-            if 1 - p < 1e-9     # no grains, up to rounding
+            if 1 - ϕi < 1e-9     # no grains, up to rounding
                 isapprox(ρb, ρl[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+                ρl[i] = ρb
             else
-                grain = (ρb - p * ρl[i]) / (1 - p)
+                grain = (ρb - ϕi * ρl[i]) / (1 - ϕi)
                 isfinite(grain) && grain > 0 ||
                     throw(ArgumentError("rho_liq[$i] gives a nonpositive or nonfinite grain density"))
             end

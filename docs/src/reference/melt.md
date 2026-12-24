@@ -1,10 +1,15 @@
 # Melt density and permeability
 
+Liquid rock can move through the pores between solid grains while a tide deforms the mantle.
+This movement is called melt flow, and its friction turns tidal energy into heat.
+Three models include it: `solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax`.
+This page lists their inputs and limits.
+
 ## Inputs for melt flow
 
 The interior model supplies 1 value per layer, from the core to the surface.
-Use the keyword `rho_liq` with `run_tides` for `solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax`.
-Their direct entry points require the same keyword.
+Use the keyword `rho_liq` with `run_tides` for the three models.
+The functions `run_solid1d_mush`, `run_solid1d_mush_relax` and `run_fluid1d_relax` require the same keyword.
 Models without melt flow use the positional call.
 
 | Input | Meaning | Unit |
@@ -21,21 +26,44 @@ Models without melt flow use the positional call.
 Supply a positive finite density for melt in every layer, even where no melt flows.
 The melt fraction must lie between 0 and 1.
 Supply a finite, nonnegative `perm` in each layer.
-A permeability threshold in a layer interface refers to Darcy permeability in m².
+An entry of `orbit.obliqua.interfaces` with `variable = "permeability"` compares its value with the Darcy permeability in m².
 In pure melt both densities describe the same liquid, so they must agree to 1 part in 10⁸.
 `run_tides` requires a finite positive `bulk_liq` in every layer of a model with melt flow.
 For a zero `bulk_visc` the code uses `visc / (phi + 1e-15)` with `phi` set to zero below the porosity threshold.
 For a layer with grains, the implied grain density must be finite and positive.
+An input that breaks a rule for `rho_liq`, `perm`, `bulk_liq` or the grain density stops the run with an error.
+
+## Permeability from the melt fraction
+
+`Obliqua.interior.get_permeability` calculates `perm` from `phi` and the grain radius ``a`` in metres (`grain_size` in the configuration).
+Three laws give the Darcy permeability in m²:
+
+| Melt fraction | Permeability |
+|:--|:--|
+| Low | ``a^2φ^3/[1000(1-φ)^2]`` |
+| Intermediate | ``a^2φ^{5.5}/1.4`` |
+| High | ``2a^2φ/9`` |
+
+Smooth transitions join the laws near ``φ = 0.077`` and ``φ = 0.771``.
+The first 2 laws are equations 4.3 and 4.4 of [McKenzie (1984)](bibliography.md#Melt-transport).
+`Obliqua.interior.limit_porosity` then sets `perm` to zero where `phi` is below `porosity_thresh`, because isolated pockets of melt do not flow.
+For example, grains with a radius of 1 mm and a melt fraction of 0.2 give a permeability of 1.0 × 10⁻¹⁰ m².
 
 ## Limits of the models
 
-The shooting model `solid1d-mush` permits melt flow only in the surface layer.
-It caps the melt fraction there at 0.3 and keeps the supplied densities and permeability.
-It treats the deeper layers as solid and uses the grain modulus there.
-Use `solid1d-mush-relax` for a larger melt fraction or a buried layer.
+The shooting model `solid1d-mush` permits melt flow only in the top layer of the solid segment.
+It lowers a melt fraction above 0.3 there to 0.3 without a message and keeps the supplied densities and permeability.
+It treats the deeper layers as solid, uses the grain modulus there and gives no message.
+Its mobility, the permeability divided by the melt viscosity, is tested at 10⁻⁶ and 10⁻⁴ m²/(Pa s).
+In a 300 km layer the solver is unstable below about 10⁻⁷ m²/(Pa s) and can return a wrong Love number without a warning.
+Use `solid1d-mush-relax` for a smaller mobility, a larger melt fraction or a buried layer.
+
+A porous layer traps its melt if its permeability is zero or its melt fraction is below `porosity_thresh`.
+It then deforms at its undrained bulk modulus, the stiffness with the melt held inside.
+In `solid1d-mush` this rule applies only to the top layer.
+
 In `fluid1d-relax`, sub-layers interpolate the bulk density, the melt volume fraction and the melt mass per unit bulk volume.
-A porous layer with zero permeability traps the melt and deforms at its undrained bulk modulus.
-In `solid1d-mush` this rule applies only to the surface layer.
+They interpolate the permeability too, so with `n_sub` above 1 melt can also flow in the edge of a layer that has no melt or no permeability.
 
 ## Why the two densities differ
 
@@ -87,9 +115,9 @@ q, power, modes, freq, k = Obliqua.run_tides(
     bulk, bulkd, bulk_liq, phi, perm, cfg; rho_liq=rho_liq
 )
 @assert (rho[2] - phi[2]*rho_liq[2]) / (1 - phi[2]) ≈ 3300
-@assert isfinite(only(k))
+println(only(k))
 ```
 
-Inspect `only(k)`, the complex Love number of the single tidal mode.
+The last line prints the complex Love number of the single tidal mode, `0.03866928974359851 - 0.0020989045215810105im`.
 Repeat the call with `rho_liq=rho` to see how the response changes at fixed bulk density.
 This also changes the implied grain density.

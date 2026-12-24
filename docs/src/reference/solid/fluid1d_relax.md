@@ -7,6 +7,8 @@
 
 $$k_n = y_5(R) - 1 .$$
 
+For the inputs `rho_liq` and `perm` and the limits of this model, see [Melt density and permeability](../melt.md).
+
 ---
 
 ### Layer classes

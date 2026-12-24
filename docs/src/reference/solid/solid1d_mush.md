@@ -7,6 +7,8 @@ The `solid1d-mush` model also uses the shooting method approach and is in many r
 
 The governing equations are an extension of the `solid1d` model. The additional complexity is handled through two extra variables: the 7th and 8th $y$-functions, representing **pore pressure** and the **radial melt flux** $W = \phi R$ relative to the matrix ($R$ the relative melt displacement), respectively.
 
+For the inputs `rho_liq` and `perm` and the limits of this model, see [Melt density and permeability](../melt.md).
+
 ### Porous Transitions and Elementary Solutions
 The solver initially treats the system as a $6 \times 6$ problem. When it encounters a porous layer, it updates the elementary solutions by embedding the $3 \times 1$ coefficient set into a $4 \times 1$ matrix and adding a fourth elementary solution vector, $\pmb{y}^{(4)}_n(r_i)$.
 

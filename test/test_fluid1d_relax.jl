@@ -628,9 +628,9 @@ cplx1(v) = complex(v[1], v[2])
         core = (4π / 3 * r[1]^3 * 1e4, 1e4, 0.1 + 0im, 5e11 + 0im)
         kw = (σ_R = 1e-3, dr_min = 1000, dr_max = 3000, porosity_thresh = 1e-5, visc_fluid = ηf)
         αB = 1.0 .- κdc ./ κc
-        cs1 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; rho_liq=ρ, kw...)
-        cs4 = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; rho_liq=ρ, kw..., n_sub = 4)
         column(; opts...) = F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; kw..., opts...)
+        cs1 = column(rho_liq=ρ)
+        cs4 = column(rho_liq=ρ, n_sub=4)
         @test_throws "rho_liq" column()
         @test_throws ArgumentError column(rho_liq=[3000., NaN, 3000.])
         melt = [3200., 2800., 3000.]
@@ -647,7 +647,7 @@ cplx1(v) = complex(v[1], v[2])
         # interface within one sub-layer (250 km) of the threshold crossing, not at the layer face (5000 km)
         @test abs(cs4.r_grid[findfirst(cs4.fluid)] - r_exp) < 250e3 + 3e3
         @test abs(cs1.r_grid[findfirst(cs1.fluid)] - r[3]) < 3e3
-        @test_throws ArgumentError F1R.column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, 1.0, ϕ, k, core...; rho_liq=ρ, kw..., n_sub = 0)
+        @test_throws ArgumentError column(rho_liq=ρ, n_sub=0)
     end
 
     @testset "fluid moduli: the layer's own shear and the undrained bulk modulus" begin
