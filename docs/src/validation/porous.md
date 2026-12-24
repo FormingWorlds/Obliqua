@@ -240,7 +240,7 @@ The differences at the reference points are too small to see on the logarithmic 
 
 The LNTools comparison covers the buried layer in `solid1d-mush-relax` and in `fluid1d-relax` without a molten layer.
 The comparison with the published figure covers the buried layer in `solid1d-mush-relax`.
-The exposed surface has different liquid boundary conditions in the two codes.
+The exposed surface has different liquid boundary conditions in Obliqua and LNTools.
 For that geometry, `Shooting and relaxation for a porous surface layer` compares the 2 Obliqua solvers without inertia terms.
 Both parts of the Love number must agree to 0.1 % for each of the 3 densities at melt fractions 0.1 and 0.3 and mobilities of 10⁻⁶ and 10⁻⁴ m²/(Pa s).
 One more case has the inertia terms.
