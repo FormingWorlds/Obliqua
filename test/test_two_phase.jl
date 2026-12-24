@@ -162,6 +162,11 @@ end
     for p in (1., 1 - 1e-12), f in (3100 * (1 - 1e-7), 3100 * (1 + 1e-7))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], [3300., f])
     end
+    # A layer has no grains above a melt fraction of 1 - 1e-9; its two densities can differ by a relative 1e-8.
+    for p in (1., 1 - 5e-10)
+        @test Obliqua.common.melt_densities([3100.], [p], [3100 * (1 - 5e-9)]) == [3100.]
+        @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [p], [3100 * (1 + 2e-8)])
+    end
     # A few grains are enough for the two densities to differ.
     @test Obliqua.common.melt_densities([3100., 3100.], [0.995, 1 - 1e-6], [2640., 2640.]) == [2640., 2640.]
     @test Obliqua.common.melt_densities([3100.], [0.995], [3100 * (1 + 5e-9)]) == [3100 * (1 + 5e-9)]
@@ -355,9 +360,9 @@ end
 
 @testset "Permeability in a layer with immobile melt" begin
     # Below the porosity threshold the frame traps the melt even for a positive input permeability.
-    for φ in (0., 1e-6)
-        dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false)
-        @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false) == dry
+    for (φ, porosity_thresh) in ((0., 1e-5), (1e-6, 1e-5), (0.01, 0.02)), shoot in (false, true)
+        dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false, shoot, porosity_thresh)
+        @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false, shoot, porosity_thresh) == dry
     end
     # A layer without melt is dry at a zero threshold too, in each solver. The frame has a lossy drained modulus.
     for (lid, shoot) in ((true, false), (false, false), (false, true))
@@ -391,4 +396,8 @@ end
     dry = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3300.], [1e21], x, x, x/2, [complex(0.5)],
         [1e10], 1., [0.], [1e-4], core...; rho_liq=[2640.])
     @test all(==(:solid), dry.types) && dry.κd == dry.κs
+    # Melt flows in a column node with a melt fraction equal to the threshold.
+    porous = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [1e21], x, x, x/2, [complex(0.5)],
+        [1e10], 1., [0.01], [1e-4], core...; rho_liq=[2640.], porosity_thresh=0.01)
+    @test all(==(:mush), porous.types)
 end
