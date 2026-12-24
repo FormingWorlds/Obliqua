@@ -60,6 +60,7 @@ module Obliqua
     include("config.jl")      # S1: configuration keys and read_config
     include("interior.jl")    # S2: interior profiles, structure and layer phases (module interior)
     include("spectrum.jl")    # S3: tidal modes, forcing frequencies
+    include("thermal.jl")     # S3: stellar heating lines of a gas column
     include("rheology.jl")    # S3: complex moduli at the forcing frequencies
     include("segments.jl")    # S4-S5: models per segment, solving, stacking
     include("driver.jl")      #        threads and frequency tables of the segment solves

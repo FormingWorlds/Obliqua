@@ -402,6 +402,17 @@ reldiff(a, b) = abs(a - b) / abs(b)
         # to the rounding of k = Phi - 1, about 1e-11 of the unit forcing (two eliminations differ as much)
         @test maximum(abs, k24 .- (sol.ks .+ k4)) < 1e-9                               # measured 1.1e-11
         @test maximum(abs, k4 .- sol.ks) > 0.1 * maximum(abs, sol.ks)                 # the tide did move
+        # the m = 2 line of a circular orbit heats degrees 2 to 10 (thermal_line, J_a = J(x) μ0): the solve is the sum
+        # of the single-degree solves, and rotation lets degrees 4 to 10 move the degree-2 response (7.6 %)
+        line = Obliqua.thermal_line(2, 2, 0.0, ch.degrees; J_a = (x, μ) -> J(x) * μ)
+        lsolve(chn, heat) = GF.face_solve(c, 2; cell_rule = :simpson, chain = chn, forced = Int[], heating = heat).ks
+        kl = lsolve(ch, line)
+        parts = Dict(l => lsolve(ch, Dict(l => h)) for (l, h) in line)
+        @test maximum(abs, kl .- sum(values(parts))) < 1e-9 * maximum(abs, kl)         # measured 2.9e-12
+        @test 0.05 < abs(kl[1] / parts[2][1] - 1) < 0.1
+        # without rotation the degrees do not couple: degree 2 sees its own heating only
+        ch0r = GF.rotating_chain(2, 2, 10; Ω = 0.0, full = false)
+        @test abs(lsolve(ch0r, line)[1] / lsolve(ch0r, Dict(2 => line[2]))[1] - 1) < 1e-12   # measured 1e-16
         # the height of the top hardly matters (cooling damps what reaches it): the top per degree moved the ratio by
         # 17 % from x_top 15 to 20, the reference by 1.4e-3
         c20 = rot(20.0)

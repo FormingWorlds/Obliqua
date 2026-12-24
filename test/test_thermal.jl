@@ -1,0 +1,153 @@
+# Tests of the stellar heating lines (src/thermal.jl): Legendre coefficients of the day-side heating, the weights per
+# degree, the heating field rebuilt from its lines on a circular and an eccentric orbit, and the flux Hansen coefficients.
+
+using Test
+using Obliqua
+using AssociatedLegendrePolynomials: Plm
+
+# Legendre polynomial by its three-term recurrence
+function legendre(l, x)
+    l == 0 && return one(x)
+    p0, p1 = one(x), x
+    for k in 1:l-1
+        p0, p1 = p1, ((2k + 1) * x * p1 - k * p0) / (k + 1)
+    end
+    return p1
+end
+
+# X_s^{-2,m}(e) by quadrature over the true anomaly v: (a/d)^2 dM = dv / sqrt(1 - e^2), so no Kepler solve and no FFT
+function hansen_v(m, s, e; N = 4096)
+    acc = 0.0im
+    for j in 0:N-1
+        v = 2π * j / N
+        E = 2atan(sqrt(1 - e) * sin(v / 2), sqrt(1 + e) * cos(v / 2))
+        acc += cis(m * v - s * (E - e * sin(E)))
+    end
+    return real(acc) / (N * sqrt(1 - e^2))
+end
+
+# true anomaly and d/a at mean anomaly M (Newton on Kepler's equation)
+function orbit_at(M, e)
+    E = M + e * sin(M)
+    for _ in 1:50
+        E -= (E - e * sin(E) - M) / (1 - e * cos(E))
+    end
+    return 2atan(sqrt(1 + e) * sin(E / 2), sqrt(1 - e) * cos(E / 2)), 1 - e * cos(E)
+end
+
+# orthonormal Y_lm without the longitude factor
+ylm(l, m, θ) = sqrt((2l + 1) / (4π) * factorial(l - m) / factorial(l + m)) * Plm(l, m, cos(θ))
+
+# heating of the lines (m, s) => thermal_line at colatitude θ, longitude λ and time t, for mean motion 1 and spin Ω:
+# Re Σ J Y_lm e^{i(σt + mλ)} with σ = mΩ - s
+function line_field(lines, θ, λ, t, Ω)
+    f = 0.0
+    for ((m, s), line) in lines, (l, h) in line
+        f += real(h.J(0.0) * ylm(l, m, θ) * cis((m * Ω - s) * t + m * λ))
+    end
+    return f
+end
+
+@testset "thermal" begin
+
+    @testset "Legendre coefficients of the day-side heating" begin
+        # J_a = μ0: 1/4, 1/2, then (2l+1)/2 ∫_0^1 μ P_l (exact values), zero at odd l >= 3. An integral over [-1, 1]
+        # would give zero at every l but 1; a missing (2l+1)/2 would give 1/2, 1/3, 1/8, ...
+        Jmu = [1/4, 1/2, 5/16, 0, -3/32, 0, 13/256, 0, -17/512, 0, 49/2048, 0, -75/4096]
+        for l in 0:12
+            @test isapprox(Obliqua.legendre_heating((x, μ) -> μ, l)(0.0), Jmu[l+1]; atol = 1e-14)   # rounding 3e-15
+        end
+        # J_a = μ0^2 has odd degrees above 1 (the night side cuts it off): 1/6, 3/8, 1/3, 7/48
+        for (l, v) in zip(0:3, (1/6, 3/8, 1/3, 7/48))
+            @test Obliqua.legendre_heating((x, μ) -> μ^2, l)(0.0) ≈ v rtol = 1e-14
+        end
+        @test Obliqua.legendre_heating((x, μ) -> exp(-x) * μ, 2)(1.5) ≈ exp(-1.5) * 5/16 rtol = 1e-14
+        # Gauss nodes on [0, 1]: ∫_0^1 μ^k = 1/(k+1) exactly up to k = 2nμ - 1, not beyond
+        μ, w = Obliqua.gauss_legendre01(8)
+        @test all(k -> isapprox(sum(w .* μ .^ k), 1 / (k + 1); rtol = 1e-14), 0:15)
+        @test !isapprox(sum(w .* μ .^ 16), 1 / 17; rtol = 1e-14)
+    end
+
+    @testset "weights per degree" begin
+        # m = 2 and m = 4 lines of a circular orbit, J_a = μ0, relative to their lowest degree: values from exact J_l
+        # and scipy's P_l^m on orthonormal harmonics (the l = 4 one is √3/12)
+        line2 = Obliqua.thermal_line(2, 2, 0.0, 2:12; J_a = (x, μ) -> μ)
+        @test sort(collect(keys(line2))) == [2, 4, 6, 8, 10, 12]                       # l + m odd: no heating
+        ref2 = Dict(4 => 0.14433756729740646, 6 => 0.05269819360637517, 8 => 0.026094510187280054,
+                    10 => 0.015151683014423883, 12 => 0.009715488000635741)
+        for (l, r) in ref2
+            @test line2[l].J(0.0) / line2[2].J(0.0) ≈ r rtol = 1e-12
+        end
+        line4 = Obliqua.thermal_line(4, 4, 0.0, 4:12; J_a = (x, μ) -> μ)
+        ref4 = Dict(6 => 0.3023346655611956, 8 => 0.14333329548206863, 10 => 0.0817459230485447,
+                    12 => 0.05193146777670329)
+        for (l, r) in ref4
+            @test line4[l].J(0.0) / line4[4].J(0.0) ≈ r rtol = 1e-12
+        end
+        # absolute: 5/16 of the subsolar heating times the angular factor of the potential of the same mode
+        @test line2[2].J(0.0) ≈ 5/16 * Obliqua.forcing_amplitude(2, 2, 2, 1.0) rtol = 1e-14
+        # the ground flux takes the same weights; J_a and Q_a may be given alone
+        g = Obliqua.thermal_line(2, 2, 0.0, [2, 4]; Q_a = μ -> 30μ)
+        @test g[2].J === nothing
+        @test g[4].Q_s / g[2].Q_s ≈ ref2[4] rtol = 1e-12
+        @test g[2].Q_s ≈ 30 * 5/16 * Obliqua.forcing_amplitude(2, 2, 2, 1.0) rtol = 1e-14
+        # m = 0: s < 0 is folded into s > 0 (no line), s > 0 counts twice, s = 0 once
+        @test isempty(Obliqua.thermal_line(0, -1, 0.2, [2]; J_a = (x, μ) -> μ))
+        J0(s) = Obliqua.thermal_line(0, s, 0.2, [2]; J_a = (x, μ) -> μ)[2].J(0.0)
+        @test J0(1) / J0(0) ≈ 2 * Obliqua.flux_hansen(0.2, 0, 1) / Obliqua.flux_hansen(0.2, 0, 0) rtol = 1e-12
+    end
+
+    @testset "field of a circular orbit rebuilt from its lines" begin
+        # the lines summed over m and l equal Σ_l J_l P_l(cos ψ) truncated at the same degree at every point (addition
+        # theorem): this checks the factor 2 of m > 0, the normalisation and the phase. J_a is not linear in μ0, so odd
+        # l and odd m enter. Degree 0 has no chain and is added from the Legendre series.
+        Ja(x, μ) = μ + 0.7μ^2 + 0.2μ^5
+        L = 8
+        Jl = [Obliqua.legendre_heating(Ja, l)(0.0) for l in 0:L]
+        lines = Dict((m, m) => Obliqua.thermal_line(m, m, 0.0, max(m, 1):L; J_a = Ja) for m in 0:L)
+        err = 0.0; big = 0.0
+        for θ in range(0.05, π - 0.05, length = 13), λ in range(0, 2π, length = 17)[1:end-1]
+            ref = sum(Jl[l+1] * legendre(l, sin(θ) * cos(λ)) for l in 1:L)
+            err = max(err, abs(line_field(lines, θ, λ, 0.0, 1.0) - ref)); big = max(big, abs(ref))
+        end
+        @test err < 1e-13 * big
+        @test sort(collect(keys(lines[(3, 3)]))) == [3, 5, 7]                         # odd m from the μ0^2 term
+    end
+
+    @testset "eccentric orbit: lines against the time series of the flux" begin
+        # at a fixed point the heating is (a/d)^2 Σ_l J_l P_l(cos ψ(t)), with the star at longitude ν(t) - Ωt; the
+        # lines must give it with σ = mΩ - s n. With the potential's X_s^{-3,m} the coefficients differ by 4 to 55 %
+        # at e = 0.2.
+        e = 0.2; Ω = 3.0; L = 4; θ, λ = 1.1, 0.4
+        Ja(x, μ) = μ + 0.3μ^2
+        Jl = [Obliqua.legendre_heating(Ja, l)(0.0) for l in 0:L]
+        lines = Dict((m, s) => Obliqua.thermal_line(m, s, e, max(m, 1):L; J_a = Ja) for m in 0:L for s in m-24:m+24)
+        err = 0.0; big = 0.0
+        for t in range(0, 2π, length = 23)
+            ν, d = orbit_at(t, e)
+            ref = sum(Jl[l+1] * legendre(l, sin(θ) * cos(λ - (ν - Ω * t))) for l in 1:L) / d^2
+            err = max(err, abs(line_field(lines, θ, λ, t, Ω) - ref)); big = max(big, abs(ref))
+        end
+        @test err < 1e-12 * big
+    end
+
+    @testset "flux Hansen coefficients" begin
+        # against a quadrature over the true anomaly (independent of the FFT over the mean anomaly), and the limits
+        # X_s^{-2,m}(0) = δ_sm and X_0^{-2,0} = (1 - e^2)^(-1/2), the orbit-mean flux factor of the background
+        for e in (0.1, 0.3, 0.6), m in 0:3, s in -2:6
+            @test isapprox(Obliqua.flux_hansen(e, m, s), hansen_v(m, s, e); atol = 1e-13)
+        end
+        @test all(isapprox(Obliqua.flux_hansen(0.0, m, s), Float64(s == m); atol = 1e-14) for m in 0:3, s in -2:6)
+        for e in (0.0167, 0.3, 0.6)
+            @test Obliqua.flux_hansen(e, 0, 0) ≈ (1 - e^2)^-0.5 rtol = 1e-13
+        end
+    end
+
+    @testset "argument checks" begin
+        @test_throws ArgumentError Obliqua.thermal_line(2, 2, 0.0, [2])                 # no heating given
+        @test_throws ArgumentError Obliqua.thermal_line(0, 1, 0.1, [0, 2]; J_a = (x, μ) -> μ)  # degree 0
+        @test_throws ArgumentError Obliqua.thermal_line(2, 2, 0.0, [1, 2]; J_a = (x, μ) -> μ)  # l < m
+        @test_throws ArgumentError Obliqua.legendre_heating((x, μ) -> μ, -1)
+        @test_throws ArgumentError Obliqua.gauss_legendre01(0)
+    end
+end

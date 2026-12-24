@@ -1,0 +1,74 @@
+# Stellar heating of a gas column on an eccentric orbit at zero obliquity (included in module Obliqua): the lines
+# (m, s) of the thermal forcing, the analogue of the tidal modes of spectrum.jl, as the `heating` of Veitchii's face_solve.
+
+
+"""
+    gauss_legendre01(nμ) -> (μ, w)
+
+Gauss-Legendre nodes and weights on [0, 1] (Golub-Welsch: the eigenvalues of the Jacobi matrix of the Legendre
+polynomials are the nodes, the squared first components of its eigenvectors the weights).
+"""
+function gauss_legendre01(nμ::Int)
+    check_arg(nμ >= 1, "gauss_legendre01: need nμ >= 1, got $nμ")
+    β = [k / sqrt(4k^2 - 1) for k in 1:nμ-1]
+    F = eigen(SymTridiagonal(zeros(nμ), β))
+    return (F.values .+ 1) ./ 2, F.vectors[1, :] .^ 2
+end
+
+
+"""
+    legendre_heating(f, l; nμ=64) -> Function
+
+Degree-l Legendre coefficient of a heating that vanishes on the night side, x -> f_l(x) = (2l+1)/2 ∫_0^1 f(x, μ0)
+P_l(μ0) dμ0, so that f = Σ_l f_l P_l(cos ψ) with μ0 = cos ψ the cosine of the stellar zenith angle. f(x, μ0) is the
+heating on the day side (μ0 > 0); Gauss-Legendre with nμ nodes on [0, 1], exact for f polynomial in μ0 up to degree
+2nμ - 1 - l.
+"""
+function legendre_heating(f, l::Int; nμ::Int = 64)
+    check_arg(l >= 0, "legendre_heating: need l >= 0, got $l")
+    μ, w = gauss_legendre01(nμ)
+    c = (2l + 1) / 2 .* w .* Plm.(l, 0, μ)
+    return x -> sum(c[k] * f(x, μ[k]) for k in eachindex(μ))
+end
+
+
+"""
+    flux_hansen(e, m, s) -> Float64
+
+Hansen coefficient X_s^{-2,m}(e) of the stellar flux, (a/d)^2 e^{imν} = Σ_s X_s^{-2,m} e^{isM}: `Hansen.get_hansen`
+of the degree-1 tide, whose exponent -(n+1) is -2. The flux carries -2 at every degree, the potential -(n+1).
+"""
+flux_hansen(e::Real, m::Int, s::Int) = only(Hansen.get_hansen(e, 1, m, s, s)[2])
+
+
+"""
+    thermal_line(m, s, e, degrees; J_a=nothing, Q_a=nothing, nμ=64) -> Dict{Int,NamedTuple}
+
+Thermal forcing of the line (m, s), at σ = m Ω - s n_orb, by a star at zero obliquity on an orbit of eccentricity e,
+per degree l of `degrees`, as the `heating` of `face_solve`: J = x -> w J_l(x) [W kg^-1] and Q_s = w Q_l [W m^-2].
+
+- J_l and Q_l are the Legendre coefficients (`legendre_heating`) of J_a(x, μ0), the heating at x = ln(p_s/p) for the
+  flux at the distance a and the zenith angle arccos μ0, and of Q_a(μ0), the flux absorbed at the ground. At fixed
+  T(p) both are linear in the incident flux, so the distance enters through (a/d)^2 alone.
+- w = `forcing_amplitude`(l, m, s, `flux_hansen`(e, m, s)): the angular factor and symmetry weight of the potential
+  of the same mode, with the Hansen exponent of the flux. The potential of the line (degree n, X_s^{-(n+1),m}) and its
+  heating are then amplitudes of the same harmonic and can be solved together.
+- Degrees with l + m odd (no heating at zero obliquity) and lines of weight zero (m = 0, s < 0, folded into s > 0 as
+  for the potential) are left out. m = 0, s = 0 is the time-mean heating, a static line. Degree 0, the breathing of
+  the m = 0 lines of an eccentric orbit, has no chain (degrees >= 1) and is refused.
+"""
+function thermal_line(m::Int, s::Int, e::Real, degrees; J_a = nothing, Q_a = nothing, nμ::Int = 64)
+    check_arg(J_a !== nothing || Q_a !== nothing, "thermal_line: give the heating J_a and/or the ground flux Q_a")
+    check_arg(m >= 0, "thermal_line: need m >= 0, got $m")
+    check_arg(all(l -> l >= max(m, 1), degrees), "thermal_line: degrees $(collect(degrees)) must be >= max(m, 1)")
+    X = flux_hansen(e, m, s)
+    out = Dict{Int,NamedTuple}()
+    for l in degrees
+        w = forcing_amplitude(l, m, s, X)
+        (isodd(l + m) || iszero(w)) && continue
+        J = J_a === nothing ? nothing : (Jl = legendre_heating(J_a, l; nμ = nμ); x -> w * Jl(x))
+        Q = Q_a === nothing ? 0.0 : w * legendre_heating((x, μ) -> Q_a(μ), l; nμ = nμ)(0.0)
+        out[l] = (J = J, Q_s = Q)
+    end
+    return out
+end
