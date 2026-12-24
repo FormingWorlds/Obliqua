@@ -123,6 +123,7 @@ end
     end
     # A few grains are enough for the two densities to differ.
     @test Obliqua.common.melt_densities([3100., 3100.], [0.995, 1 - 1e-6], [2640., 2640.]) == [2640., 2640.]
+    @test Obliqua.common.melt_densities([3100.], [0.995], [3100 * (1 + 5e-9)]) == [3100 * (1 + 5e-9)]
     for p in (NaN, -Inf, Inf, -eps(), nextfloat(1.0))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], ρ)
     end
