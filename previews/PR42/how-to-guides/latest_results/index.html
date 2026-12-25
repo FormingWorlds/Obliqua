@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>8 - Latest results · Obliqua</title><meta name="title" content="8 - Latest results · Obliqua"/><meta property="og:title" content="8 - Latest results · Obliqua"/><meta property="twitter:title" content="8 - Latest results · Obliqua"/><meta name="description" content="Documentation for Obliqua."/><meta property="og:description" content="Documentation for Obliqua."/><meta property="twitter:description" content="Documentation for Obliqua."/><script data-outdated-warner src="../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../assets/documenter.js"></script><script src="../../search_index.js"></script><script src="../../siteinfo.js"></script><script src="../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../assets/themeswap.js"></script><link href="../../assets/style.css" rel="stylesheet" type="text/css"/><link href="../../assets/glyph_tidal.ico" rel="icon" type="image/x-icon"/><script src="../../assets/theme-toggle.js"></script><link href="../../assets/os-tabs.css" rel="stylesheet" type="text/css"/><script src="../../assets/os-tabs.js"></script><link href="../../assets/results.css" rel="stylesheet" type="text/css"/><script src="../../assets/results.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><div class="docs-package-name"><span class="docs-autofit"><a href="../../">Obliqua</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../">Home</a></li><li><a class="tocitem" href="../../get_started/">Get started</a></li><li><input class="collapse-toggle" id="menuitem-3" type="checkbox" checked/><label class="tocitem" for="menuitem-3"><span class="docs-label">How-to guides</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../install/">1 - Installation</a></li><li><a class="tocitem" href="../config_file/">2 - Configuration</a></li><li><input class="collapse-toggle" id="menuitem-3-3" type="checkbox"/><label class="tocitem" for="menuitem-3-3"><span class="docs-label">3 - Usage</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../usage/">Overview</a></li><li><a class="tocitem" href="../running_output/">Running and output</a></li></ul></li><li><a class="tocitem" href="../stabilise_sim/">4 - Stabilise simulations</a></li><li><a class="tocitem" href="../troubleshooting/">5 - Troubleshooting</a></li><li><a class="tocitem" href="../testing/">6 - Testing and profiling</a></li><li><a class="tocitem" href="../benchmarking/">7 - Benchmarking</a></li><li class="is-active"><a class="tocitem" href>8 - Latest results</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-4" type="checkbox"/><label class="tocitem" for="menuitem-4"><span class="docs-label">Tutorials</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../tutorials/0d_test/">1 - 0D Test</a></li><li><a class="tocitem" href="../../tutorials/1d_test/">2 - 1D Test</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-5" type="checkbox"/><label class="tocitem" for="menuitem-5"><span class="docs-label">Validation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../validation/porous/">Melt flow</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-6" type="checkbox"/><label class="tocitem" for="menuitem-6"><span class="docs-label">Reference</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../reference/">Overview</a></li><li><a class="tocitem" href="../../reference/bibliography/">Bibliography</a></li><li><a class="tocitem" href="../../reference/configuration-file/">0 - Configuring Model</a></li><li><a class="tocitem" href="../../reference/forcing-frequency/">1 - Forcing Frequency</a></li><li><a class="tocitem" href="../../reference/rheology/">2 - Rheology</a></li><li><input class="collapse-toggle" id="menuitem-6-6" type="checkbox"/><label class="tocitem" for="menuitem-6-6"><span class="docs-label">3 - Solid-phase</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../reference/solid-phase/">Overview</a></li><li><a class="tocitem" href="../../reference/solid/solid0d/">Solid0d</a></li><li><a class="tocitem" href="../../reference/solid/solid1d/">Solid1d</a></li><li><a class="tocitem" href="../../reference/solid/solid1d_mush/">Solid1d-mush</a></li><li><a class="tocitem" href="../../reference/solid/solid1d_relax/">Solid1d-relax</a></li><li><a class="tocitem" href="../../reference/solid/solid1d_mush_relax/">Solid1d-mush-relax</a></li><li><a class="tocitem" href="../../reference/solid/solid1d_equil_relax/">Solid1d-equil-relax</a></li><li><a class="tocitem" href="../../reference/solid/fluid1d_relax/">Fluid1d-relax</a></li></ul></li><li><a class="tocitem" href="../../reference/mush-layer/">4 - Mush layer</a></li><li><a class="tocitem" href="../../reference/liquid-phase/">5 - Liquid-phase</a></li><li><a class="tocitem" href="../../reference/surface-loading/">6 - Surface Loading</a></li><li><a class="tocitem" href="../../reference/tidal-potentials/">7 - Tidal potential</a></li></ul></li><li><input class="collapse-toggle" id="menuitem-7" type="checkbox"/><label class="tocitem" for="menuitem-7"><span class="docs-label">Explanation</span><i class="docs-chevron"></i></label><ul class="collapsed"><li><a class="tocitem" href="../../explanation/">Overview</a></li><li><a class="tocitem" href="../../explanation/technical_overview/">1 - Technical overview</a></li><li><a class="tocitem" href="../../explanation/main_loop/">2 - Main loop</a></li><li><a class="tocitem" href="../../explanation/iter_proc/">3 - Iterative process</a></li><li><a class="tocitem" href="../../explanation/post_proc/">4 - Post-processing</a></li><li><a class="tocitem" href="../../explanation/stabilize/">5 - Stabilization techniques</a></li><li><a class="tocitem" href="../../explanation/frequency_tables/">6 - Frequency tables</a></li></ul></li><li><a class="tocitem" href="../../development/">Development</a></li><li><a class="tocitem" href="../../ecosystem/">Related codes</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">How-to guides</a></li><li class="is-active"><a href>8 - Latest results</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>8 - Latest results</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/FormingWorlds/Obliqua" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/FormingWorlds/Obliqua/blob/main/docs/src/how-to-guides/latest_results.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Latest-results"><a class="docs-heading-anchor" href="#Latest-results">Latest results</a><a id="Latest-results-1"></a><a class="docs-heading-anchor-permalink" href="#Latest-results" title="Permalink"></a></h1><div class="ob-tiles">
+<div><span class="ob-mark ok" title="passed">✓</span><b>2,805</b><small>checks passed</small></div>
+</div>
+<p class="ob-note">
+Tests: commit 643acc1, 2026-12-25.
+Click a block for its checks and timings.</p>
+<script type="application/json" id="ob-data">{"entries":[{"date":"2026-12-17T16:56:09.441","pr":37,"sha":"6a226ef2b05a142cfc7a4511d926e9612d435ee1","subject":"Md/veitchii (#37)"},{"date":"2026-12-23T07:49:36.745","pr":39,"sha":"7cc73b28407fe658646616485c7b105e7603661e","subject":"Spread the tidal work of 0D layers evenly over their volume (#39)"},{"date":"2026-12-24T19:16:24.357","pr":40,"sha":"22efa2f67dd6c5173689a3cc7d345fa2c5a99c7d","subject":"Take the melt density and Darcy permeability in the two-phase solvers (#40)"}],"repo":"https://github.com/FormingWorlds/Obliqua","suites":{"clamps":[[1.0,1.0,1.0,1.0],[1.0004,1.0004,1.0131,1.0004],[1.0255,1.0152,1.0386,1.0251]],"config":[[1.0,1.0,1.0,1.0],[0.99228,0.99228,0.9952,0.99228],[0.99748,0.98626,1.0239,1.0052]],"fluid1d_relax":[[1.0,1.0,1.0,1.0],[0.99905,0.99248,0.99905,0.99905],[0.84857,0.84299,0.86059,0.84937]],"hansen":[[1.0,1.0,1.0,1.0],[0.99949,0.99871,1.0007,0.99949],[0.99916,0.9979,1.0018,0.99967]],"interior":[[1.0,1.0,1.0,1.0],[1.0055,0.9915,1.0363,1.0055],[1.0248,1.0102,1.0568,1.0191]],"obliqua":[[1.0,1.0,1.0,1.0],[1.004,0.98374,1.0048,1.004],[0.98329,0.94354,1.0402,0.97934]],"output":[[1.0,1.0,1.0,1.0],[0.98899,0.98899,0.98927,0.98899],[0.97796,0.9631,0.98865,0.98884]],"rheology":[[1.0,1.0,1.0,1.0],[1.0043,1.0025,1.0075,1.0043],[1.0068,0.92296,1.0313,1.0026]],"segments":[[1.0,1.0,1.0,1.0],[1.0194,0.99173,1.0194,1.0194],[1.0378,1.0096,1.0537,1.0181]],"solid1d":[[1.0,1.0,1.0,1.0],[1.0067,0.99453,1.0067,1.0067],[0.98786,0.97592,1.0054,0.98129]],"solid1d_mush":[[1.0,1.0,1.0,1.0],[1.0031,0.99292,1.0097,1.0031],[0.96397,0.95415,0.99445,0.96096]],"solid1d_mush_relax":[[1.0,1.0,1.0,1.0],[0.9979,0.9926,1.0091,0.9979],[0.94974,0.91756,1.0203,0.95174]],"solid1d_relax":[[1.0,1.0,1.0,1.0],[1.0047,1.0047,1.0057,1.0047],[1.0788,0.9926,1.0807,1.0737]],"solver":[[1.0,1.0,1.0,1.0],[1.0019,0.87444,1.0019,1.0019],[1.0953,0.94107,1.1161,1.0931]],"spectrum":[[1.0,1.0,1.0,1.0],[1.0007,1.0007,1.0012,1.0007],[1.0017,0.99765,1.0023,1.001]],"stacking":[[1.0,1.0,1.0,1.0],[1.0188,0.92887,1.0483,1.0188],[1.0054,0.91662,1.0345,0.98684]]}}</script><h3 id="Complete-run"><a class="docs-heading-anchor" href="#Complete-run">Complete run</a><a id="Complete-run-1"></a><a class="docs-heading-anchor-permalink" href="#Complete-run" title="Permalink"></a></h3><details class="ob-card" open><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>run_tides</b><small>The complete calculation</small></span>
+<span class="ob-tests">142 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="obliqua"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>interior data and config <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cap_lovenumber <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>legacy spectrum <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>invalid spectrum value <small>1</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cap_LN pipeline wiring <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cap_LN with module_mushy=interp (re-clamp after interpolation) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d module <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax module <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-mush module <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-mush-relax module <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Fluid module models <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Complete model (Simultaneous modules) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Analytical limit (homogeneous sphere) <small>60</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Core boundary (homogeneous sphere) <small>24</small></li>
+</ul>
+</div></details><h3 id="Parts"><a class="docs-heading-anchor" href="#Parts">Parts</a><a id="Parts-1"></a><a class="docs-heading-anchor-permalink" href="#Parts" title="Permalink"></a></h3><details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Config</b><small>Read and check the options</small></span>
+<span class="ob-tests">159 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="config"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>example configurations use registered keys only <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>all_options.toml sets every required key, with allowed values <small>63</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>config_value: configured value, default, errors <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>conditional keys: context, check_config, read_config <small>35</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>unknown keys are each reported once, string booleans are read as booleans <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>phase viscosities of earlier versions become interfaces, with a warning <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>experimental options are blocked, with the message of each key <small>39</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Interior</b><small>Profiles, gravity and phases</small></span>
+<span class="ob-tests">35 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="interior"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>three branches with the default threshold (0.7715) <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>configurable threshold and exponent <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>error contract: threshold must lie above phi_0 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>viscosity thresholds as before <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>other variables <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>config list and get_layers on labels <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>error contract <small>7</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Spectrum</b><small>Tidal modes and Hansen coefficients</small></span>
+<span class="ob-tests">229 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="spectrum"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>symmetry factors <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>forcing amplitudes <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Hansen symmetry of m = 0 (folding) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>eccentricity tide of a synchronous body (reference) <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>legacy spectrum <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Kepler's equation for any e &lt; 1 <small>97</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>spectrum against closed forms <small>33</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>spectrum against quadrature over the eccentric anomaly <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>coefficients of a given mode range <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>mode selection by spectral weight <small>60</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Rheology</b><small>Complex moduli per frequency</small></span>
+<span class="ob-tests">118 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="rheology"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>closed forms <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>limits between models <small>15</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>relaxed plateau of Burgers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Debye peak of the Kelvin-Voigt element <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>passivity and reality condition <small>24</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>edge cases <small>13</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>argument checks <small>18</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Kelvin-Voigt keys through run_tides: solid1d <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Kelvin-Voigt keys through run_tides: two-phase (solid1d-mush-relax) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>frequency tables across the Kelvin-Voigt peak (fluid1d-relax) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Kelvin-Voigt config keys are checked at the config read <small>17</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>gassmann <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>porosity threshold: Gassmann keeps the bulk stiffness continuous <small>2</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Segments</b><small>Layers to segments, a model for each</small></span>
+<span class="ob-tests">58 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="segments"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>assignment and merging <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>assignment checks <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>load rule of the stacking <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>optimize_scales changes the numerics, not the result <small>17</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>whole column per phase equals the one-segment set-up <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Heat at the edges of an interpolated mush <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Separate solid and fluid work <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Capped heat from below <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Static tide in a mush above a 1D solid <small>6</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Solver</b><small>Love numbers and heating per segment</small></span>
+<span class="ob-tests">182 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="solver"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>distinct modes <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>copy of a repeated mode <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solve_spectrum!: capped Love numbers and their heating <small>32</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>threaded loop <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>few targets: all solved <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>dense comb: accuracy and cost <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>discontinuity: direct solves around it <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>sign changes of Im k and evaluation order <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>test_error: floors, profile factor, Re k <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>a resonance from its flanks (Andrade background) <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>few targets and breaks: one fit per segment <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>sums: floors, tolerance on weighted sums and its bound <small>16</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>guards against artefacts of the rational fit <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>prior: the previous step's table <small>14</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cell_average conserves the volume integral <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cell_average is exact for a field constant on each coarse layer <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>boundary-layer heating: centre sampling misses it, the average does not <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cell_average error contract <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>nonnegative_heating: clamp and report, never flip <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>angular quadrature at the configured resolution <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>energy balance through run_solid1d_mush_relax <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>biot_bulk_dissipation follows the two-phase constitutive law <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_layers: a liquid surface layer stays a fluid segment <small>7</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Stacking</b><small>Segments to one planet</small></span>
+<span class="ob-tests">268 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="stacking"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>Heating after the passivity fallback <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>one segment: unchanged <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>unloaded neighbours: Love numbers add <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>loaded solid: k = kT + (1 + kL) k_above <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>heating follows the dissipation of the stack <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>factor out of range: homogeneous load Love number <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Cancellation of signed tidal work <small>1</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Heat in a loaded stack with a 0D layer <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid0d, 12 solid layers <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid0d, 0 solid layers <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid0d, 6 solid layers <small>18</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, none, 12 solid layers <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, none, 0 solid layers <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, none, 6 solid layers <small>14</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid1d, 12 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid1d, 0 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid0d, fluid1d, 6 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid0d, 12 solid layers <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid0d, 0 solid layers <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid0d, 6 solid layers <small>14</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, none, 12 solid layers <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, none, 0 solid layers <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, none, 6 solid layers <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid1d, 12 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid1d, 0 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>none, fluid1d, 6 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid0d, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid0d, 0 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid0d, 6 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, none, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, none, 0 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, none, 6 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid1d, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid1d, 0 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d, fluid1d, 6 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid0d, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid0d, 0 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid0d, 6 solid layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, none, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, none, 0 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, none, 6 solid layers <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid1d, 12 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid1d, 0 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax, fluid1d, 6 solid layers <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Interpolated mush between two 0D layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>load rule of the stacking <small>5</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Clamps</b><small>Passivity and Love number limits</small></span>
+<span class="ob-tests">25 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="clamps"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>passivity clamp <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>heating rescaled to the tidal work <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>cap_lovenumber <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>nonnegative_heating: clamp and report, never flip <small>7</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Output</b><small>Heating, power and netCDF file</small></span>
+<span class="ob-tests">28 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<div class="ob-chart" data-suites="output"></div>
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>integral of the maps over the sphere <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>power and heating profile of a spectrum <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Net tidal heating in each shell of a 0D stack <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>netCDF file read back <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>check_tidal_power: net power and shell heating <small>13</small></li>
+</ul>
+</div></details><h3 id="Solvers"><a class="docs-heading-anchor" href="#Solvers">Solvers</a><a id="Solvers-1"></a><a class="docs-heading-anchor-permalink" href="#Solvers" title="Permalink"></a></h3><div class="ob-chart" data-suites="solid1d,solid1d_relax,solid1d_mush,solid1d_mush_relax,fluid1d_relax"></div>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid1d</b><small>Propagator matrix</small></span>
+<span class="ob-tests">44 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>1. Layer Grid Discretization (expand_layers) <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>2. Gravity Profiles Calculations (get_g) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>3. Spherical Harmonics (Ynm) <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>4. Spherical Grid Allocations (define_spherical_grid) <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>5. Precision Casts (convert_params_to_prec) <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>6. RK4 Integrator Matrices (get_B &amp; get_B_product!) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>7. Global System Propagators (compute_M &amp; compute_y) <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>8. Tensors and Volumetric Heating Profiles <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d module <small>6</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid1d-relax</b><small>Relaxation</small></span>
+<span class="ob-tests">42 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>Mathematical Helpers: doublefactorial <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Gravity Profiling: get_g <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Grid Generation: resample_profiles <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_surface_bc! <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_core_bc! <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Relaxation Steps: Core, Propagate, and Surface execution loops <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Full Solver System Integration: compute_y <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-relax module <small>6</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid1d-mush</b><small>Propagator matrix, two-phase</small></span>
+<span class="ob-tests">41 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>expand_layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_g <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Ynm <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>define_spherical_grid <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>convert_params_to_prec <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Integrator Matrices (get_B &amp; get_B!) <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_B_product! <small>1</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Interior Boundary Matrix &amp; Solutions Solver <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Interior Boundary Matrix with porous core-adjacent layer <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Physical Properties Evaluators <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-mush module <small>6</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid1d-mush-relax</b><small>Relaxation, two-phase</small></span>
+<span class="ob-tests">153 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>1. Grid Generation &amp; Gravity Calculations <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>2. Core Boundary Condition Drivers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_core_bc! <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_core_bc! (mush) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_core_bc! (inertial) <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>3. Layer Propagation Routines <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>4. Interface Transitions Execution Loops <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>5. Surface Boundaries &amp; System Resolutions <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>6. Physical limit: vanishing melt fraction recovers the pure-elastic solution <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>CMB constraint for a porous layer on the core <small>15</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>energy balance, surface porous layer (no buried interface) <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>energy balance and passivity, buried porous layers (resolved grid) <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>continuity of the elastic state across solid/mush interfaces <small>24</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>base of a porous layer on solid: zero Darcy displacement <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>top of a buried porous layer (mush -&gt; solid): impermeable <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>buried-layer Darcy dissipation (regression, resolved grid) <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>under-resolved poroelastic boundary layer (documents the failure mode) <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d_mush_relax: porosity jump between two porous layers <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d_mush_relax: non-porous layers heated with their own bulk modulus <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid1d-mush-relax module <small>6</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>fluid1d-relax</b><small>Relaxation, whole column</small></span>
+<span class="ob-tests">268 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>interface conditions <small>33</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>homogeneous sphere, second order <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>incompressible static limit: Love's k2 <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid layer, static k2 <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>liquid core: inertial where finite, static below <small>17</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>core rows at high degree <small>11</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>porosity jump inside a mush: melt flux continuity <small>29</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>layered profile <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>non-porous node: heating uses the bulk modulus of its motion matrix <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>interface residuals at several dr <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_fluid1d_relax driver <small>14</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>nodal heating: maps against the analytic angular integrals <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid_mask: low-viscosity layers connected to the surface, at every frequency <small>13</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid_measure: loss-storage crossover (base of the drag) follows the forcing frequency <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid_measure: skeleton failure from the vanishing frame modulus <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>skeleton criterion: drag on the mush motion closes the energy budget <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>skeleton criterion in column_spec: fluid above the failed frame, drag down to loss = storage <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>refine_layers: interpolated sub-layers and a moving fluid interface <small>26</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid moduli: the layer's own shear and the undrained bulk modulus <small>19</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_tides: whole column and new profiles <small>27</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers) <small>12</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_tides: zero-frequency switch stays local <small>3</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid1d-equil-relax</b><small>Equilibrium tide</small></span>
+<span class="ob-tests">38 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>get_A!: Saito (1974) reduced fluid matrix <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_Ic: regular solution at the innermost grid point <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Boundary Conditions: get_core_bc! <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_surface_bc!: tidal vs load forcing <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Relaxation Steps: Core, Propagate, and Surface execution loops (smoke test) <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Load Love number: universal k_L = -1 (arbitrary, non-uniform profile) <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Tidal Love number vs Love (1911) fluid limit (homogeneous sphere) <small>12</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>solid0d</b><small>Homogeneous sphere</small></span>
+<span class="ob-tests">27 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>compute_solid_lovenumbers <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>mean_cmu (Hill-Averaging) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_solid0d heating profile <small>17</small></li>
+</ul>
+</div></details>
+<details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>fluid0d, fluid1d</b><small>Magma ocean</small></span>
+<span class="ob-tests">54 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>compute_fluid_lovenumbers <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>self-attraction: static limits and resonance <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>mean_rho (Volume-Weighted Density) <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>enclosed_mean_rho (self-attraction density) <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_fluid0d surface gravity <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>run_fluid0d heating profile <small>17</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Fluid module models <small>5</small></li>
+</ul>
+</div></details><h3 id="Shared-code"><a class="docs-heading-anchor" href="#Shared-code">Shared code</a><a id="Shared-code-1"></a><a class="docs-heading-anchor-permalink" href="#Shared-code" title="Permalink"></a></h3><details class="ob-card"><summary>
+<span class="ob-mark ok" title="passed">✓</span>
+<span class="ob-name"><b>Numerics and helpers</b><small>common, constants, helper, model_inputs, rational, setup, two_phase</small></span>
+<span class="ob-tests">945 checks</span>
+<span class="ob-time"></span><span class="ob-change"></span></summary><div class="ob-body">
+<ul class="ob-checks">
+<li><span class="ob-mark ok" title="passed">✓</span>Ynm (Spherical Harmonics) <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>define_spherical_grid <small>11</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_scales <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>doublefactorial <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>sbessel_inv_ratio: scaled Bessel functions of the inertial cores <small>16</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_Ic (Core Solution Matrix) <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>get_A &amp; get_A! (ODE Propagator System Matrices) <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>8x8 motion matrix: melt flux W = phi R as the 8th state <small>25</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Rayleigh drag in the motion matrices <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>compute_strain_ten! <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Compatibility: Core Basis Ic vs Motion Matrix A <small>45</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Compatibility: Core Basis Ic vs Motion Matrix A (inertial) <small>90</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Compatibility: Core Basis Ic vs Motion Matrix A (inertial-liquid) <small>60</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Compatibility: Core Basis Ic vs surface BC vs solid0d <small>18</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Exported Precision Types <small>3</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Physical Constants <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Directory Paths <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Grid Resolution <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>argument checks <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>tidal work <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>model inputs <small>75</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>exact rational function: values, poles, residues <small>9</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>support points, one sample, scale <small>8</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>argument checks <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>solid-tide models <small>5</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>fluid-tide models <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>mushy-tide models <small>1</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Darcy permeability for grains of radius a <small>10</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-5.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-4.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-3.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-2.0, α=0.99, Kl=200.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-5.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-4.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-3.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-2.0, α=0.01, Kl=1.0 GPa <small>4</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.01, Kl=1 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.01, Kl=10 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.01, Kl=200 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.99, Kl=1 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.99, Kl=10 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>α=0.99, Kl=200 GPa <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.1, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=3300.0, φ=0.3, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.1, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2970.0, φ=0.3, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.1, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-6 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>ρl=2640.0, φ=0.3, log10 mobility=-4 <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Melt density in a layered mantle <small>55</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Dry and undrained surface layers <small>18</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Scale optimisation for a dry layer beneath a mush <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Phase masses on refined layers <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Immobile melt at finite porosity <small>7</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Pure melt at the centre of an odd subdivision <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Refined layers next to a pure melt <small>2</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Heat in a porous surface layer <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Melt density in each tidal response <small>6</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>Permeability in a layer with immobile melt <small>37</small></li>
+<li><span class="ob-mark ok" title="passed">✓</span>outside a testset <small>5</small></li>
+</ul>
+</div></details></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../benchmarking/">« 7 - Benchmarking</a><a class="docs-footer-nextpage" href="../../tutorials/0d_test/">1 - 0D Test »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Friday 25 December 2026 20:37">Friday 25 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
