@@ -67,7 +67,7 @@ mods(s, m, f) = (module_solid = s == "none" ? nothing : s, module_mushy = m == "
         o["module_mushy"] = o["module_fluid"] = "none"; o["m"] = [0, 2]; o["s_min"], o["s_max"] = 0, 1
         function run(model, opt)
             o["module_solid"] = model; o["optimize_scales"] = opt
-            return Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, zeros(length(rho)), shear, bulk,
+            return Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, copy(radius), visc, zeros(length(rho)), shear, bulk,
                                      bulkd, fill(1e9, length(rho)), phi, perm, cfg)
         end
         for model in ("solid1d", "solid1d-mush", "solid1d-relax", "solid1d-mush-relax")
@@ -94,7 +94,7 @@ mods(s, m, f) = (module_solid = s == "none" ? nothing : s, module_mushy = m == "
         perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg0)
         bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg0)
         z = zeros(length(rho)); kl = fill(1e9, length(rho))   # melt bulk modulus [Pa]
-        run(cfg) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, z, shear, bulk, bulkd,
+        run(cfg) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, copy(radius), visc, z, shear, bulk, bulkd,
                                      kl, phi, perm, cfg)
 
         # earlier set-up: interfaces above every viscosity so that get_layers returns one fluid segment
@@ -153,7 +153,7 @@ end
         segments = ["solid", fluid ? "fluid" : "mush"]
         ϕ = repeat([0., fluid ? 1. : 0.3], inner=2)
         η = repeat([1e16, fluid ? 0.1 : 1e9], inner=2)
-        p = Obliqua.interior.prepare_profiles(fill(4500., 4), radii, η, fill(1e18, 4),
+        p = Obliqua.interior.prepare_profiles(fill(4500., 4), fill(4500., 4), radii, η, fill(1e18, 4),
             fill(6.5e10, 4), fill(1.8e11, 4), fill(1e11, 4), fill(1e10, 4), ϕ, zeros(4))
         b = Obliqua.interior.planet_structure(p, c)
         N = length(frequencies)

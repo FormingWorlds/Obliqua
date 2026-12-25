@@ -7,6 +7,11 @@
 
 $$k_n = y_5(R) - 1 .$$
 
+For the two-phase inputs (densities, porosity, moduli and permeability), see [Two-phase layers](../rheology.md#Two-phase-layers).
+
+Sub-layers (`n_sub` above 1) interpolate the bulk density, the porosity and the melt mass per unit bulk volume.
+They interpolate the permeability too, so melt can also flow in the edge of a layer that has no melt or no permeability.
+
 ---
 
 ### Layer classes

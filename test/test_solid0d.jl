@@ -76,7 +76,7 @@ using Obliqua.solid0d
             ob["material_mu"] = rheology
             mktempdir() do dir
                 cfg["params"]["out"]["path"] = dir
-                Obliqua.run_tides(1e-5, spin, ecc, 1.1e10, 2e30, ρ, r, η, η, μ, K, K, nul, nul, nul, cfg)
+                Obliqua.run_tides(1e-5, spin, ecc, 1.1e10, 2e30, ρ, ρ, r, η, η, μ, K, K, nul, nul, nul, cfg)
             end
         end
 

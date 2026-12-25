@@ -4,6 +4,7 @@
 module interior
 
     using ..constants
+    using ..common: check_permeability, melt_densities
 
     export get_permeability, limit_porosity, get_drained_bulk
     export Interface, interfaces_from_config, classify_layers
@@ -13,11 +14,11 @@ module interior
     """
         get_permeability(phi, cfg; ϕ0_width=0.02, ϕcrit_width=0.05)
 
-    Calculate permeability profile based on melt fraction (porosity) and configuration parameters.
+    Calculate permeability profile based on the porosity (melt volume fraction) and configuration parameters.
     Uses continuous tanh smoothing between the Blake-Kozeny-Carman, Rumpf-Gupte, and Stokes regimes.
 
     # Arguments
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
     # Keyword Arguments
@@ -25,7 +26,7 @@ module interior
     - `ϕcrit_width::Float64=0.05`       : Width of the smoothing transition around the Rumpf-Gupte to Stokes regime
 
     # Returns
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability in m².
     """
     function get_permeability(phi, cfg; ϕ0_width=0.02, ϕcrit_width=0.05)
 
@@ -61,8 +62,9 @@ module interior
             # blend the three regimes
             F = (1.0 - w_rg) * F_bkc + (w_rg - w_stokes) * F_rg + w_stokes * F_stokes
             
-            # ensure result is strictly non-negative
-            max(F, 0.0)
+            # McKenzie (1984), equations 4.3 and 4.4, give Darcy permeability.
+            # The velocity factor F needs the melt volume fraction to give a volume flux.
+            max(p * F, 0.0)
         end).(phi)
 
         return T.(perm)
@@ -72,17 +74,17 @@ module interior
     """
         limit_porosity(perm, phi, cfg)
 
-    Zero the permeability where the melt fraction is below the percolation threshold `porosity_thresh` (isolated melt
+    Zero the permeability where the porosity (melt volume fraction) is below the percolation threshold `porosity_thresh` (isolated melt
     does not flow).
 
     # Arguments
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability in m².
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                       : Configuration dictionary containing interior energetics parameters.
 
     # Returns
     - `perm::Array{prec,1}`             : Permeability profile, zero below the threshold.
-    - `phi::Array{prec,1}`              : Melt fraction profile, unchanged.
+    - `phi::Array{prec,1}`              : Porosity (melt volume fraction) profile, unchanged.
     """
     function limit_porosity(perm, phi, cfg)
 
@@ -110,8 +112,8 @@ module interior
         K_d = 0                       for phi >= phi_crit   (no coherent skeleton; Biot alpha = 1 - K_d/K_s = 1)
 
     phi_0 = 0.0769 and b = `orbit.obliqua.solid.dbulk_power`. phi_crit = `orbit.obliqua.solid.dbulk_phi_crit` (default
-    0.7715) is the melt fraction above which the solid skeleton no longer resists isotropic stress. The values 0.0769 and
-    0.7715 are the crossover melt fractions of the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes permeability laws in
+    0.7715) is the melt volume fraction above which the solid skeleton no longer resists isotropic stress. The values 0.0769 and
+    0.7715 are the crossover melt volume fractions of the Blake-Kozeny-Carman, Rumpf-Gupte and Stokes permeability laws in
     `get_permeability`. Hay et al. (2025) place phi_crit at the disaggregation limit (~0.3), where the Kervazo et al. (2021)
     moduli also lose their shear rigidity. With K_d = 0 and a liquid-like shear modulus the radial stiffness K_d + 4 mu/3
     becomes very small, and the porous solver then loses passivity and energy closure for 0.3 < phi < ~0.7; the default
@@ -119,7 +121,7 @@ module interior
 
     # Arguments
     - `bulk::Array{prec,1}`            : Bulk modulus profile of the planet.
-    - `phi::Array{prec,1}`             : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`             : Porosity (melt volume fraction) profile of the planet.
     - `cfg::Dict`                      : Configuration dictionary containing interior energetics parameters.
 
     # Returns
@@ -134,9 +136,9 @@ module interior
         T  = eltype(bulk)
         cT = complex(T)
 
-        # melt fraction below which the skeleton behaves like a coherent solid
+        # melt volume fraction below which the skeleton behaves like a coherent solid
         ϕ0    = 0.0769
-        # melt fraction above which there is no coherent solid skeleton to resist isotropic stresses
+        # melt volume fraction above which there is no coherent solid skeleton to resist isotropic stresses
         ϕcrit = Float64(get(cfg["orbit"]["obliqua"]["solid"], "dbulk_phi_crit", 0.7715))
         if !(ϕ0 < ϕcrit <= 1.0)
             throw(ArgumentError("dbulk_phi_crit = $ϕcrit must lie in ($ϕ0, 1]"))
@@ -235,14 +237,16 @@ module interior
 
 
     """
-        prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm; two_phase=false,
-                         porosity_thresh=0.0) -> NamedTuple
+        prepare_profiles(rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+                         two_phase=false, porosity_thresh=0.0) -> NamedTuple
 
-    Interior profiles in solver precision. With a two-phase model configured (`two_phase`) a positive melt bulk modulus is
-    needed in every layer; missing bulk viscosities fall back to visc / phi (phi = 0 below `porosity_thresh`). A zero inner radius is offset
-    to avoid the r = 0 singularity of the 1D models.
+    Interior profiles in solver precision. The bulk density `rho` includes both phases. The melt density `rho_liq`
+    and melt bulk modulus `bulk_liq` are read by the two-phase models only: they need a valid value in every layer
+    (`common.melt_densities`, a positive finite modulus in Pa), while a one-phase model may pass zeros.
+    For a missing bulk viscosity use visc / phi, with phi = 0 below `porosity_thresh`.
+    Offset a zero inner radius to avoid the singularity of the 1D models.
     """
-    function prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+    function prepare_profiles(rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
                               two_phase::Bool = false, porosity_thresh::Real = 0.0)
         ρ = convert(Vector{prec}, rho)
         r = copy(convert(Vector{prec}, radius))     # copy: r[1] is offset below
@@ -251,11 +255,15 @@ module interior
         κ = convert(Vector{precc}, bulk)
         κd = convert(Vector{precc}, bulkd)
         ϕ = convert(Vector{prec}, phi)
+        two_phase && check_permeability(perm, length(ρ))
         K = convert(Vector{prec}, perm)
         ζ = copy(convert(Vector{prec}, bulk_visc))
         κl_prf = convert(Vector{prec}, bulk_liq)
 
-        # melt bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
+        # melt density and bulk modulus: read by the two-phase models only, so a one-phase rheology may pass zeros
+        rho_liq isa AbstractVector && length(rho_liq) == length(ρ) ||
+            throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer, for $(length(ρ)) layers"))
+        ρl = two_phase ? melt_densities(ρ, ϕ, rho_liq) : convert(Vector{prec}, rho_liq)
         length(κl_prf) == length(ρ) || throw(ArgumentError("bulk_liq has length $(length(κl_prf)) for $(length(ρ)) layers"))
         if two_phase && !all(x -> isfinite(x) && x > 0, κl_prf)
             throw(ArgumentError("bulk_liq must be positive and finite in every layer for the two-phase models"))
@@ -273,7 +281,7 @@ module interior
         # 1D models are singular at r = 0 (0D models only use r[end])
         iszero(r[1]) && (r[1] = 1e-6 * r[2])
 
-        return (ρ = ρ, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, N_layers = length(r) - 1)
+        return (ρ = ρ, ρl = ρl, r = r, η = η, μ = μ, κ = κ, κd = κd, ϕ = ϕ, K = K, ζ = ζ, κl_prf = κl_prf, N_layers = length(r) - 1)
     end
 
 
