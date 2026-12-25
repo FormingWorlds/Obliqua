@@ -311,6 +311,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     emb = Vector{Any}(nothing, N)                     # per slaved node: full state = emb * reduced state
     Mmax = maximum(size(a, 1) for a in A)
     Xm = wzeros(work, Mmax, Mmax); P1 = wmat(work, Mmax, Mmax); P2 = wmat(work, Mmax, Mmax)
+    isc = inviscid_scratch(fs, ch)
 
     inner(j) = 1 < j < N && fg.piece[j-1] == fg.piece[j] == fg.piece[j+1] && !fg.link[j-1] && !fg.link[j] &&
                Hn[j] !== nothing && ratio[j] <= slave_tol1
@@ -419,8 +420,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     for i in 1:N-1
         fullmush(i) && continue                                   # filled above
         if fg.link[i]
-            pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
-            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+            Cu[i], Du[i], Cl[i], Dl[i] = gap_link_rows(fs, i, ch)
             cellinfo[i] = LinkCell()
             continue
         end
@@ -437,11 +437,12 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
-            Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
+            mtm = material_at(m, rm, P)
+            Am = node_matrix!(view(Xm, 1:M, 1:M), mtm, rm, P.cls, ωs, ch, sc; kw..., scratch = isc)
             if P.cls === :inviscid
-                # condensed in the buoyancy frame (inviscid.jl)
+                # in the cell variables (U, Phi, D, Psi~) with the cell's density slope (inviscid.jl)
                 Cu[i], Du[i], Cl[i], Dl[i] = inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M),
-                                                                view(P2, 1:M, 1:M))
+                                                                view(P2, 1:M, 1:M); mtm = mtm, work = work)
                 cellinfo[i] = InviscidCell()
             else
                 Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,

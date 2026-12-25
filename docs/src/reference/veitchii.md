@@ -29,9 +29,11 @@ discretised and how the spectrum is evaluated:
 - **Adapted grid.** The node spacing follows a tolerance on Im k and on the total heating (`grid_tol`), estimated at up
   to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and at the
   frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a resonance,
-  where Im k is sensitive to the resonance frequency). The
-  kinks of the profile (layer centres and faces) are not nodes: the error estimate sees them, and the heating of a cell
-  across a layer face is split by integrating its density up to the face. The grid of one call is the start of the next call of the same output folder.
+  where Im k is sensitive to the resonance frequency). The kinks of the profile (layer centres and faces) are not
+  nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
+  density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
+  grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
+  gives that estimated error. The grid of one call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
@@ -224,19 +226,29 @@ The heating of an inviscid cell is the energy flux through its faces,
 F = (σ/2) r² Σ Im[X Ū + Φ̄ Ψ / (4πG)] (Y = 0, so V does no work); the bulk channel is the trapezoidal rule on X / K
 and the drag channel the rest. Nothing flows into the core below the first node.
 
-**Buoyancy frame.** At low frequency the eliminated V is of order 1 / (σ(σ + iσ_R)) and enters the U, X and Ψ rows
-with the coefficients n(n+1)/r (1, ρg, -4πGρ). The node matrix then has large pointwise eigenvalues (|λ| R ≈ 1e4 in a
-liquid core at 3.5e-7 rad/s) that are not a scale of the solution: the density gradient that nearly cancels them
-enters only through the variation of the coefficients. The cells of an inviscid piece are therefore condensed in the
-variables
+**Dynamic pressure state.** At low frequency the eliminated V is of order 1 / (σ(σ + iσ_R)). The tangential rows give
+V = D / (rρ s*), s* = σ(σ − iσ_R), with the dynamic pressure
 
-X̃ = X − ρg U,  Ψ̃ = Ψ + 4πGρ U,
+D = ρg U − X − ρΦ,
 
-an exact change of variables y = T z with A_T = T⁻¹AT − T′; T is the quadratic through the profile values at the two
-nodes and the midpoint of the cell, so T′ is the derivative of the T used. Only ρ and g enter T; the frame holds for any
-density profile, stable or unstable, and does not use the equation of state. At low frequency the two fast eigenvalues
-of A_T are those of the drag-limited buoyancy (gravity) wave, |λ| = k_h |N| / (σ |σ + iσ_R|)^1/2 with k_h = (n(n+1))^1/2 / r and
-N² = −g (ρ′/ρ + ρg/K), so the grid follows the actual stratification of the fluid. Node states stay (U, Φ, X, Ψ).
+and V enters the U, X and Ψ rows as B D with B = n(n+1) / (r²ρ s*), whose size grows as 1 / (σσ_R): about 2e9 (non-
+dimensional) in a molten Earth at 1e-9 rad/s with σ_R = 1e-5 s⁻¹. The solution keeps B D of order one, so D is a
+fraction 1/|B| of the terms ρgU, X and ρΦ. A node therefore stores (U, Φ, D, Ψ) per spheroidal degree: every large
+entry of the motion matrix multiplies D alone, and D keeps full relative precision. Recovering D from stored U, Φ and X
+instead loses about log10|B| digits in every node and cell; that floor grows 100 times per decade of falling frequency
+(2e-6 in Im k at 1e-7 rad/s, 2e-2 at 1e-9 rad/s in the molten column) and made the grid adaptation refine rounding
+noise.
+
+The cells use Ψ̃ = Ψ + 4πGρU. In (U, Φ, D, Ψ̃) the pair (Φ, Ψ̃) sees (U, D) only through 1/K and the buoyancy
+
+Q = ρ′ + ρ²g/K = −ρN²/g,
+
+and the two fast eigenvalues of the cell matrix are those of the drag-limited buoyancy (gravity) wave,
+|λ| = k_h |N| / (σ |σ + iσ_R|)^1/2 with k_h = (n(n+1))^1/2 / r, so the grid follows the actual stratification of the
+fluid. ρ′ of a cell is the slope of the quadratic through the densities at its two nodes and its midpoint, which makes
+each cell an exact change of variables, also across a kink of the profile; the equation of state is not used. N² jumps
+at a profile knot, and with it the derivative of the solution, so the knots inside an inviscid piece stay nodes of
+the adapted grid. The node profiles of the output are in the usual states (U, V, X, Y, Φ, Ψ).
 
 A buried fluid region is dragged and has closed pores as described in [Classes and drag](@ref). Inviscid cells are
 Hermite-Simpson cells; they are not slaved, since the buoyancy wave is not separated far enough from the slow
@@ -284,10 +296,12 @@ The first call in a Julia session includes about 45 s of compilation.
   mush runs are released to Hermite-Simpson cells across the compaction layers, whose heating closure falls with the
   grid (5e-4 on the production grid of a Paper I mush state at 1e-9 rad/s, 9e-6 on a grid twice as fine).
   Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
-- The grid is adapted at frequencies of at least 1e-9 rad/s (`goal_frequencies`). Below about 1e-10 rad/s the
-  compaction and boundary layers outgrow that grid and the energy closure can fail by orders of magnitude (closure 10
-  at 1e-10 rad/s in a Paper I mush state, 3e-4 on a grid adapted at that frequency); run_tides then logs the closure
-  warning. A molten state of the inviscid class adapted at 1e-9 rad/s took 4.3e5 nodes (28 min, 18 GB).
+- The grid is adapted at frequencies of at least 1e-12 rad/s (`goal_frequencies`). A lower forcing frequency gets the
+  grid of 1e-12 rad/s, whose compaction and boundary layers it can outgrow, and the energy closure can then fail;
+  run_tides logs the closure warning. The layers thin as the frequency falls: a fully molten state of the inviscid
+  class (`core_prem_molten.json`, stratified by its PREM densities) takes 90 to 140 nodes from 1e-7 to 1e-9 rad/s,
+  1700 at 1e-11 and 6000 at 1e-12 rad/s; on its grid of 1e-9 rad/s Im k at 1e-12 rad/s is 7 % off. On the grid of
+  1e-12 rad/s, Im k of the PREM column with a liquid core is 7e-4 off at 1e-13 and 5e-3 off at 1e-14 rad/s.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it

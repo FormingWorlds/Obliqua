@@ -151,24 +151,42 @@ function henyey_solve!(ws::HenyeyWork, B1::AbstractMatrix, Cu::Vector, Du::Vecto
 end
 
 """
-    PivotWork(N, Mmax)
+    PivotWork(Mmax)
 
-Preallocated storage of `henyey_pivot!` for up to N nodes of at most Mmax states: the stacked rows that involve the
-current node (coefficients on the current and on the next node), the rows carried to the next node, the factors of
-each node's pivot rows kept for the back substitution, and the pivots.
+Storage of `henyey_pivot!` for nodes of at most Mmax states: the stacked rows that involve the current node
+(coefficients on the current and on the next node), the rows carried to the next node, the pivots, and the factors of
+each node's pivot rows kept for the back substitution. The factors of node i, [U_i Y_i] (M_i x (M_i + M_{i+1}), U_i upper
+triangular), are stored at their own size one after the other in `F` (node i at `offs[i]`, each start on 64 bytes);
+`F` grows to the largest column solved with it and is reused by the later solves.
 """
-struct PivotWork
+mutable struct PivotWork
     T::Matrix{ComplexF64}
     W::Matrix{ComplexF64}
     P::Matrix{ComplexF64}
-    U::Array{ComplexF64,3}                                 # upper factor of the pivot rows of node i
-    Y::Array{ComplexF64,3}                                 # their coefficients on z_{i+1}, L^-1 W_top
+    F::Vector{ComplexF64}                                  # [U_i Y_i] of every node, packed
+    offs::Vector{Int}                                      # start of node i in F (0-based)
     ipiv::Vector{LinearAlgebra.BlasInt}
 end
-PivotWork(N::Integer, Mmax::Integer) =
+PivotWork(Mmax::Integer) =
     PivotWork(Matrix{ComplexF64}(undef, 2Mmax, Mmax), Matrix{ComplexF64}(undef, 2Mmax, Mmax),
-              Matrix{ComplexF64}(undef, Mmax, Mmax), Array{ComplexF64,3}(undef, Mmax, Mmax, max(N - 1, 1)),
-              Array{ComplexF64,3}(undef, Mmax, Mmax, max(N - 1, 1)), Vector{LinearAlgebra.BlasInt}(undef, Mmax))
+              Matrix{ComplexF64}(undef, Mmax, Mmax), ComplexF64[], Int[], Vector{LinearAlgebra.BlasInt}(undef, Mmax))
+PivotWork(N::Integer, Mmax::Integer) = PivotWork(Mmax)
+
+# entries of F for the factors of the gaps of Cu, Du (node starts rounded up to 4 entries, 64 bytes), and the starts
+function pivot_layout!(offs::Vector{Int}, Cu::Vector, Du::Vector)
+    resize!(offs, length(Cu))
+    n = 0
+    for i in eachindex(Cu)
+        offs[i] = n
+        n += 4cld(size(Cu[i], 2) * (size(Cu[i], 2) + size(Du[i], 2)), 4)
+    end
+    return n
+end
+
+# U_i and Y_i of node i in F
+pivot_U(ws::PivotWork, i::Int, Mi::Int) = reshape(view(ws.F, ws.offs[i]+1:ws.offs[i]+Mi*Mi), Mi, Mi)
+pivot_Y(ws::PivotWork, i::Int, Mi::Int, Mn::Int) =
+    reshape(view(ws.F, ws.offs[i]+Mi*Mi+1:ws.offs[i]+Mi*(Mi+Mn)), Mi, Mn)
 
 """
     henyey_pivot!(ws, B1, Cu, Du, Cl, Dl, Bt, bt) -> Vector of node states
@@ -188,9 +206,10 @@ m = 1 and below about 3e-9 rad/s for m = 2.
 function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector, Cl::Vector, Dl::Vector,
                        Bt::AbstractMatrix, bt::AbstractVector)
     N = length(Cu) + 1
-    size(ws.Y, 3) >= N - 1 || error("henyey_pivot!: workspace too small")
     henyey_check(size(ws.P, 1), B1, Cu, Du, Cl, Dl, Bt, bt)
-    T, W, P, U, Y, ipiv = ws.T, ws.W, ws.P, ws.U, ws.Y, ws.ipiv
+    nF = pivot_layout!(ws.offs, Cu, Du)
+    length(ws.F) < nF && (ws.F = Vector{ComplexF64}(undef, nF))
+    T, W, P, ipiv = ws.T, ws.W, ws.P, ws.ipiv
     c = size(B1, 1)                                        # rows carried to the current node (core rows at node 1)
     for i in 1:N-1
         Mi = size(Cu[i], 2); Mn = size(Du[i], 2); u = size(Cu[i], 1); l = size(Cl[i], 1); m = c + u + l
@@ -231,11 +250,12 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
         if m > Mi
             BLAS.gemm!('N', 'N', -one(ComplexF64), view(T, Mi+1:m, 1:Mi), Y1, one(ComplexF64), view(W, Mi+1:m, 1:Mn))
         end
+        Yi = pivot_Y(ws, i, Mi, Mn); Ui = pivot_U(ws, i, Mi)
         @inbounds for b in 1:Mn, a in 1:Mi
-            Y[a, b, i] = Y1[a, b]
+            Yi[a, b] = Y1[a, b]
         end
         @inbounds for b in 1:Mi, a in 1:b
-            U[a, b, i] = L11[a, b]
+            Ui[a, b] = L11[a, b]
         end
         # carry the non-pivot rows to node i+1
         @inbounds for b in 1:Mn, a in 1:m-Mi
@@ -266,8 +286,8 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
     for i in N-1:-1:1
         Mi = size(Cu[i], 2); Mn = length(z[i+1])
         zi = zeros(ComplexF64, Mi)
-        BLAS.gemv!('N', -one(ComplexF64), view(Y, 1:Mi, 1:Mn, i), z[i+1], one(ComplexF64), zi)
-        BLAS.trsv!('U', 'N', 'N', view(U, 1:Mi, 1:Mi, i), zi)
+        BLAS.gemv!('N', -one(ComplexF64), pivot_Y(ws, i, Mi, Mn), z[i+1], one(ComplexF64), zi)
+        BLAS.trsv!('U', 'N', 'N', pivot_U(ws, i, Mi), zi)
         z[i] = zi
     end
     return z

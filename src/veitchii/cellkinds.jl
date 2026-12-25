@@ -19,7 +19,7 @@ struct PlainCell <: GapCell end
 "Trapezoidal cell on the full state (`cell_rule = :trapezoid`)."
 struct TrapezoidCell <: GapCell end
 
-"Inviscid cell, condensed in the buoyancy frame (inviscid.jl)."
+"Inviscid cell, condensed in the variables (U, Phi, D, Psi~) with the cell's density slope (inviscid.jl)."
 struct InviscidCell <: GapCell end
 
 """
@@ -88,10 +88,11 @@ cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12,
 
 Value of the solution of gap i at its midpoint by the rule of its kind (the prolongation of the error estimate).
 """
-cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch) = simpson_stage(fs, sol, i, ch)
-cell_stage(::InviscidCell, fs, sol, i::Int, ch) = inviscid_frame_stage(fs, sol, i, ch)
-cell_stage(c::SlavedCell, fs, sol, i::Int, ch) = slaved_stage(sol, i, c)
-cell_stage(c::EndCell, fs, sol, i::Int, ch) = decoupled_stage(sol, i, c)
+cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch; scratch = nothing) =
+    simpson_stage(fs, sol, i, ch; scratch = scratch)
+cell_stage(::InviscidCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_stage(fs, sol, i, ch; scratch = scratch)
+cell_stage(c::SlavedCell, fs, sol, i::Int, ch; scratch = nothing) = slaved_stage(sol, i, c)
+cell_stage(c::EndCell, fs, sol, i::Int, ch; scratch = nothing) = decoupled_stage(sol, i, c)
 
 """
     cell_cost(c, fitted_cost) -> Float64

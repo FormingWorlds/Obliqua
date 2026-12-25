@@ -159,8 +159,9 @@ function face_node_matrices(fs, n; work = nothing)
     fg = fs.grid; sc = fs.scales
     ωs = fs.σ / sc.ω0
     ch = as_chain(n)
-    return [node_matrix(fs.mat[i], fg.r[i], fg.types[i], ωs, ch, sc; inertial_terms = fs.inertial_terms, work = work)
-            for i in eachindex(fg.r)]
+    isc = inviscid_scratch(fs, ch)
+    return [node_matrix(fs.mat[i], fg.r[i], fg.types[i], ωs, ch, sc; inertial_terms = fs.inertial_terms, work = work,
+                        scratch = isc) for i in eachindex(fg.r)]
 end
 
 """
@@ -185,11 +186,11 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
     # scratch of the Hermite-Simpson cells: midpoint matrix and the two products
     Mmax = maximum(size(a, 1) for a in A)
     Xm = wzeros(work, Mmax, Mmax); P1 = wmat(work, Mmax, Mmax); P2 = wmat(work, Mmax, Mmax)
+    isc = inviscid_scratch(fs, ch)
     t0 = time_ns()
     for i in 1:N-1
         if fg.link[i]
-            pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
-            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+            Cu[i], Du[i], Cl[i], Dl[i] = gap_link_rows(fs, i, ch)
             cells[i] = LinkCell()
             continue
         end
@@ -197,14 +198,16 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
         P = fs.pieces[fg.piece[i+1]]
         upper = block_layout(P.cls, ch).upper
         if cell_rule === :trapezoid
-            Cu[i], Du[i], Cl[i], Dl[i] = trapezoid_rows(A[i], A[i+1], h, upper; work = work)
+            Cu[i], Du[i], Cl[i], Dl[i] = P.cls === :inviscid ? inviscid_trapezoid_rows(fs, A, i, ch; work = work) :
+                                         trapezoid_rows(A[i], A[i+1], h, upper; work = work)
             cells[i] = TrapezoidCell()
         else
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
             M = size(A[i], 1)
-            Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
+            mtm = material_at(m, rm, P)
+            Am = node_matrix!(view(Xm, 1:M, 1:M), mtm, rm, P.cls, ωs, ch, sc; kw..., scratch = isc)
             Cu[i], Du[i], Cl[i], Dl[i] = P.cls === :inviscid ?
-                inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M)) :
+                inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M); mtm = mtm, work = work) :
                 simpson_rows(A[i], Am, A[i+1], h, upper, view(P1, 1:M, 1:M), view(P2, 1:M, 1:M); work = work)
             cells[i] = P.cls === :inviscid ? InviscidCell() : PlainCell()
         end
@@ -248,30 +251,51 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
         t[N] === :inviscid && (push!(Bts, zeros(ComplexF64, 0, 0)); continue)
         push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
     end
-    single(ch) && return Bs[1], infos[1], Bts[1], bts[1]
-    return blockdiag(Bs), infos, blockdiag(Bts), reduce(vcat, bts)
+    B1, Btop = single(ch) ? (Bs[1], Bts[1]) : (blockdiag(Bs), blockdiag(Bts))
+    # an inviscid end node stores D in the slot of X
+    t[1] === :inviscid && (B1 = node_rows!(copy(B1), fs.mat[1], ch, sc))
+    t[N] === :inviscid && (Btop = node_rows!(copy(Btop), fs.mat[N], ch, sc))
+    single(ch) && return B1, infos[1], Btop, bts[1]
+    return B1, infos, Btop, reduce(vcat, bts)
+end
+
+# rows of the interface link of gap i on the stored node states (an inviscid node stores D in the slot of X)
+function gap_link_rows(fs, i::Int, ch::Chain)
+    fg = fs.grid; t = fg.types
+    pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
+    Cu, Du, Cl, Dl = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+    if t[i] === :inviscid
+        node_rows!(Cu, fs.mat[i], ch, fs.scales); node_rows!(Cl, fs.mat[i], ch, fs.scales)
+    end
+    if t[i+1] === :inviscid
+        node_rows!(Du, fs.mat[i+1], ch, fs.scales); node_rows!(Dl, fs.mat[i+1], ch, fs.scales)
+    end
+    return Cu, Du, Cl, Dl
 end
 
 """
-    face_states(fs, z, n=2) -> (ys, ws)
+    face_states(fs, z, n=2; tang=nothing) -> (ys, ws)
 
 Stage 5 of `face_solve`: physical node profiles (standard order U, V, y3, y4, Phi, Psi, P, R) from the
 non-dimensional node states, one 8 x N matrix per degree of the chain `n` (`ys[b]`, block b), and the melt flux W at
-the nodes (`ws[b]`); slot 8 of a mush node is W, returned as R = W / phi in y.
+the nodes (`ws[b]`); slot 8 of a mush node is W, returned as R = W / phi in y. `tang` is the tangential motion of the
+inviscid nodes (`inviscid_tangentials`), computed here when not given.
 """
-function face_states(fs, z, n = 2)
+function face_states(fs, z, n = 2; tang = nothing)
     fg = fs.grid; sc = fs.scales
     t = fg.types; N = length(fg.r)
     ch = as_chain(n)
     Sd = sc.Sd
     std_of = [findfirst(==(s), Y8) for s in 1:8]
     K = nblocks(ch)
+    tang === nothing && (tang = inviscid_tangentials(fs, z, ch))
     ys = [zeros(ComplexF64, 8, N) for _ in 1:K]; ws = [zeros(ComplexF64, N) for _ in 1:K]
     for i in 1:N
         sl = node_slots(t[i]); Mb = length(sl)
+        zi = t[i] === :inviscid ? inviscid_physical(z[i], fs.mat[i], ch, sc) : z[i]
         # physical = Sd * non-dimensional, in the standard order
         for b in 1:K, (j, s) in enumerate(sl)
-            ys[b][std_of[s], i] = Sd[std_of[s]] * z[i][(b-1)*Mb+j]
+            ys[b][std_of[s], i] = Sd[std_of[s]] * zi[(b-1)*Mb+j]
         end
         if t[i] === :mush
             for b in 1:K
@@ -279,7 +303,7 @@ function face_states(fs, z, n = 2)
                 ys[b][8, i] /= fs.mat[i].ϕ
             end
         elseif t[i] === :inviscid
-            e = inviscid_tangential(fs, i, z[i], ch)              # V of every spheroidal block first
+            e = tang[i]                                           # V of every spheroidal block first
             foreach(b -> ys[b][2, i] = Sd[2] * e[b], 1:K)
         end
     end
@@ -287,14 +311,15 @@ function face_states(fs, z, n = 2)
 end
 
 # physical toroidal states of a chain: ts[t] = 2 x N (W [m], T [Pa], scaled as V and Y)
-function toroidal_states(fs, z, ch::Chain)
+function toroidal_states(fs, z, ch::Chain; tang = nothing)
     N = length(fs.grid.r); Sd = fs.scales.Sd
     ts = [zeros(ComplexF64, 2, N) for _ in ch.tdeg]
     isempty(ts) && return ts
+    tang === nothing && (tang = inviscid_tangentials(fs, z, ch))
     for i in 1:N
         if fs.grid.types[i] === :inviscid
             # W from the node state, no traction
-            e = inviscid_tangential(fs, i, z[i], ch); K = nblocks(ch)
+            e = tang[i]; K = nblocks(ch)
             foreach(t -> ts[t][1, i] = Sd[2] * e[K+t], eachindex(ch.tdeg))
             continue
         end
@@ -358,8 +383,10 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     # chains (blocks above 8 states) need pivoting across the blocks of a node
     pivoted = elimination === :pivoted || (elimination === :auto && Mmax > SMALL_BLOCK)
-    z = pivoted ? henyey_pivot!(pivot_work(work, N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt) :
-                  henyey_solve!(HenyeyWork(N, Mmax), B1, Cu, Du, Cl, Dl, Bt, bt)
+    ew = pivoted ? pivot_work(work, N, Mmax) : HenyeyWork(N, Mmax)
+    z = pivoted ? henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt) : henyey_solve!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
+    note_storage!(:solve, arrays_bytes(A) + rows_bytes(Cu, Du, Cl, Dl) + elim_bytes(ew, Cu, Du) + arrays_bytes(z) +
+                          sum(cell_bytes, cellinfo; init = 0))
     tick!(timer, :elimination, t0); t0 = time_ns()
     # slaved mush nodes: full states from the reduced ones
     if emb !== nothing
@@ -367,12 +394,13 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
             emb[i] === nothing || (z[i] = emb[i] * z[i])
         end
     end
-    ys, ws = face_states(fs, z, ch)
+    tang = inviscid_tangentials(fs, z, ch)                # tangential motion of the inviscid nodes, once
+    ys, ws = face_states(fs, z, ch; tang = tang)
     # Love numbers of every degree: the potential at R minus the unit forcing of a forced degree
     ks = [ys[b][5, N] - (l in ch.forced ? 1 : 0) for (b, l) in enumerate(ch.degrees)]
     hs = [fs.mat[N].g * ys[b][1, N] for b in eachindex(ch.degrees)]
     bn = something(findfirst(==(n), ch.degrees), 1)
-    ts = toroidal_states(fs, z, ch)
+    ts = toroidal_states(fs, z, ch; tang = tang)
     tick!(timer, :states, t0)
     return (k = ks[bn], h = hs[bn], y = ys[bn], w = ws[bn], z = z, r = fg.r, types = fg.types,
             finite = all(isfinite, z[N]), r_top = fg.r[N], nfast = nfast, cellinfo = cellinfo,

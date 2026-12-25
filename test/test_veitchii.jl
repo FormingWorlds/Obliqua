@@ -16,7 +16,7 @@ using Obliqua.constants
 #   6. the static response: the equilibrium tide against the homogeneous sphere, a Clairaut-Radau integration and the
 #      face solve as σ -> 0;
 #   7. the inviscid fluid class: Kelvin modes of a fluid sphere, a fluid shell with drag (Ogilvie 2009), rotating
-#      shells, the buoyancy frame of its cells, and a buried liquid region;
+#      shells, the dynamic pressure state of its nodes and cells, and a buried liquid region;
 #   8. columns that resolve the core (res/interior_data/core_*.json: a liquid core under a solid mantle and lid, PREM
 #      with a solid inner core under a solid and under a molten mantle): classes of the liquid core, the static Love
 #      number against Clairaut-Radau, the molten column as σ -> 0, energy closure, passivity, grid convergence and
@@ -975,6 +975,14 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             @test abs(sa.heating.P_total - reff.heating.P_total) / reff.heating.P_total < tol
             @test length(radii) < length(mk(1000, 10000).grid.r) ÷ 2
         end
+        # a final check estimates the returned grid again and refines it (never coarsens) while a goal is above tol:
+        # one pass from the 3 / 30 km grid leaves 6.3e-5 at tol 1e-5, with the checks 1.8e-6 (measured)
+        r1, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1)
+        rc, ec, err = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1, checks = 2)
+        s1, sc = (FC.face_solve_column(FC.with_nodes(mk(3000, 30000), x); n = 2, cell_rule = :slaved) for x in (r1, rc))
+        @test rel(imag(s1.k), imag(reff.k)) > 1e-5 && rel(imag(sc.k), imag(reff.k)) < 1e-5 && length(rc) > length(r1)
+        @test err <= 1e-5 && err == FC.grid_error(ec) && ec[1].sol.r == FC.with_nodes(mk(3000, 30000), rc).grid.r
+        @test isnan(FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1)[3])
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :other)
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :layers)
         # heating per interior layer: the layers add up to the total for any edges, and with the edges kept as nodes
@@ -1196,6 +1204,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         gp = FC.goal_frequencies(σs, [5e-5, 1.01e-5, 5e-3])
         @test length(gp) == 6 && any(≈(5e-5), gp) && !any(≈(1.01e-5), gp) && maximum(gp) ≈ 1e-3
         @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6] && FC.goal_frequencies([0.0]) ≈ [1e-6]
+        # down to 1e-12 rad/s (the grid of lower frequencies is that of 1e-12)
+        @test FC.goal_frequencies([1e-14, 1e-10]) ≈ [1e-12, 1e-11, 1e-10] && FC.goal_frequencies([3e-11]) ≈ [3e-11]
         # each call records, per kind of chain, the frequency of the largest |Im k|; options without an output folder
         # record nothing
         key = "veitchii_peaks_test"; delete!(FC.PEAKS, key)
@@ -1616,48 +1626,44 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test all(iszero, c.sol.y[4, :])                         # nor spheroidal shear traction (Y)
     end
 
-    @testset "inviscid fluid: buoyancy frame" begin
+    @testset "inviscid fluid: dynamic pressure state" begin
         rel(a, b) = abs(a - b) / abs(b)
         # stratified shells (K = 1e12 Pa) at σ = 1e-6 rad/s with σ_R = 1e-5 s^-1: density 6000 -> 4000 (stable),
         # 4000 -> 6000 (unstable) and 5270 -> 4730 kg m^-3 (close to adiabatic)
         σ = 1e-6; γ = 1e-5; ch = FC.Chain(2)
-        fast = Dict{String,Float64}(); plain = Dict{String,Float64}()
         for (lab, ρb, ρt) in (("stable", 6000.0, 4000.0), ("unstable", 4000.0, 6000.0), ("adiabatic", 5270.0, 4730.0))
             fs = fluid_shell(σ, γ, 100000; ρb = ρb, ρt = ρt, K = 1e12)
             fg = fs.grid; sc = fs.scales; m = fs.material
-            j = cld(length(fg.r), 2); P = fs.pieces[fg.piece[j]]; mt = fs.mat[j]
+            j = cld(length(fg.r), 2); P = fs.pieces[fg.piece[j]]; mt = fs.mat[j]; r = fg.r[j]
             δ = 1e-5 * sc.R0
-            A = FC.node_matrix(mt, fg.r[j], :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
-            f = FC.cell_frames(m, P, fg.r[j] - δ, fg.r[j] + δ, sc)[2]
-            # the frame matrix is T^-1 A T - T' and the rows R T^-1, with T the identity plus (a, c) in the U column
-            T = Matrix{ComplexF64}(I, 4, 4); T[3, 1] = f[1]; T[4, 1] = f[2]
-            Tp = zeros(ComplexF64, 4, 4); Tp[3, 1] = f[3]; Tp[4, 1] = f[4]
-            At = FC.frame_matrix!(copy(A), f, ch)
-            @test opnorm(At - (T \ (A * T) - Tp)) < 1e-12 * opnorm(At)
-            Rw = ComplexF64[1 2 3 4; -2 1 0.5 3; 0.3 -1 2 1]; z = ComplexF64[1, 2im, -3, 0.5 + 1im]
-            @test norm(FC.frame_rows!(copy(Rw), f, ch) * FC.frame_to_node(z, f, ch) - Rw * z) < 1e-12 * norm(Rw * z)
-            @test norm(FC.node_to_frame(FC.frame_to_node(z, f, ch), f, ch) - z) < 1e-14 * norm(z)
+            dρ = (FC.material_at(m, r + δ, P).ρ - FC.material_at(m, r - δ, P).ρ) / 2δ
+            # the cell matrix in (U, Phi, D, Psi~) is the fluid matrix with V eliminated (in U, Phi, X, Psi), in the
+            # variables X = a U - ρ Phi - D, Psi = Psi~ - c U: W^-1 A W - W^-1 W' (a = ρg, c = 4πGρ, non-dimensional)
+            ρs = mt.ρ / sc.ρ0; g = mt.g / sc.g0; rs = r / sc.R0; G4 = 4π * FC.G / sc.G0
+            ρp = dρ * sc.R0 / sc.ρ0; gp = G4 * ρs - 2g / rs
+            kept, el, al = FC.inviscid_index(ch)
+            F = FC.node_matrix(mt, r, :fluid, σ / sc.ω0, 2, sc; inertial_terms = true)
+            Aold = F[kept, kept] - F[kept, el] * (F[al, el] \ F[al, kept])
+            W = ComplexF64[1 0 0 0; 0 1 0 0; ρs*g -ρs -1 0; -G4*ρs 0 0 1]
+            Wp = zeros(ComplexF64, 4, 4); Wp[3, 1] = ρp * g + ρs * gp; Wp[3, 2] = -ρp; Wp[4, 1] = -G4 * ρp
+            A = FC.add_density_slope!(FC.node_matrix(mt, r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true), ρp,
+                                      mt, ch, sc)
+            @test opnorm(A - W \ (Aold * W - Wp)) < 1e-9 * opnorm(A)
             # its fast pair is the drag-limited buoyancy wave of the profile, R0 k_h |N| / (σ |σ + i σ_R|)^1/2 with
             # N^2 = -g (ρ'/ρ + ρ g / K) (measured to 2e-6, for N^2 of either sign)
-            dρ = (FC.material_at(m, fg.r[j] + δ, P).ρ - FC.material_at(m, fg.r[j] - δ, P).ρ) / 2δ
             N2 = -mt.g * (dρ / mt.ρ + mt.ρ * mt.g / real(mt.Ks))
-            ev = sort(eigvals(At), by = abs)
-            fast[lab] = sqrt(abs(ev[3] * ev[4])); plain[lab] = maximum(abs, eigvals(A))
-            @test rel(fast[lab], sc.R0 * sqrt(6) / fg.r[j] * sqrt(abs(N2)) / sqrt(σ * abs(σ + im * γ))) < 1e-4
+            ev = sort(eigvals(A), by = abs)
+            @test rel(sqrt(abs(ev[3] * ev[4])), sc.R0 * sqrt(6) / r * sqrt(abs(N2)) / sqrt(σ * abs(σ + im * γ))) < 1e-4
             @test lab == "unstable" ? N2 < 0 : lab == "stable" ? N2 > 5e-7 : abs(N2) < 3e-8
         end
-        # close to adiabatic the plain node matrix is far stiffer than the solution (measured 11.5); in the stable
-        # shell its eigenvalues are the buoyancy wave itself (ratio 1.0)
-        @test plain["adiabatic"] / fast["adiabatic"] > 8
-        @test 0.8 < plain["stable"] / fast["stable"] < 1.25
-        # framed cells converge at third to fourth order (stable shell, Im k at 25, 12.5, 6.25 km: steps 1.1e-8,
-        # 1.4e-9), and the face fluxes close the energy to rounding
+        # cells converge at third to fourth order (stable shell, Im k at 25, 12.5, 6.25 km: steps 1.1e-8, 1.4e-9),
+        # and the face fluxes close the energy to rounding
         cs = [FC.face_solve_column(fluid_shell(σ, γ, dr; ρb = 6000.0, ρt = 4000.0, K = 1e12); n = 2,
                                    cell_rule = :slaved) for dr in (25000, 12500, 6250)]
         d = abs.(diff(imag.(getfield.(cs, :k))))
         @test d[1] / d[2] > 5 && d[2] < 1e-4 * abs(imag(cs[3].k))
         @test all(c -> abs(c.closure - 1) < 1e-12, cs)
-        # the grid error estimate (stage values in the frame) predicts the error against 3 km cells
+        # the grid error estimate (stage values in the cell variables) predicts the error against 3 km cells
         mk(dr) = fluid_shell(σ, γ, dr; ρb = 6000.0, ρt = 4000.0, K = 1e12)
         ref = FC.face_solve_column(mk(3125); n = 2, cell_rule = :slaved)
         est = FC.face_error_estimate(mk(50000))
@@ -1665,6 +1671,12 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         radii, _ = FC.adapt_nodes(ω -> mk(50000), (σ,); tol = 1e-5, passes = 3)
         sa = FC.face_solve_column(FC.with_nodes(mk(50000), radii); n = 2, cell_rule = :slaved)
         @test rel(imag(sa.k), imag(ref.k)) < 1e-5 && length(radii) < length(mk(6250).grid.r)
+        # rounding at 1e-9 rad/s: moving every node by 1e-12 of its radius moved Im k by 2.3e-9 (D a state), against
+        # 7.6e-3 with D recovered from U, Phi, X (B D of order one, |B| about 1e8 here)
+        fl = fluid_shell(1e-9, γ, 50000; ρb = 6000.0, ρt = 4000.0, K = 1e12)
+        rj = [i in (1, length(fl.grid.r)) ? x : x * (1 + 1e-12 * sin(7.0 * i)) for (i, x) in enumerate(fl.grid.r)]
+        k0, k1 = (FC.face_solve_column(FC.with_nodes(fl, x); n = 2, cell_rule = :slaved).k for x in (fl.grid.r, rj))
+        @test rel(imag(k1), imag(k0)) < 1e-7
     end
 
     @testset "inviscid fluid: buried liquid region" begin

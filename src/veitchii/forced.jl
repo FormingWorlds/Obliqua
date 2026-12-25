@@ -105,6 +105,10 @@ const GRIDS = Dict{String,Vector{Float64}}()
 const GRIDS_LOCK = ReentrantLock()
 
 
+# refinements of the adapted grid while its estimated error (`grid_error`) is above the tolerance; the check itself
+# costs one more estimate per goal frequency and chain
+const GRID_CHECKS = 2
+
 # highest degree of the rotating chains in the goal of the adapted grid: longer chains give nearly the same grids at
 # several times the cost of the estimate
 const GRID_NMAX = 6
@@ -130,17 +134,20 @@ function record_peak!(o, σ::Real, chain, k::Number)
     return nothing
 end
 
+# lowest goal frequency [rad/s]; lower forcing frequencies share its grid
+const GOAL_LOW = 1e-12
+
 """
     goal_frequencies(σs, peaks=[]) -> Vector{Float64}
 
-Frequencies of the grid goal: up to five spread over |σs| (log-spaced, one per decade, limited to 1e-9 to 1 rad/s), and
+Frequencies of the grid goal: up to five spread over |σs| (log-spaced, one per decade, limited to 1e-12 to 1 rad/s), and
 the `peaks` inside that range unless within 2 % of another. Near a resonance Im k changes by the error of the resonance
 frequency times the quality factor, so a forcing frequency there needs its own goal.
 """
 function goal_frequencies(σs, peaks = Float64[])
     w = sort(unique(abs.(σs[abs.(σs) .>= 1e-18])))
     isempty(w) && (w = [1e-6])                              # no dynamic frequency: 1e-6 rad/s
-    lo = clamp(w[1], 1e-9, 1.0); hi = clamp(w[end], lo, 1.0)
+    lo = clamp(w[1], GOAL_LOW, 1.0); hi = clamp(w[end], lo, 1.0)
     nb = hi / lo < 10 ? (hi > lo ? 2 : 1) : clamp(ceil(Int, log10(hi / lo)) + 1, 2, 5)
     band = nb == 1 ? [lo] : collect(exp.(range(log(lo), log(hi), length = nb)))
     for f in sort(collect(peaks))
@@ -162,14 +169,22 @@ function grid_chains(axial::Real, n_max::Int; full::Bool = true)
 end
 
 
+# profile knots strictly inside the inviscid pieces of the face specification fs [m]: the buoyancy frequency of the
+# profile jumps there, and with it the derivative of the solution, so a cell across one converges slowly
+inviscid_knots(fs) = Float64[x for x in fs.material.p.knots
+                             if any(P -> P.cls === :inviscid && P.lo < x < P.hi, fs.pieces)]
+
 """
     column_grid(p, o, σs) -> Vector{Float64}
 
 Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals Im k and the
 total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs| and
-the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges stay nodes; without, a cell across an edge is split by its
-heating densities (`layer_heating`). The first call of an output folder runs three passes from the dr_min / dr_max grid,
-the first two without rotation; later calls one pass from the previous grid (the interior changes little between steps).
+the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
+stay nodes; without, a cell across an edge is split by its heating densities (`layer_heating`). The profile knots inside
+inviscid pieces are always nodes (`inviscid_knots`). The first call of an output folder runs three passes from the
+dr_min / dr_max grid, the first two without rotation; later calls one pass from the previous grid (the interior changes
+little between steps). The grid of the last pass is estimated again and refined while its error is above the tolerance,
+at most `GRID_CHECKS` times; the log gives the estimated error of the returned grid.
 """
 function column_grid(p, o, σs)
     # grids are cached per output folder
@@ -182,16 +197,21 @@ function column_grid(p, o, σs)
     band = goal_frequencies(σs, peaks)
     # check if there is a previous grid
     prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
-    # if the user wants the layer edges to stay nodes, keep them in the next grid
-    keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
-    # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
-    # the rotating chains join on the last pass, when the grid is near its size
     mk(ω) = face_spec_at(ω, p, o)
-    adapt(start, passes, chains) = first(adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
-                                                     keep = keep, chains = chains, cell_rule = o.cell_rule))
-    t = @elapsed radii = adapt(prev === nothing ? adapt(nothing, 2, (nothing,)) : prev, 1, o.grid_chains)
+    # the layer edges stay nodes if the user asks; the profile knots inside inviscid pieces always do (N² jumps there)
+    keep = sort(unique(vcat(o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[], inviscid_knots(mk(band[1])))))
+    # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
+    # the rotating chains join on the last pass, when the grid is near its size; the result is checked (GRID_CHECKS)
+    adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
+                                                       keep = keep, chains = chains, cell_rule = o.cell_rule,
+                                                       checks = checks)
+    t = @elapsed (radii, _, err) = adapt(prev === nothing ? first(adapt(nothing, 2, (nothing,), 0)) : prev, 1,
+                                         o.grid_chains, GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
-    @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, %d frequencies, %s) in %.2f s", length(radii), o.grid_tol,
-                   length(band), prev === nothing ? "3 passes" : "1 pass from the previous grid", t)
+    @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, estimated error %.1e, %d frequencies, %s) in %.2f s",
+                   length(radii), o.grid_tol, err, length(band),
+                   prev === nothing ? "3 passes" : "1 pass from the previous grid", t)
+    err > o.grid_tol && @warn @sprintf("Veitchii grid: estimated error %.1e above the tolerance %.0e after %d checks",
+                                       err, o.grid_tol, GRID_CHECKS)
     return radii
 end

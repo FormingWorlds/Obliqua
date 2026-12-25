@@ -61,12 +61,29 @@ nblocks(ch::Chain) = length(ch.degrees)
 
 Layout of a node of class `cls` carrying the chain `ch`: spheroidal block offsets, block size, node size, the upper
 and lower row sets (first and second half of the slots of every block; W of a toroidal block upper, T lower), and the
-toroidal block offsets.
+toroidal block offsets. It depends on the class and the numbers of spheroidal and toroidal blocks only and is built
+once per such triple (`LAYOUTS`); the vectors are shared, so callers do not modify them.
 """
-function block_layout(cls::Symbol, ch::Chain)
+block_layout(cls::Symbol, ch::Chain) = cached_layout(cls, nblocks(ch), cls === :inviscid ? 0 : ntor(ch))
+
+const Layout = NamedTuple{(:offs, :Mb, :M, :upper, :lower, :toffs),
+                          Tuple{Vector{Int},Int,Int,Vector{Int},Vector{Int},Vector{Int}}}
+const LAYOUTS = Dict{Tuple{Symbol,Int,Int},Layout}()
+const LAYOUTS_LOCK = ReentrantLock()
+
+function cached_layout(cls::Symbol, K::Int, KT::Int)
+    lock(LAYOUTS_LOCK)
+    try
+        return get!(() -> make_layout(cls, K, KT), LAYOUTS, (cls, K, KT))
+    finally
+        unlock(LAYOUTS_LOCK)
+    end
+end
+
+function make_layout(cls::Symbol, K::Int, KT::Int)::Layout
     # Mb slots per spheroidal block (6 solid and fluid, 8 mush with pore pressure and flux, 4 inviscid), K spheroidal,
     # KT toroidal (none on an inviscid node: W follows from the other states)
-    Mb = length(node_slots(cls)); K = nblocks(ch); KT = cls === :inviscid ? 0 : ntor(ch)
+    Mb = length(node_slots(cls))
     # state vector: [S block 1 | ... | S block K | (W, T) 1 | ... | (W, T) KT], offsets are 0-based
     offs = [(b - 1) * Mb for b in 1:K]
     toffs = [K * Mb + 2(t - 1) for t in 1:KT]
@@ -97,16 +114,18 @@ diagonal, plus the Coriolis coupling of a rotating chain (`coriolis!`, in the cl
 material allows it, `mt.cor`).
 """
 function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool,
-                     work = nothing)
+                     work = nothing, scratch = nothing)
     single(ch) && return node_matrix(mt, r, cls, ωs, ch.degrees[1], sc; inertial_terms = inertial_terms)
     M = block_layout(cls, ch).M
-    return node_matrix!(wzeros(work, M, M), mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms)
+    return node_matrix!(wzeros(work, M, M), mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms, scratch = scratch)
 end
 
-# the same written into X (at least M x M; the leading M x M block is set, the rest untouched)
+# the same written into X (at least M x M; the leading M x M block is set, the rest untouched); an inviscid node of a
+# chain with the scratch `scratch` (`InviscidScratch`) when given
 function node_matrix!(X::AbstractMatrix, mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales;
-                      inertial_terms::Bool)
-    cls === :inviscid && return inviscid_matrix!(X, mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
+                      inertial_terms::Bool, scratch = nothing)
+    cls === :inviscid && return inviscid_matrix!(X, mt, r, ωs, ch, sc; inertial_terms = inertial_terms,
+                                                 scratch = scratch)
     lay = block_layout(cls, ch); Mb = lay.Mb; M = lay.M
     fill!(view(X, 1:M, 1:M), 0)                           # X is reused scratch: clear the old off-diagonal blocks
     # diagonal: the single-degree spheroidal matrix of every degree (Mb x Mb) ...

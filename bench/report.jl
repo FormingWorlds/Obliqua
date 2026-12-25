@@ -28,17 +28,19 @@ function run_markdown(d; title = "Benchmark results")
     println(io, "### ", title, "\n")
     println(io, "Measured on ", machine_line(run), " The time is the fastest call, the cost that time in calibration units; it compares ",
             "machines to within a factor of about 1.5. Times hold for this machine only.\n")
-    println(io, "| Suite | Case | Time [s] | Cost [units] | Memory [MiB] | Results |")
-    println(io, "| :--- | :--- | ---: | ---: | ---: | :--- |")
+    println(io, "| Suite | Case | Time [s] | Cost [units] | Memory [MiB] | Held [MiB] | Results |")
+    println(io, "| :--- | :--- | ---: | ---: | ---: | ---: | :--- |")
     for r in recs
         if haskey(r, "error")
             # no times; the message without characters that break the table
-            println(io, "| ", r["suite"], " | ", r["case"], " | error | | | ", replace(r["error"], "|" => "/", "\n" => " "), " |")
+            println(io, "| ", r["suite"], " | ", r["case"], " | error | | | | ", replace(r["error"], "|" => "/", "\n" => " "), " |")
             continue
         end
         res = join(("$k = $(fmt(v))" for (k, v) in sort(collect(r["results"]); by = first)), ", ")
-        @printf(io, "| %s | %s | %.4g | %.4g | %.0f | %s |\n", r["suite"], r["case"], r["time_min_s"],
-                r["time_min_s"] / unit, r["alloc_MiB"], res)
+        # solver storage (largest solve / error estimate), where the run recorded it
+        held = haskey(r, "storage_MiB") ? @sprintf("%.1f / %.1f", r["storage_MiB"]["solve"], r["storage_MiB"]["estimate"]) : ""
+        @printf(io, "| %s | %s | %.4g | %.4g | %.0f | %s | %s |\n", r["suite"], r["case"], r["time_min_s"],
+                r["time_min_s"] / unit, r["alloc_MiB"], held, res)
     end
     return String(take!(io))
 end
@@ -77,6 +79,11 @@ function compare(runs_a, runs_b, rounds; noise = 0.05)
         push!(rows, (k..., a, b, b / a, lo, hi, verdict))
         # results of the first run of each: they do not depend on the round
         ra, rb = get(A[1], k, Dict()), get(B[1], k, Dict())
+        # solver storage: deterministic, so any difference is a change of the code
+        for n in ("solve", "estimate")
+            va = get(get(ra, "storage_MiB", Dict()), n, nothing); vb = get(get(rb, "storage_MiB", Dict()), n, nothing)
+            (va isa Real && vb isa Real && va != vb) && push!(diffs, (k..., "held $n [MiB]", va, vb, abs(vb - va) / max(abs(va), 1e-300)))
+        end
         for (n, vb) in get(rb, "results", Dict())
             va = get(get(ra, "results", Dict()), n, nothing)
             if !(va isa Real && vb isa Real)

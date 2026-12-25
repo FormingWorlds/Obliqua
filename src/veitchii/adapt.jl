@@ -81,24 +81,38 @@ function banded_system(B1, Cu, Du, Cl, Dl, Bt)
     N = length(Cu) + 1
     Ms = [size(Cu[1], 2); [size(Du[g], 2) for g in 1:N-1]]
     offs = cumsum([0; Ms]); n = offs[end]
-    entries = Tuple{Int,Int,ComplexF64}[]                   # nonzeros (row, column, value) of the block system
-    put!(r0, c0, X) = for b in 1:size(X, 2), a in 1:size(X, 1)
-        iszero(X[a, b]) || push!(entries, (r0 + a, c0 + b, X[a, b]))
-    end
     rowstart(i) = offs[i] + (i == 1 ? size(B1, 1) : size(Cl[i-1], 1))
-    put!(offs[1], offs[1], B1)
-    for g in 1:N-1
-        put!(rowstart(g), offs[g], Cu[g]); put!(rowstart(g), offs[g+1], Du[g])
-        put!(offs[g+1], offs[g], Cl[g]); put!(offs[g+1], offs[g+1], Dl[g])
+    # every block of the system with the row and column before its first entry, in a fixed order
+    function each_block(f)
+        f(offs[1], offs[1], B1)
+        for g in 1:N-1
+            f(rowstart(g), offs[g], Cu[g]); f(rowstart(g), offs[g+1], Du[g])
+            f(offs[g+1], offs[g], Cl[g]); f(offs[g+1], offs[g+1], Dl[g])
+        end
+        f(rowstart(N), offs[N], Bt)
     end
-    put!(rowstart(N), offs[N], Bt)
-    # band widths; band storage with kl extra rows for the fill-in of the LU
-    kl = maximum(e[1] - e[2] for e in entries; init = 0); ku = maximum(e[2] - e[1] for e in entries; init = 0)
-    AB = zeros(ComplexF64, 2kl + ku + 1, n)
-    for (a, b, v) in entries
-        AB[kl+ku+1+a-b, b] += v
+    # band widths of the nonzero entries; band storage with kl extra rows for the fill-in of the LU
+    kl = Ref(0); ku = Ref(0)
+    each_block((r0, c0, X) -> band_widths!(kl, ku, r0, c0, X))
+    AB = zeros(ComplexF64, 2kl[] + ku[] + 1, n)
+    each_block((r0, c0, X) -> band_add!(AB, kl[] + ku[] + 1, r0, c0, X))
+    return AB, kl[], ku[], offs, n, rowstart
+end
+
+# widest lower (kl) and upper (ku) distance from the diagonal of the nonzero entries of block X at (r0, c0)
+function band_widths!(kl::Ref{Int}, ku::Ref{Int}, r0::Int, c0::Int, X::AbstractMatrix)
+    for b in 1:size(X, 2), a in 1:size(X, 1)
+        iszero(X[a, b]) || (kl[] = max(kl[], r0 + a - c0 - b); ku[] = max(ku[], c0 + b - r0 - a))
     end
-    return AB, kl, ku, offs, n, rowstart
+    return nothing
+end
+
+# the nonzero entries of block X at (r0, c0) added into the band storage AB (diagonal in row d)
+function band_add!(AB::Matrix{ComplexF64}, d::Int, r0::Int, c0::Int, X::AbstractMatrix)
+    for b in 1:size(X, 2), a in 1:size(X, 1)
+        iszero(X[a, b]) || (AB[d+r0+a-c0-b, c0+b] += X[a, b])
+    end
+    return nothing
 end
 
 """
@@ -131,6 +145,8 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     # right-hand side (surface rows) and the fine solution, from one banded factorisation
     rhs = zeros(ComplexF64, ntot); rhs[rowstart(N2)+1:rowstart(N2)+length(bt)] .= bt
     AB, ipiv = LAPACK.gbtrf!(kl, ku, ntot, AB)
+    note_storage!(:estimate, arrays_bytes(sol.A) + arrays_bytes(sol.z) + arrays_bytes(A2) + rows_bytes(Cu, Du, Cl, Dl) +
+                             sizeof(AB) + 4 * sizeof(rhs))
     y2 = LAPACK.gbtrs!('N', kl, ku, ntot, AB, ipiv, copy(rhs))
     # goal: k = Sd[Φ] z_N[Φ slot] - 1
     slN = node_slots(fg2.types[N2]); jΦ = findfirst(==(SΦ), slN)
@@ -142,13 +158,14 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     zp = Vector{Vector{ComplexF64}}(undef, N2)
     j2 = 1; zp[1] = sol.z[1]
     sc = fs.scales; m = fs.material; ωs = fs.σ / sc.ω0
+    isc = inviscid_scratch(fs, ch)
     for i in 1:N-1
         if fg.link[i]
             j2 += 1; zp[j2] = sol.z[i+1]
             continue
         end
         # midpoint: the cell's own fourth-order value
-        zp[j2+1] = cell_stage(sol.cellinfo[i], fs, sol, i, ch)
+        zp[j2+1] = cell_stage(sol.cellinfo[i], fs, sol, i, ch; scratch = isc)
         zp[j2+2] = sol.z[i+1]
         j2 += 2
     end
@@ -167,9 +184,10 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     # heating: each cell of fs against its two halves on the halved grid with the halved-grid solution (discretisation
     # and quadrature together)
     z2 = [emb2[i] === nothing ? y2[offs[i]+1:offs[i+1]] : emb2[i] * y2[offs[i]+1:offs[i+1]] for i in 1:N2]
-    ys2, ws2 = face_states(fs2, z2, ch)
+    tang2 = inviscid_tangentials(fs2, z2, ch)
+    ys2, ws2 = face_states(fs2, z2, ch; tang = tang2)
     sol2 = (k = k2, y = ys2[1], w = ws2[1], ys = ys2, ws = ws2, z = z2, chain = ch, cellinfo = cellinfo2, A = A2,
-            nfast = nfast2, rule = cell_rule, ts = toroidal_states(fs2, z2, ch))
+            nfast = nfast2, rule = cell_rule, ts = toroidal_states(fs2, z2, ch; tang = tang2))
     H = face_heating(fs, sol, n); H2 = face_heating(fs2, sol2, n)
     cellP(Hx) = (Hx.shear .+ Hx.bulk .+ Hx.darcy .+ Hx.drag) .* (4π / 3) .* (Hx.r_cells[2:end] .^ 3 .- Hx.r_cells[1:end-1] .^ 3)
     Pc = cellP(H); Pc2 = cellP(H2)                          # heating per cell [W per |U_T|^2]
@@ -186,10 +204,10 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
 end
 
 # Hermite-Simpson stage value of the plain cell i (non-dimensional node states)
-function simpson_stage(fs, sol, i::Int, ch::Chain)
+function simpson_stage(fs, sol, i::Int, ch::Chain; scratch = nothing)
     fg = fs.grid; sc = fs.scales
     P = fs.pieces[fg.piece[i+1]]
-    P.cls === :inviscid && return inviscid_frame_stage(fs, sol, i, ch)
+    P.cls === :inviscid && return inviscid_stage(fs, sol, i, ch; scratch = scratch)
     h = (fg.r[i+1] - fg.r[i]) / sc.R0
     Aa = sol.A[i]; Ab = sol.A[i+1]
     za = sol.z[i]; zb = sol.z[i+1]
@@ -307,35 +325,80 @@ function nodes_from_sizes(lo::Real, hi::Real, sizes::AbstractVector; min_cells::
 end
 
 """
-    adapt_nodes(make_fs, ωs; tol=1e-3, passes=3, start=nothing, kwargs...) -> (radii, estimates)
+    grid_error(ests; goal=(:imk, :heat), edges=nothing, layer_floor=1e-3) -> Float64
 
-Node radii for a band of forcing frequencies: `make_fs(ω)` builds the face specification at ω (its own pieces and a
+Largest estimated relative error of the goals over the estimates `ests` (`face_error_estimate` on one grid): the
+signed difference to the halved grid, |Im(k - k2)| / |Im k| for `:imk`, |k - k2| / |k| for `:k`, |P - P2| / |P| for
+`:heat`, and for `:layers` the heating of each interior layer against max(|its heating|, `layer_floor` |P|).
+"""
+function grid_error(ests; goal = (:imk, :heat), edges = nothing, layer_floor::Real = 1e-3)
+    goals = goal isa Symbol ? (goal,) : Tuple(goal)
+    err = 0.0
+    for e in ests, gl in goals
+        if gl === :layers
+            Pl = layer_heating(e.H, edges)
+            mids = [0.5 * (e.sol.r[i] + e.sol.r[i+1]) for i in eachindex(e.hshare)]
+            lay = [searchsortedlast(edges, x) for x in mids]
+            for l in eachindex(Pl)
+                d = sum((e.hshare[i] for i in eachindex(lay) if lay[i] == l); init = 0.0)
+                err = max(err, abs(d) / max(abs(Pl[l]), layer_floor * abs(e.P)))
+            end
+            continue
+        end
+        err = max(err, gl === :k ? abs(e.k - e.k2) / abs(e.k) : gl === :imk ? abs(imag(e.k - e.k2)) / abs(imag(e.k)) :
+                       abs(e.P - e.P2) / abs(e.P))
+    end
+    return err
+end
+
+"""
+    adapt_nodes(make_fs, ωs; tol=1e-3, passes=3, start=nothing, checks=0, kwargs...) -> (radii, estimates, err)
+
+Sorted, distinct node radii for a band of forcing frequencies: `make_fs(ω)` builds the face specification at ω (its own pieces and a
 starting grid), `start` optionally gives starting radii. Each pass estimates the error at every ω on the current radii
 (`with_nodes`, `face_error_estimate`) and builds new radii from the smallest sizes of all of them (`target_sizes`,
 `nodes_from_sizes` over the pieces of the first frequency, whose breakpoints the other frequencies add again).
 `chains` are the chains of degrees every frequency is estimated with (`nothing`: the degree alone, without rotation).
 `keep` are radii that every grid contains (e.g. the edges of the interior layers, so that no cell straddles one and the
 heating of a layer is the sum of its cells). A cell across a kink of the profile has a lower order than the `p` assumed
-in `target_sizes`; the next pass measures that, so tolerances below about 1e-4 need three or four passes. Keyword
-arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to `face_error_estimate`.
+in `target_sizes`; the next pass measures that, so tolerances below about 1e-4 need three or four passes. With `checks`
+> 0 the adapted grid is estimated again and, while `grid_error` is above `tol`, refined (never coarsened) from that
+estimate, at most `checks` times; the estimates and `err` are then those of the returned radii (otherwise of the grid
+before the last pass, and `err` is NaN). Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to
+`face_error_estimate`.
 """
 function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = nothing, p::Real = 4,
                      hmin::Real = 10.0, hmax::Real = Inf, goal = (:imk, :heat), min_cells::Int = 1,
                      keep::AbstractVector{<:Real} = Float64[], edges = nothing, layer_floor::Real = 1e-3,
-                     layer_tol::Real = tol, chains = (nothing,), kwargs...)
+                     layer_tol::Real = tol, chains = (nothing,), checks::Int = 0, kwargs...)
     fss = [make_fs(ω) for ω in ωs]
     radii = vcat(start === nothing ? copy(fss[1].grid.r) : collect(Float64, start), keep)
+    rC = minimum(P.lo for P in fss[1].pieces); R = maximum(P.hi for P in fss[1].pieces)
+    cuts = sort(unique(vcat(rC, filter(x -> rC < x < R, Float64.(keep)), R)))
+    estimate(x) = [face_error_estimate(with_nodes(fs, x); chain = ch, kwargs...) for fs in fss for ch in chains]
+    # one size function over the whole column, nodes placed between the kept radii (no slivers next to them); every
+    # frequency adds its own breakpoints in with_nodes
+    function new_radii(ests, extra = ())
+        sizes = [[target_sizes(e; tol = tol, p = p, hmin = hmin, hmax = hmax, goal = goal, edges = edges,
+                               layer_floor = layer_floor, layer_tol = layer_tol) for e in ests]; collect(extra)]
+        return reduce(vcat, [nodes_from_sizes(cuts[q], cuts[q+1], sizes; min_cells = min_cells)
+                             for q in 1:length(cuts)-1])
+    end
     ests = nothing
     for _ in 1:passes
-        fsr = [with_nodes(fs, radii) for fs in fss]
-        ests = [face_error_estimate(fs; chain = ch, kwargs...) for fs in fsr for ch in chains]
-        sizes = [target_sizes(e; tol = tol, p = p, hmin = hmin, hmax = hmax, goal = goal, edges = edges,
-                              layer_floor = layer_floor, layer_tol = layer_tol) for e in ests]
-        rC = minimum(P.lo for P in fss[1].pieces); R = maximum(P.hi for P in fss[1].pieces)
-        # one size function over the whole column, nodes placed between the kept radii (no slivers next to them);
-        # every frequency adds its own breakpoints in with_nodes
-        cuts = sort(unique(vcat(rC, filter(x -> rC < x < R, Float64.(keep)), R)))
-        radii = reduce(vcat, [nodes_from_sizes(cuts[q], cuts[q+1], sizes; min_cells = min_cells) for q in 1:length(cuts)-1])
+        ests = estimate(radii)
+        radii = new_radii(ests)
     end
-    return radii, ests
+    err = NaN
+    for c in 0:checks
+        checks == 0 && break
+        ests = estimate(radii)
+        err = grid_error(ests; goal = goal, edges = edges, layer_floor = layer_floor)
+        (err <= tol || c == checks) && break
+        # refine only: the current cell sizes bound the new ones
+        x = sort(unique(radii))
+        radii = new_radii(ests, ([(x[i], x[i+1], x[i+1] - x[i]) for i in 1:length(x)-1],))
+    end
+    # nodes_from_sizes returns both ends of every interval between kept radii: list each radius once
+    return sort(unique(radii)), ests, err
 end
