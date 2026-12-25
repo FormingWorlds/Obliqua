@@ -142,7 +142,8 @@ def darcy(data):
 def darcy_heat(data):
     """Plot the Darcy heat in W and the difference of the peaks from Hay et al. (2025).
 
-    The dots are every third published value and the largest value of each curve.
+    The dots are every third published value and the largest value of each curve. The test range is the known
+    difference of each peak in `test_two_phase.jl`, plus and minus 1 percentage point.
     """
     plt.rcParams["svg.fonttype"] = "none"
     fig, (ax, peaks) = plt.subplots(1, 2, figsize=(7.6, 4.6), width_ratios=[1.7, 1])
@@ -152,7 +153,8 @@ def darcy_heat(data):
     text = plt.rcParams["text.color"]
     grey = str(np.mean(to_rgb(plt.rcParams["xtick.color"])))
     points = {"marker": ".", "ms": 4, "linestyle": "none", "color": text}
-    for alpha, line, symbol, shift in ((0.01, "--", "s", -0.1), (0.99, "-", "o", 0.1)):
+    known = {0.01: (0.1, 0.2, 11.8), 0.99: (2.4, 8.5, 11.8)}  # %
+    for alpha, line, symbol, shift in ((0.01, "--", "s", -0.2), (0.99, "-", "o", 0.2)):
         excess = []
         for modulus, color in colors.items():
             curve = data[(data[:, 0] == alpha) & (data[:, 1] == modulus)]
@@ -168,15 +170,17 @@ def darcy_heat(data):
             color=grey,
             label=rf"Peak, $\alpha$ = {alpha}",
         )
+        for side in (-1, 1):
+            limits = np.array(known[alpha]) + side
+            label = "Test range" if (alpha, side) == (0.99, 1) else None
+            peaks.plot(ticks + shift, limits, "_", ms=14, color=text, label=label)
         ax.plot([], [], line, color=grey, label=rf"Obliqua, $\alpha$ = {alpha}")
     for modulus, color in colors.items():
         ax.plot([], [], color=color, label=rf"$K_l$ = {modulus} GPa")
     ax.plot([], [], **points, label="Hay et al. (2025)")
-    for limit, label in ((20, "Limit"), (-20, None)):
-        peaks.plot(ticks, [limit] * 3, "_", ms=22, color=text, label=label)
     ax.set(xlabel="Mobility (m$^2$/(Pa s))", ylabel="Darcy heat (W)")
     peaks.set(xlabel="Melt bulk modulus $K_l$ (GPa)", ylabel="Peak difference (%)")
-    peaks.set(xlim=(-0.5, 2.5), ylim=(-22, 22), xticks=ticks, xticklabels=list(colors))
+    peaks.set(xlim=(-0.5, 2.5), ylim=(-2, 14), xticks=ticks, xticklabels=list(colors))
     peaks.minorticks_off()
     leg = fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=10)
     check_legend(fig, leg)

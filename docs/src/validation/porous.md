@@ -126,7 +126,7 @@ In a real rock it is at least as large as the porosity, so the 3 curves with a B
 
 **How we know the right answer.** Figure 4a of [Hay et al. (2025)](../reference/bibliography.md#Porous-tides) shows these curves.
 The authors published the values in a [data archive](https://doi.org/10.5281/zenodo.17048152).
-Two separate readings of the printed figure agree with the archive: the median difference is at most 4.2 % for each curve.
+The figure also has 2 curves for an incompressible melt, one for each Biot coefficient, which this comparison leaves out.
 Obliqua and Love.jl, the program of the authors, have a common origin.
 This case is therefore not independent and cannot find an error that both programs share.
 LNTools, used in the section above, is an independent program.
@@ -155,7 +155,8 @@ ALMA3 ([Melini et al., 2022](../reference/bibliography.md#Viscoelastic-tides)) i
 Lines show Obliqua.
 Dots show every third value of the authors and the highest value of each curve.
 The right panel gives the difference of each Obliqua peak from the published height in percent.
-The test asserts that each height differs by at most 20 % of the published height and each mobility by at most a factor of 1.26.
+The short horizontal marks are the test range, 1 percentage point above and below the known difference of each peak.
+The test also asserts that the mobility of each peak agrees within a factor of 1.26.
 The curves away from the peaks are context.
 
 **Known limit.** The Obliqua peaks are 0.1 % to 11.8 % higher than the published peaks.
@@ -176,9 +177,10 @@ With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 
 ```
 
 - Reference. Arrays `E_Darcy_total` and `M` in `data/data_ED.jld` of the archive (CC BY 4.0, MD5 `8d27d17e23abe9199f80d108fb16e035`), stored with 7 digits in `test/data/hay2025.csv`.
-- Inputs. Radius 1820 km, layer boundaries at 1800 km, 1750 km and 700 km, frequency 4.1 × 10⁻⁵ rad/s and eccentricity 0.0048, as in the archive.
+- Inputs. Radius 1820 km, layer boundaries at 1800 km, 1750 km and 700 km, frequency 4.1 × 10⁻⁵ rad/s and eccentricity 0.0048, as in the archive. The text of the paper gives a period of 42 h, which is 4.16 × 10⁻⁵ rad/s.
 - Cases. Biot coefficients 0.01 and 0.99 with melt bulk moduli of 1, 10 and 200 GPa, at 206 points with 5 mobilities per factor of 10.
-- Tolerance. 20 % for the height of each peak and a factor of 1.26 for its mobility, which is half the spacing of the points on the logarithmic scale.
+- Tolerance. The height of each peak must exceed the published height by the known difference, within 1 percentage point. For melt bulk moduli of 1, 10 and 200 GPa this difference is 0.1 %, 0.2 % and 11.8 % at a Biot coefficient of 0.01, and 2.4 %, 8.5 % and 11.8 % at 0.99. The mobility must agree within a factor of 1.26, which is half the spacing of the points on the logarithmic scale.
+- Sensitivity. The test fails with the plus signs of the paper, with a melt density of 3000 kg/m³ and with a layer of 45 km.
 - Control. At the mobility of each published peak, a melt density multiplied by the porosity must give less than 80 % of the published height. Over the full curves, the highest value with this density is 1 % to 12 % of the published height.
 - Heat profile. At each published peak, the heat of all layers must agree with the work of the tide within 3 %. Each elastic layer must hold less than 0.3 % of this work. This is about the share of 1 solver cell, because the solver grid has no point at the layer boundary.
 - Melt viscosity. A viscosity of 10 Pa s with 10 times the permeability must give the same heat.

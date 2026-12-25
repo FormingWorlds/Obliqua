@@ -101,12 +101,15 @@ end
         return x[i] + (x[i+1] - x[i]) * (a - c) / (2 * (a - 2b + c))
     end
     heat = [power(tide(α, Kl, m)) for (α, Kl, m, _) in eachrow(data)]
+    # Known excess of each peak: the paper has plus signs at the liquid core where Obliqua has minus signs.
+    excess = Dict((0.01, 1) => 0.001, (0.01, 10) => 0.002, (0.01, 200) => 0.118,
+                  (0.99, 1) => 0.024, (0.99, 10) => 0.085, (0.99, 200) => 0.118)
     @test all(h -> isfinite(h) && h > 0, [data[:, 4]; heat])
     @testset "α=$α, Kl=$Kl GPa" for α in (0.01, 0.99), (Kl, grid) in ((1, -8:0.2:-2), (10, -9:0.2:-2), (200, -9:0.2:-2))
         curve = findall(row -> row[1] == α && row[2] == Kl, eachrow(data))
         m, ref, model = data[curve, 3], data[curve, 4], heat[curve]
         @test m == grid
-        @test abs(maximum(model) / maximum(ref) - 1) <= 0.2
+        @test maximum(model) / maximum(ref) - 1 ≈ excess[α, Kl] atol=0.01
         @test peak(m, model) ≈ peak(m, ref) atol=0.1
         # Control: the melt density times the porosity misses the published peak.
         top = argmax(ref)
