@@ -105,7 +105,8 @@ using Obliqua.solid0d
             heat_stiff, work_stiff, _, _, k_stiff = shell(1e40)
             static = findfirst(==((2, 0, 0)), modes)
             moving = setdiff(eachindex(k), static)
-            @test isreal(k[static]) && 0 < real(k[static]) < 1.5     # the elastic shell resists the static tide
+            # At rest only the shell without creep keeps its modulus.
+            @test k[static] ≈ tides([0.0, 6e10, 0.0]; rheology="elastic")[5][static] rtol=1e-12
             @test k[moving] ≈ k_stiff[moving] rtol=1e-12
             @test work ≈ work_stiff rtol=1e-12
             @test heat ≈ heat_stiff rtol=1e-12

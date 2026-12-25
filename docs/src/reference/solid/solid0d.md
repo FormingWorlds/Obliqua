@@ -40,7 +40,7 @@ The tidal Love number represents the potential modification due to an external b
 $$k_n^T = \frac{1}{1 + \mu^*_n} \left( \frac{3}{2(n - 1)} \right)$$
 
 Without rigidity this gives ``k_2^T = 3/2``, the static Love number of a homogeneous fluid body.
-`solid0d` reads only the mass and the radius of the planet, so it gives this limit for every density profile.
+The Love number of `solid0d` depends on density only through the enclosed mass, so it has this limit for every density profile.
 The true static value of a planet with a dense core is lower.
 
 #### Load Love Number ($k_n^L$)

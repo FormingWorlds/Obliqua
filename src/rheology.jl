@@ -17,8 +17,8 @@ dependence exp(iσt). With the unrelaxed modulus x, the viscosity η and s = iσ
 
 The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0, for x = 0 and for
 η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf, also at σ = 0. Andrade, Voigt and Newton
-need a finite η: η = Inf gives NaN at every σ ≠ 0, and `run_tides` stops with an error. All models satisfy
-x̃(-σ) = conj(x̃(σ)), and Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
+need a finite η: η = Inf gives NaN (Andrade: at σ ≠ 0), which stops `run_tides` when the solver uses that modulus. All
+models satisfy x̃(-σ) = conj(x̃(σ)), and Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
 
 # Arguments
 - `σ_range::AbstractVector`         : Forcing frequencies [rad/s].
