@@ -1,19 +1,28 @@
 # Tests of MODEL_INPUTS (src/segments.jl), the profiles each model reads, from which the documentation renders its table
 # of inputs: with one model configured, the output changes when a listed profile changes by 10 %, and is bit-identical
-# when every other profile is NaN.
+# when every other profile is NaN. interp has no heating of its own, so it runs between solid0d and fluid0d, and only the
+# profiles of its own layers change.
 
 using Test
 using Obliqua
 
 const INP_PROFILES = (:rho, :rho_liq, :radius, :visc, :bulk_visc, :shear, :bulk, :bulkd, :bulk_liq, :phi, :perm)
 
-"""Two-layer mantle with a porous top layer; the fluid models get a fluid viscosity."""
-inp_profiles(phase) = (rho = [3300.0, 3234.0], rho_liq = [3300.0, 2640.0], radius = [700e3, 1521.6e3, 1821.6e3],
-                       visc = phase == "fluid" ? [1e3, 1e3] : [1e15, 1e15], bulk_visc = [1e16, 1e16],
-                       shear = [60e9, 60e9], bulk = [200e9, 200e9], bulkd = [200e9, 100e9], bulk_liq = [10e9, 10e9],
-                       phi = [0.0, 0.1], perm = [0.0, 1e-4])
+"""Two-layer mantle with a porous top layer; the fluid models get a fluid viscosity. For interp, 2 equal layers of 4."""
+function inp_profiles(phase)
+    a = (rho = [3300.0, 3234.0], rho_liq = [3300.0, 2640.0], radius = [700e3, 1521.6e3, 1821.6e3],
+         visc = phase == "fluid" ? [1e3, 1e3] : [1e15, 1e15], bulk_visc = [1e16, 1e16], shear = [60e9, 60e9],
+         bulk = [200e9, 200e9], bulkd = [200e9, 100e9], bulk_liq = [10e9, 10e9], phi = [0.0, 0.1], perm = [0.0, 1e-4])
+    return phase == "mush" ? merge(map(x -> x[[1, 2, 2, 2]], a), (radius = [700e3, 1100e3, 1300e3, 1500e3, 1821.6e3],)) : a
+end
 
-"""Configuration with `model` alone, every layer in one phase by a radius interface, and viscoelastic moduli."""
+"""Copy of the profiles `a` with the profile `x` multiplied by `f` at the indices `at`."""
+inp_scale(a, x, f, at) = merge(a, (x => [i in at ? f * v : v for (i, v) in pairs(getfield(a, x))],))
+
+"""
+Configuration with `model` alone, every layer in one phase by a radius interface, and viscoelastic moduli. interp gets
+the layers between 1100 and 1500 km, solid0d those below and fluid0d those above.
+"""
 function inp_config(model)
     phase = model in ("fluid0d", "fluid1d") ? "fluid" : model == "interp" ? "mush" : "solid"
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
@@ -22,10 +31,13 @@ function inp_config(model)
     for (key, p) in (("module_solid", "solid"), ("module_mushy", "mush"), ("module_fluid", "fluid"))
         o[key] = (p == phase || model == "fluid1d-relax") ? model : "none"
     end
+    if model == "interp"
+        o["module_solid"], o["module_fluid"] = "solid0d", "fluid0d"
+    end
     o["material_mu"] = o["material_k"] = "maxwell"
-    o["interfaces"] = phase == "solid" ? [Dict{String,Any}("lower" => "solid", "upper" => "mush", "variable" => "radius", "value" => 1e9)] :
-                      phase == "fluid" ? [Dict{String,Any}("lower" => "mush", "upper" => "fluid", "variable" => "radius", "value" => 0.0)] :
-                      Dict{String,Any}[]
+    top_solid, top_mush = phase == "solid" ? (1e9, 2e9) : phase == "fluid" ? (-1.0, 0.0) : (1100e3, 1500e3)
+    o["interfaces"] = [Dict{String,Any}("lower" => "solid", "upper" => "mush", "variable" => "radius", "value" => top_solid),
+                       Dict{String,Any}("lower" => "mush", "upper" => "fluid", "variable" => "radius", "value" => top_mush)]
     return cfg, phase
 end
 
@@ -42,21 +54,22 @@ end
     @test issetequal(keys(Obliqua.MODEL_INPUTS), setdiff(keys(Obliqua.MODEL_INFO), ("none", "veitchii")))
     @test all(v -> v ⊆ INP_PROFILES && allunique(v) && (:rho, :radius) ⊆ v, values(Obliqua.MODEL_INPUTS))
 
-    # interp spreads the heating of its neighbours: alone it has none, so its entry is checked by the list above only
-    for model in sort(setdiff(collect(keys(Obliqua.MODEL_INPUTS)), ["interp"]))
+    for model in sort(collect(keys(Obliqua.MODEL_INPUTS)))
         cfg, phase = inp_config(model)
         a = inp_profiles(phase)
         reads = Obliqua.MODEL_INPUTS[model]
         y0 = inp_run(a, cfg)
         @test all(x -> all(isfinite, x), y0)
+        layers = model == "interp" ? (2:3) : (1:2)
+        @test all(>(0), y0[1][layers]) || model == "solid1d-equil-relax"     # heating to compare
         # a listed profile changes the output (10 % less melt density and drained modulus keeps both valid; 10 % larger
-        # radii scale the whole planet)
+        # radii scale the whole planet, and for interp move the boundary between its 2 layers)
         for x in reads
-            changed = merge(a, (x => (x in (:rho_liq, :bulkd) ? 0.9 : 1.1) .* getfield(a, x),))
-            @test !isequal(inp_run(changed, cfg), y0)
+            at = x != :radius ? layers : model == "interp" ? (3:3) : (1:3)
+            @test !isequal(inp_run(inp_scale(a, x, x in (:rho_liq, :bulkd) ? 0.9 : 1.1, at), cfg), y0)
         end
         # the other profiles are not read: NaN in all of them leaves the output bit-identical
         unread = setdiff(INP_PROFILES, reads)
-        @test isequal(inp_run(merge(a, NamedTuple(x => fill(NaN, 2) for x in unread)), cfg), y0)
+        @test isequal(inp_run(foldl((b, x) -> inp_scale(b, x, NaN, layers), unread; init=a), cfg), y0)
     end
 end
