@@ -102,9 +102,9 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
             @test all(iszero, z[1, :])
             @test z[2, :] ≈ cm([1e-3, 0.0, -1e-3], mat; Δ=0.5, ηK_ratio=0.1) rtol = 1e-15
         end
-        # infinite viscosity: Burgers and Sundberg-Cooper are elastic, without NaN
-        for mat in ("burgers", "sundberg-cooper")
-            e = CM([1e-3, -1e-3], PC[x0], Float64[Inf]; material=mat)
+        # infinite viscosity: Maxwell, Burgers and Sundberg-Cooper are elastic at every frequency, without NaN
+        for mat in ("maxwell", "burgers", "sundberg-cooper")
+            e = CM([1e-3, 0.0, -1e-3], PC[x0], Float64[Inf]; material=mat)
             @test all(isfinite, e) && all(e .≈ x0)
         end
         # several layers and frequencies keep the (layer, frequency) layout

@@ -63,10 +63,10 @@ using Obliqua.solid0d
         r = [3e6, 4e6, 5e6, 6e6]                    # layer boundaries [m]
         ρ = [4500.0, 4200.0, 3800.0]                # [kg/m³]
         mass = (4π / 3) .* diff(r.^3) .* ρ          # [kg]
-        η, K, nul = fill(1e20, 3), fill(1.3e11, 3), zeros(3)   # viscosity [Pa s], bulk modulus [Pa], no melt
+        K, nul = fill(1.3e11, 3), zeros(3)          # bulk modulus [Pa], no melt
 
-        # Orbit at 1e-5 rad/s for the shear moduli `μ` [Pa] and the spin [rad/s]
-        function tides(μ; spin=1.2e-5, ecc=0.1, m=[0, 2], rheology="andrade")
+        # Orbit at 1e-5 rad/s for the shear moduli `μ` [Pa], the viscosities `η` [Pa s] and the spin [rad/s]
+        function tides(μ; η=fill(1e20, 3), spin=1.2e-5, ecc=0.1, m=[0, 2], rheology="andrade")
             cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
             ob = cfg["orbit"]["obliqua"]
             ob["module_solid"] = "solid0d"
@@ -97,6 +97,21 @@ using Obliqua.solid0d
             @test work ≈ work_soft rtol=1e-10
             @test work > 0
             @test dot(heat, mass) ≈ work rtol=1e-10
+        end
+
+        @testset "one shell without creep" begin
+            shell(η; rheology="maxwell") = tides(fill(6e10, 3); η=[1e20, η, 1e20], rheology)
+            heat, work, modes, _, k = shell(Inf)
+            heat_stiff, work_stiff, _, _, k_stiff = shell(1e40)
+            static = findfirst(==((2, 0, 0)), modes)
+            moving = setdiff(eachindex(k), static)
+            @test isreal(k[static]) && 0 < real(k[static]) < 1.5     # the elastic shell resists the static tide
+            @test k[moving] ≈ k_stiff[moving] rtol=1e-12
+            @test work ≈ work_stiff rtol=1e-12
+            @test heat ≈ heat_stiff rtol=1e-12
+            @test work > 0
+            # Andrade has no elastic limit for an infinite viscosity.
+            @test_throws DomainError shell(Inf; rheology="andrade")
         end
 
         @testset "NaN in the static mode alone" begin
