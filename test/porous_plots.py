@@ -1,4 +1,4 @@
-"""Draw the two validation figures from the numerical tests.
+"""Draw the validation figures from the numerical tests.
 
 Run from the root with `python test/porous_plots.py`. The script calls Julia
 with the local project. Install proteus-mpl in the Python environment.
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_rgb
 from matplotlib.lines import Line2D
 from proteus_mpl.validation import save
 
@@ -138,12 +139,62 @@ def darcy(data):
     return fig
 
 
+def darcy_heat(data):
+    """Plot the Darcy heat in W and the difference of the peaks from Hay et al. (2025).
+
+    The dots are every third published value and the largest value of each curve. The test range is the known
+    difference of each peak in `test_two_phase.jl`, plus and minus 1 percentage point.
+    """
+    plt.rcParams["svg.fonttype"] = "none"
+    fig, (ax, peaks) = plt.subplots(1, 2, figsize=(7.6, 4.6), width_ratios=[1.7, 1])
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.77, bottom=0.14, wspace=0.33)
+    colors = {1: "C1", 10: "C2", 200: "C4"}
+    ticks = np.arange(len(colors))
+    text = plt.rcParams["text.color"]
+    grey = str(np.mean(to_rgb(plt.rcParams["xtick.color"])))
+    points = {"marker": ".", "ms": 4, "linestyle": "none", "color": text}
+    known = {0.01: (0.1, 0.2, 11.8), 0.99: (2.4, 8.5, 11.8)}  # %
+    for alpha, line, symbol, shift in ((0.01, "--", "s", -0.2), (0.99, "-", "o", 0.2)):
+        excess = []
+        for modulus, color in colors.items():
+            curve = data[(data[:, 0] == alpha) & (data[:, 1] == modulus)]
+            mobility, paper, model = 10 ** curve[:, 2], curve[:, 3], curve[:, 4]
+            shown = np.union1d(np.arange(0, len(paper), 3), paper.argmax())
+            ax.loglog(mobility, model, line, color=color)
+            ax.loglog(mobility[shown], paper[shown], **points, zorder=4)
+            excess.append(100 * (model.max() / paper.max() - 1))
+        peaks.plot(
+            ticks + shift,
+            excess,
+            symbol,
+            color=grey,
+            label=rf"Peak, $\alpha$ = {alpha}",
+        )
+        for side in (-1, 1):
+            limits = np.array(known[alpha]) + side
+            label = "Test range" if (alpha, side) == (0.99, 1) else None
+            peaks.plot(ticks + shift, limits, "_", ms=14, color=text, label=label)
+        ax.plot([], [], line, color=grey, label=rf"Obliqua, $\alpha$ = {alpha}")
+    for modulus, color in colors.items():
+        ax.plot([], [], color=color, label=rf"$K_l$ = {modulus} GPa")
+    ax.plot([], [], **points, label="Hay et al. (2025)")
+    ax.set(xlabel="Mobility (m$^2$/(Pa s))", ylabel="Darcy heat (W)")
+    peaks.set(xlabel="Melt bulk modulus $K_l$ (GPa)", ylabel="Peak difference (%)")
+    peaks.set(xlim=(-0.5, 2.5), ylim=(-2, 14), xticks=ticks, xticklabels=list(colors))
+    peaks.minorticks_off()
+    leg = fig.legend(loc="upper center", ncol=3, frameon=False, fontsize=10)
+    check_legend(fig, leg)
+    return fig
+
+
 def render(folder):
     """Render the light and dark plots from the output of the Julia tests."""
     love_data = np.loadtxt(folder / "love.csv", delimiter=",", ndmin=2)
     perm = np.loadtxt(folder / "permeability.csv", delimiter=",", ndmin=2)
+    heat = np.loadtxt(folder / "darcy_heat.csv", delimiter=",", ndmin=2)
     assert love_data.shape == (72, 11) and perm.shape[1] == 3
     assert np.isfinite(love_data).all() and np.all(perm > 0)
+    assert heat.shape == (206, 5) and np.all(heat[:, 3:] > 0)
     paths = save(
         lambda: love(love_data),
         "porous",
@@ -156,6 +207,13 @@ def render(folder):
         "permeability",
         OUT,
         test_id="Darcy permeability for grains of radius a",
+        command=COMMAND,
+    )
+    paths += save(
+        lambda: darcy_heat(heat),
+        "darcy_heat",
+        OUT,
+        test_id="Darcy heat against the mobility of the melt",
         command=COMMAND,
     )
     for path in paths:

@@ -2,15 +2,18 @@ using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
 """
 Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
-heating profile in W/m³. The porous layer has the melt density `f`, porosity (melt volume fraction) `φ`, Biot coefficient `α`, melt
-bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s, so `logmob` is also the log10
-mobility. The layer lies at the surface or, with `lid`, below 20 km of rock. The relaxation solver gives the result, or
-the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only).
+heating profile in W/m³. The porous layer has the melt density `f`, porosity (melt volume fraction) `φ`, Biot
+coefficient `α`, melt bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s without the option
+`visc_l`, so `logmob` is also the log10 mobility. The layer has the bulk density `bulk` and lies at the surface of a
+planet with radius `R` or, with `lid`, below 20 km of rock. `ω` is the forcing frequency. The relaxation solver gives the
+result, or the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only). The
+other options go to the solver.
 """
-function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false, scales=false, heat=false, opts...)
-    r = lid ? [700e3, 1751.6e3, 1801.6e3, 1821.6e3] : [700e3, 1521.6e3, 1821.6e3]
+function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false, scales=false, heat=false,
+                     R=1821.6e3, ω=4.11e-5, bulk=(1-φ)*3300 + φ*f, opts...)
+    r = lid ? [700e3, R-70e3, R-20e3, R] : [700e3, R-300e3, R]
     ρ = lid ? [3300., 3300., 3000.] : [3300., 3300.]
-    ρ[2] = (1-φ)*3300 + φ*f
+    ρ[2] = bulk
     N = length(ρ)
     melt = fill(3300., N)
     melt[2] = f
@@ -23,7 +26,6 @@ function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false,
     Ks = fill(complex(200e9), N)
     Kd = (1 .- biot) .* Ks
     mc = 4π/3 * r[1]^3 * 7640.
-    ω = 4.11e-5
     args = (fill(1e30, N), fill(complex(60e9), N), Ks, Kd, por, biot, k,
             last(r), mc, 7640., complex(0.), complex(200e9))
     opts = (; inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales, opts...)
@@ -83,6 +85,48 @@ end
     end
 end
 
+@testset "Darcy heat against the mobility of the melt" begin
+    # Hay et al. (2025), Fig. 4a: values and inputs of the authors.
+    data = readdlm(joinpath(@__DIR__, "data", "hay2025.csv"), ',', Float64; skipstart=1)
+    @test size(data) == (206, 4)
+    R, ω, e = 1820e3, 4.1e-5, 0.0048
+    vol = 4π/3 .* diff([700e3, 1750e3, 1800e3, R].^3)
+    tide(α, Kl, m; f=3300., opts...) = porous_tide(f, 0.1, m, α, Kl*1e9; R, ω, bulk=3300., inertial_terms=false, opts...)
+    # Heat (W) of a synchronous moon at small eccentricity, as in test_spectrum.jl with GM/a³ = ω².
+    power(k) = -21/2 * e^2 * (ω*R)^5 / Obliqua.constants.G * imag(k)
+    # Position of a maximum: parabola through the logarithm of the largest value and of its 2 neighbours.
+    function peak(x, y)
+        i = argmax(y)
+        a, b, c = log.(y[i-1:i+1])
+        return x[i] + (x[i+1] - x[i]) * (a - c) / (2 * (a - 2b + c))
+    end
+    heat = [power(tide(α, Kl, m)) for (α, Kl, m, _) in eachrow(data)]
+    # Known excess of each peak: the paper has plus signs at the liquid core where Obliqua has minus signs.
+    excess = Dict((0.01, 1) => 0.001, (0.01, 10) => 0.002, (0.01, 200) => 0.118,
+                  (0.99, 1) => 0.024, (0.99, 10) => 0.085, (0.99, 200) => 0.118)
+    @test all(h -> isfinite(h) && h > 0, [data[:, 4]; heat])
+    @testset "α=$α, Kl=$Kl GPa" for α in (0.01, 0.99), (Kl, grid) in ((1, -8:0.2:-2), (10, -9:0.2:-2), (200, -9:0.2:-2))
+        curve = findall(row -> row[1] == α && row[2] == Kl, eachrow(data))
+        m, ref, model = data[curve, 3], data[curve, 4], heat[curve]
+        @test m == grid
+        @test maximum(model) / maximum(ref) - 1 ≈ excess[α, Kl] atol=0.01
+        @test peak(m, model) ≈ peak(m, ref) atol=0.1
+        # Control: the melt density times the porosity misses the published peak.
+        top = argmax(ref)
+        @test 0 < power(tide(α, Kl, m[top]; f=330.)) < 0.8ref[top]
+        # The heat profile holds the work of the tide. The elastic layers get no more than the solver cell across a boundary.
+        k, q = tide(α, Kl, m[top]; heat=true)
+        work = -5R*ω / (8π*Obliqua.constants.G) * imag(k)
+        @test sum(vol .* q) ≈ work rtol=0.03
+        @test all(x -> 0 <= x < 0.003work, (vol .* q)[[1, 3]])
+        # Only the ratio of permeability and melt viscosity counts.
+        @test imag(tide(α, Kl, m[top] + 1; visc_l=10.)) ≈ imag(k) rtol=1e-9
+    end
+    if haskey(ENV, "OBLIQUA_PLOT_DIR")
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "darcy_heat.csv"), hcat(data, heat), ',')
+    end
+end
+
 @testset "Shooting and relaxation for a porous surface layer" begin
     for f in (3300., 2970., 2640.), φ in (0.1, 0.3), m in (-6, -4)
         @testset "ρl=$f, φ=$φ, log10 mobility=$m" begin
@@ -123,6 +167,18 @@ end
     for p in (1., 1 - 1e-12), f in (3100 * (1 - 1e-7), 3100 * (1 + 1e-7))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], [3300., f])
     end
+    # A layer has no grains above a porosity of 1 - 1e-9; its two densities can differ by a relative 1e-8.
+    for p in (1., 1 - 5e-10)
+        @test Obliqua.common.melt_densities([3100.], [p], [3100 * (1 - 5e-9)]) == [3100.]
+        @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [p], [3100 * (1 + 2e-8)])
+    end
+    # Adjacent Float64 values straddle the grain fraction and relative density limits.
+    pure = 1 - 1e-9
+    outside = 3100 * (1 - 1e-8)
+    inside = nextfloat(outside)
+    @test Obliqua.common.melt_densities([3100.], [pure], [inside]) == [3100.]
+    @test Obliqua.common.melt_densities([3100.], [prevfloat(pure)], [inside]) == [inside]
+    @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [1.], [outside])
     # A few grains are enough for the two densities to differ.
     @test Obliqua.common.melt_densities([3100., 3100.], [0.995, 1 - 1e-6], [2640., 2640.]) == [2640., 2640.]
     @test Obliqua.common.melt_densities([3100.], [0.995], [3100 * (1 + 5e-9)]) == [3100 * (1 + 5e-9)]
@@ -305,9 +361,9 @@ end
 
 @testset "Permeability in a layer with immobile melt" begin
     # Below the porosity threshold the frame traps the melt even for a positive input permeability.
-    for φ in (0., 1e-6)
-        dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false)
-        @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false) == dry
+    for (φ, porosity_thresh) in ((0., 1e-5), (1e-6, 1e-5), (0.01, 0.02)), shoot in (false, true)
+        dry = porous_tide(2640., φ, -Inf, 0.5, 1e10; lid=false, shoot, porosity_thresh)
+        @test porous_tide(2640., φ, -4, 0.5, 1e10; lid=false, shoot, porosity_thresh) == dry
     end
     # A layer without melt is dry at a zero threshold too, in each solver. The frame has a lossy drained modulus.
     for (lid, shoot) in ((true, false), (false, false), (false, true))
@@ -339,4 +395,8 @@ end
     dry = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3300.], [2640.], [1e21], x, x, x/2,
         [complex(0.5)], [1e10], 1., [0.], [1e-4], core...)
     @test all(==(:solid), dry.types) && dry.κd == dry.κs
+    # Melt flows in a column node with a melt fraction equal to the threshold.
+    porous = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [2640.], [1e21], x, x, x/2,
+        [complex(0.5)], [1e10], 1., [0.01], [1e-4], core...; porosity_thresh=0.01)
+    @test all(==(:mush), porous.types)
 end
