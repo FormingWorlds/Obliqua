@@ -54,9 +54,8 @@ pc_melt(ρ, ϕ, ratio) = ρ .* (ratio ./ (1 .- (1 - ratio) .* ϕ))
 """Run the production driver and return (heating integrated over the input layers, P_love, kT)."""
 function pc_driver(; melt_ratio=1.0, porous=0, lossy=0, lossy_kd=false, dr_min=1000, dr_max=2000)
     phi, μc, κd, η, α, k = pc_planet(porous=porous, lossy=lossy, lossy_kd=lossy_kd)
-    prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(PC_OMEGA, copy(PC_RHO), copy(PC_RAD), zeros(3), η, μc, copy(PC_BULK),
-        κd, phi, α, k, PC_RP, PC_MCORE, 1.0e4, ComplexF64(0), ComplexF64(1.3e11);
-        rho_liq=pc_melt(PC_RHO, phi, melt_ratio),
+    prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(PC_OMEGA, copy(PC_RHO), pc_melt(PC_RHO, phi, melt_ratio),
+        copy(PC_RAD), zeros(3), η, μc, copy(PC_BULK), κd, phi, α, k, PC_RP, PC_MCORE, 1.0e4, ComplexF64(0), ComplexF64(1.3e11);
         dr_min=dr_min, dr_max=dr_max, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9)
     dV = 4π/3 .* diff(PC_RAD.^3)
     P_love = -(2*2 + 1) * PC_RP / (8π*G) * PC_OMEGA * imag(kT)
@@ -67,10 +66,10 @@ end
 function pc_fine(; melt_ratio=1.0, porous=0, dr_min=1000, dr_max=2000)
     phi, μc, κd, η, α, k = pc_planet(porous=porous)
     nb = length(PC_RAD)
-    r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = Obliqua.solid1d_mush_relax.resample_profiles(
-        copy(PC_RAD), copy(PC_RHO), η, μc, copy(PC_BULK), fill(1e9, nb), κd, α, fill(1e2, nb), phi, k, PC_MCORE, dr_min, dr_max)
+    r_grid, ρ, ρl, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = Obliqua.solid1d_mush_relax.resample_profiles(
+        copy(PC_RAD), copy(PC_RHO), pc_melt(PC_RHO, phi, melt_ratio), η, μc, copy(PC_BULK), fill(1e9, nb), κd, α,
+        fill(1e2, nb), phi, k, PC_MCORE, dr_min, dr_max)
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-    ρl = pc_melt(ρ, ϕ, melt_ratio)
     y, _ = Obliqua.solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [PC_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     SG = Obliqua.solid1d_mush_relax.define_spherical_grid(res, 2, 2)

@@ -2,12 +2,12 @@ using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
 """
 Tidal response of a porous mantle over a liquid core, in SI units: the complex Love number and, with `heat`, the
-heating profile in W/m³. The porous layer has the melt density `f`, melt fraction `φ`, Biot coefficient `α`, melt
-bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s without the option `visc_l`, so
-`logmob` is also the log10 mobility. The layer has the bulk density `bulk` and lies at the surface of a planet with
-radius `R` or, with `lid`, below 20 km of rock. `ω` is the forcing frequency. The relaxation solver gives the result, or
-the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only). The other options
-go to the solver.
+heating profile in W/m³. The porous layer has the melt density `f`, porosity (melt volume fraction) `φ`, Biot
+coefficient `α`, melt bulk modulus `Kl` and log10 permeability `logmob`. The melt viscosity is 1 Pa s without the option
+`visc_l`, so `logmob` is also the log10 mobility. The layer has the bulk density `bulk` and lies at the surface of a
+planet with radius `R` or, with `lid`, below 20 km of rock. `ω` is the forcing frequency. The relaxation solver gives the
+result, or the shooting solver with `shoot`, or the solver of the whole column with `column` (Love number only). The
+other options go to the solver.
 """
 function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false, scales=false, heat=false,
                      R=1821.6e3, ω=4.11e-5, bulk=(1-φ)*3300 + φ*f, opts...)
@@ -28,19 +28,19 @@ function porous_tide(f, φ, logmob, α, Kl; lid=true, shoot=false, column=false,
     mc = 4π/3 * r[1]^3 * 7640.
     args = (fill(1e30, N), fill(complex(60e9), N), Ks, Kd, por, biot, k,
             last(r), mc, 7640., complex(0.), complex(200e9))
-    opts = (; rho_liq=melt, inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales, opts...)
+    opts = (; inertial_terms=lid, visc_l=1., bulk_l=Kl, optimize_scales=scales, opts...)
     if shoot
         @assert !lid
-        out = Obliqua.run_solid1d_mush(ω, ρ, r, args...; opts..., ncalc=4000)
+        out = Obliqua.run_solid1d_mush(ω, ρ, melt, r, args...; opts..., ncalc=4000)
         return heat ? (out[2], out[1]) : out[2]
     end
     if column
-        spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, args[1:4]..., biot, fill(Kl, N), 1., por, k, args[9:12]...;
-                                                 rho_liq=melt, dr_min=100, dr_max=1000)
+        spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, melt, args[1:4]..., biot, fill(Kl, N), 1., por, k,
+                                                 args[9:12]...; dr_min=100, dr_max=1000)
         return Obliqua.fluid1d_relax.solve_column(spec).k
     end
     g = Obliqua.constants.G .* (mc .+ cumsum(4π/3 .* diff(r.^3) .* ρ)) ./ r[2:end].^2
-    out = Obliqua.run_solid1d_mush_relax(ω, ρ, r, g, args...; opts..., dr_min=100, dr_max=1000)
+    out = Obliqua.run_solid1d_mush_relax(ω, ρ, melt, r, g, args...; opts..., dr_min=100, dr_max=1000)
     return heat ? (out[5], out[1]) : out[5]
 end
 
@@ -67,20 +67,21 @@ end
 @testset "Tidal Love number of a buried porous layer" begin
     data = readdlm(joinpath(@__DIR__, "data", "lntools.csv"), ',', Float64; skipstart=1)
     @test size(data) == (72, 7)
-    errors = Matrix{Float64}(undef, size(data, 1), 4)
+    love = Matrix{Float64}(undef, size(data, 1), 4)    # Re and Im of k: solid1d-mush-relax, then fluid1d-relax
     for (i, (α, Kl, φ, m, f, kr, ki)) in enumerate(eachrow(data))
         @testset "ρl=$f, φ=$φ, log10 mobility=$m, α=$α, Kl=$Kl GPa" begin
-            k = porous_tide(f, φ, m, α, Kl*1e9)
             tol = m == -2 ? 0.03 : 0.01
-            for x in (k, porous_tide(f, φ, m, α, Kl*1e9; column=true))
+            ks = (porous_tide(f, φ, m, α, Kl*1e9), porous_tide(f, φ, m, α, Kl*1e9; column=true))
+            for x in ks
                 @test real(x) ≈ kr rtol=0.005
                 @test imag(x) ≈ ki rtol=tol
             end
-            errors[i, :] .= (f, m, abs(real(k)/kr - 1), abs(imag(k)/ki - 1))
+            love[i, :] .= (real(ks[1]), imag(ks[1]), real(ks[2]), imag(ks[2]))
         end
     end
     if haskey(ENV, "OBLIQUA_PLOT_DIR")
-        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "errors.csv"), errors, ',')
+        # the LNTools cases followed by the Love numbers of both solvers, for test/porous_plots.py
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "love.csv"), hcat(data, love), ',')
     end
 end
 
@@ -107,7 +108,7 @@ end
         @test m == grid
         @test abs(maximum(model) / maximum(ref) - 1) <= 0.2
         @test peak(m, model) ≈ peak(m, ref) atol=0.1
-        # Control: the melt density times the melt fraction misses the published peak.
+        # Control: the melt density times the porosity misses the published peak.
         top = argmax(ref)
         @test 0 < power(tide(α, Kl, m[top]; f=330.)) < 0.8ref[top]
         # The heat profile holds the work of the tide. The elastic layers get no more than the solver cell across a boundary.
@@ -141,18 +142,19 @@ end
 @testset "Melt density in a layered mantle" begin
     ρ = [3300., 3100.]
     φ = [0., 0.25]
-    args = (ρ, [700e3, 1500e3, 1800e3], fill(1e21,2), fill(1e22,2), fill(6e10,2),
+    args = ([700e3, 1500e3, 1800e3], fill(1e21,2), fill(1e22,2), fill(6e10,2),
             fill(2e11,2), [2e11,1e11], fill(1e10,2), φ, [0.,1e-4])
-    prep(;opts...) = Obliqua.interior.prepare_profiles(args...; opts...)
+    prep(melt=zeros(2); opts...) = Obliqua.interior.prepare_profiles(ρ, melt, args...; opts...)
     @test prep().ρ == ρ
     @test_throws "rho_liq" prep(two_phase=true)
     for bad in (nothing, true, 2800., [3000.], [1.,2.,3.], ["3000","2800"],
                 Any[3000.,true], [NaN,2800.], [3000.,Inf], [0.,2800.], [3000.,-1.],
                 [3000.,12400.], [3000.,nextfloat(12400.)], [3000.,big"1e-400"])
-        @test_throws ArgumentError prep(two_phase=true,rho_liq=bad)
+        @test_throws ArgumentError prep(bad; two_phase=true)
     end
     @test_throws ArgumentError Obliqua.common.melt_densities([floatmax()], [0.5], [1.])
-    @test isnothing(prep(rho_liq=[NaN, Inf]).ρl)
+    # A one-phase model does not read the melt density.
+    @test isequal(prep([NaN, Inf]).ρl, [NaN, Inf])
     @test Obliqua.common.melt_densities(ρ, [0.,1.], ρ) == ρ
     @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0.,1.], [3300., 3000.])
     # A mixing law can move the bulk density of a pure melt by one rounding step. The layer keeps its bulk density.
@@ -162,7 +164,7 @@ end
     for p in (1., 1 - 1e-12), f in (3100 * (1 - 1e-7), 3100 * (1 + 1e-7))
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], [3300., f])
     end
-    # A layer has no grains above a melt fraction of 1 - 1e-9; its two densities can differ by a relative 1e-8.
+    # A layer has no grains above a porosity of 1 - 1e-9; its two densities can differ by a relative 1e-8.
     for p in (1., 1 - 5e-10)
         @test Obliqua.common.melt_densities([3100.], [p], [3100 * (1 - 5e-9)]) == [3100.]
         @test_throws ArgumentError Obliqua.common.melt_densities([3100.], [p], [3100 * (1 + 2e-8)])
@@ -181,7 +183,7 @@ end
         @test_throws ArgumentError Obliqua.common.melt_densities(ρ, [0., p], ρ)
     end
     for f in (2640., 2970., 3300., prevfloat(12400.))
-        prf = prep(two_phase=true,rho_liq=[3000., f])
+        prf = prep([3000., f]; two_phase=true)
         @test prf.ρl == [3000., f]
         @test prf.ρ == ρ
     end
@@ -253,8 +255,8 @@ end
     kl = fill(1e10, 2)
     for (ϕ, f) in (([0.1, 0.9], [4200., 2600.]), ([0., 1.], [9500., 2640.]))
         ρ = (1 .- ϕ) .* 3500 .+ ϕ .* f
-        m = Obliqua.common.refine_layers(2, r, ρ, fill(1e20, 2), μ, Ks, Ks/2, kl, ϕ,
-                                         [0., 1e-4]; rho_liq=f)
+        m = Obliqua.common.refine_layers(2, r, ρ, f, fill(1e20, 2), μ, Ks, Ks/2, kl, ϕ,
+                                         [0., 1e-4])
         @test m.ϕ ≈ [ϕ[1], 0.75ϕ[1]+0.25ϕ[2], 0.25ϕ[1]+0.75ϕ[2], ϕ[2]]
         @test m.ρ .- m.ϕ .* m.ρl ≈ (1 .- m.ϕ) .* 3500
         @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ m.ρl
@@ -269,8 +271,8 @@ end
     Kl, α, k = [1e10], [complex(0.5)], [0.]
     Ku = 100e9 + 0.5^2 / (0.2/1e10 + 0.3/200e9)
     core = (4π/3*700e3^3*7640., 7640., complex(0.), complex(200e9))
-    cs = Obliqua.fluid1d_relax.column_spec(ω, [700e3, R], ρ, [1e30], μ, Ks, Kd, α, Kl,
-                                            1., ϕ, k, core...; rho_liq=f)
+    cs = Obliqua.fluid1d_relax.column_spec(ω, [700e3, R], ρ, f, [1e30], μ, Ks, Kd, α, Kl,
+                                            1., ϕ, k, core...)
     @test all(==(:solid), cs.types)
     @test all(iszero, cs.ϕ) && all(iszero, cs.α)
     @test all(x -> x ≈ Ku, cs.κs) && cs.κs == cs.κd
@@ -290,8 +292,8 @@ end
     ϕ, f = [0.99, 1., 0.99], [3000., 2640., 3300.]
     ρ = (1 .- ϕ) .* 3500 .+ ϕ .* f
     μ, K = fill(complex(60e9), 3), fill(complex(200e9), 3)
-    m = Obliqua.common.refine_layers(3, r, ρ, fill(1e20, 3), μ, K, K/2, fill(1e10, 3), ϕ,
-                                     fill(1e-4, 3); rho_liq=f)
+    m = Obliqua.common.refine_layers(3, r, ρ, f, fill(1e20, 3), μ, K, K/2, fill(1e10, 3), ϕ,
+                                     fill(1e-4, 3))
     @test m.ϕ[5] ≈ 1 && m.ρl[5] ≈ f[2]
     @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ m.ρl
 end
@@ -303,7 +305,7 @@ end
     ρ = [2640., 2640. + 2e-9*(3300. - 2640.)]
     for shift in (-5e-9, 5e-9)
         f = Obliqua.common.melt_densities(ρ, ϕ, [2640.0*(1 + shift), 2640.])
-        m = Obliqua.common.refine_layers(4, r, ρ, fill(1e20, 2), μ, K, K/2, fill(1e10, 2), ϕ, fill(1e-4, 2); rho_liq=f)
+        m = Obliqua.common.refine_layers(4, r, ρ, f, fill(1e20, 2), μ, K, K/2, fill(1e10, 2), ϕ, fill(1e-4, 2))
         @test Obliqua.common.melt_densities(m.ρ, m.ϕ, m.ρl) ≈ fill(2640., 8) rtol=1e-8
     end
 end
@@ -332,19 +334,19 @@ end
     o["material_k"] = "elastic"
     o["visc_l"] = 1.0
     o["module_mushy"] = o["module_fluid"] = "none"
-    args = (ρ, r, η, η, fill(60e9, 2), fill(200e9, 2), [200e9, 100e9], fill(1e10, 2), φ, k)
+    args = (r, η, η, fill(60e9, 2), fill(200e9, 2), [200e9, 100e9], fill(1e10, 2), φ, k)
     function response(model, melt)
         o["module_solid"] = model
         if model == "fluid1d-relax"
             o["module_mushy"] = o["module_fluid"] = model
             c = Obliqua.read_config(cfg)
-            p = Obliqua.interior.prepare_profiles(args...; two_phase=true, rho_liq=melt)
+            p = Obliqua.interior.prepare_profiles(ρ, melt, args...; two_phase=true)
             b = Obliqua.interior.planet_structure(p, c)
             mod = Obliqua.complex_moduli([ω], p, c, 1)
             s = Obliqua.segment_slices(p, b, mod, c, 1, "fluid", [(1, 2)], model)
             return Obliqua.fluid1d_relax_response(s, p, b, mod, c)(2, ω).k
         end
-        out = Obliqua.run_tides(ω, ω, 0.0048, 4.218e8, 1.898e27, args..., cfg; rho_liq=melt)
+        out = Obliqua.run_tides(ω, ω, 0.0048, 4.218e8, 1.898e27, ρ, melt, args..., cfg)
         return only(out[5])
     end
     for model in ("solid1d-mush", "solid1d-mush-relax", "fluid1d-relax")
@@ -352,17 +354,6 @@ end
         @test isfinite(a) && isfinite(b)
         @test !isapprox(imag(a), imag(b))
     end
-end
-
-module BenchmarkInputs
-using Obliqua
-include(joinpath(@__DIR__, "..", "bench", "fixtures.jl"))
-end
-
-@testset "Melt density in benchmark calls" begin
-    a = (rho=[3300.],)
-    @test BenchmarkInputs.melt_input(a) == (; rho_liq=a.rho)
-    @test isempty(BenchmarkInputs.melt_input(a, Base))
 end
 
 @testset "Permeability in a layer with immobile melt" begin
@@ -381,30 +372,28 @@ end
         @test porous_tide(2640., 0.01, -4, 0.5, 1e10; opts..., porosity_thresh=0.01) == porous
         @test imag(first(porous)) < 0
     end
-    args = ([3300.], [700e3, 1821.6e3], [1e21], [1e21], [6e10], [2e11], [1e11], [1e10], [0.1])
+    args = ([700e3, 1821.6e3], [1e21], [1e21], [6e10], [2e11], [1e11], [1e10], [0.1])
     for perm in ([-1e-6], [NaN], [Inf], Float64[], [0., 0.], [true], ["0.1"], [nothing],
                  [big"1e400"], [-big"1e-400"])
-        @test_throws ArgumentError Obliqua.interior.prepare_profiles(
-            args..., perm; two_phase=true, rho_liq=[2640.])
+        @test_throws ArgumentError Obliqua.interior.prepare_profiles([3300.], [2640.], args..., perm; two_phase=true)
     end
-    @test Obliqua.interior.prepare_profiles(args..., [NaN]).ρ == [3300.]     # no melt flow, no use of perm
+    @test Obliqua.interior.prepare_profiles([3300.], [0.], args..., [NaN]).ρ == [3300.]     # no melt flow, no use of perm
     # The solvers check a permeability that does not pass through prepare_profiles.
     x, z = [complex(2e11)], [complex(0.)]
     core = (4π/3*700e3^3*7640., 7640., complex(0.), complex(2e11))
     for bad in (-1e-6, NaN, Inf)
-        opts = (; rho_liq=[2640.])
-        @test_throws "perm" Obliqua.run_solid1d_mush(4.11e-5, [3234.], [700e3, 1821.6e3], [1e21], x, x, x,
-            [0.1], z, [bad], 1821.6e3, core...; opts...)
-        @test_throws "perm" Obliqua.run_solid1d_mush_relax(4.11e-5, [3234.], [700e3, 1821.6e3], [1.8], [1e21], x, x, x,
-            [0.1], z, [bad], 1821.6e3, core...; opts...)
-        @test_throws "perm" Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [1e21], x, x, x,
-            z, [1e10], 1., [0.1], [bad], core...; opts...)
+        @test_throws "perm" Obliqua.run_solid1d_mush(4.11e-5, [3234.], [2640.], [700e3, 1821.6e3], [1e21], x, x, x,
+            [0.1], z, [bad], 1821.6e3, core...)
+        @test_throws "perm" Obliqua.run_solid1d_mush_relax(4.11e-5, [3234.], [2640.], [700e3, 1821.6e3], [1.8], [1e21],
+            x, x, x, [0.1], z, [bad], 1821.6e3, core...)
+        @test_throws "perm" Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [2640.], [1e21], x, x,
+            x, z, [1e10], 1., [0.1], [bad], core...)
     end
-    dry = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3300.], [1e21], x, x, x/2, [complex(0.5)],
-        [1e10], 1., [0.], [1e-4], core...; rho_liq=[2640.])
+    dry = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3300.], [2640.], [1e21], x, x, x/2,
+        [complex(0.5)], [1e10], 1., [0.], [1e-4], core...)
     @test all(==(:solid), dry.types) && dry.κd == dry.κs
     # Melt flows in a column node with a melt fraction equal to the threshold.
-    porous = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [1e21], x, x, x/2, [complex(0.5)],
-        [1e10], 1., [0.01], [1e-4], core...; rho_liq=[2640.], porosity_thresh=0.01)
+    porous = Obliqua.fluid1d_relax.column_spec(4.11e-5, [700e3, 1821.6e3], [3234.], [2640.], [1e21], x, x, x/2,
+        [complex(0.5)], [1e10], 1., [0.01], [1e-4], core...; porosity_thresh=0.01)
     @test all(==(:mush), porous.types)
 end

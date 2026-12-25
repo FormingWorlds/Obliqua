@@ -1,17 +1,19 @@
 # Melt flow in a porous layer
 
-## What this page checks
+### What this page checks
 
 A tide can force melt through the spaces between solid grains.
 Friction then converts part of the tidal energy into heat.
 We compare the tidal response with a second program, the heat with a published figure and the permeability with 2 published laws.
 An error here would give a wrong Love number and a wrong heating profile.
-All checks use the same [layer inputs](../reference/melt.md) as the solvers.
+All checks use the same [layer inputs](../reference/rheology.md#Two-phase-layers) as the solvers.
 
-## Tidal response of a buried porous layer
+### Tidal response of a buried porous layer
 
-**Why this check exists.** Multiplication of the intrinsic melt density by the melt fraction counts that fraction twice in the mass flux.
-This changes the gravitational response of the layer.
+**Why this check exists.** In a porous layer the melt flows relative to the grains.
+That flow carries melt mass, which changes the gravity of the layer, and its friction turns tidal energy into heat.
+Both depend on the melt density, the porosity and the mobility.
+Two Obliqua solvers that shared an error in these terms would still agree with each other, so the check needs an independent code.
 
 **What it tests.** The relaxation solver `solid1d-mush-relax` and the whole-column solver `fluid1d-relax` compute the response of a buried layer.
 A 50 km porous layer lies beneath a 20 km solid lid.
@@ -22,6 +24,8 @@ Its imaginary part measures the response out of phase.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same layered problem with separate grain and melt densities.
 It retains the inertia of melt relative to grains, which Obliqua omits.
+That inertia compared with the Darcy friction is of order ``\omega k \rho_l/(\eta_l \phi)``, with ``\omega`` the forcing frequency and ``k/\eta_l`` the mobility.
+For these cases this estimate is 0.4 % to 1.4 % at the largest mobility and 10 times less at the next, which fits the larger difference at the largest mobility.
 The tests do not isolate the cause of the residual difference.
 The lid seals the porous layer in both models.
 See [Kamata (2023)](../reference/bibliography.md#Porous-tides) for the field equations.
@@ -33,22 +37,24 @@ A comparison of 2 heat estimates from the same model can miss an error in a shar
 <div class="display-light-only" style="width:100%">
 ```
 
-![Largest relative error in each part of the Love number by mobility and melt density.](../assets/validation/porous.svg)
+![Love number of a buried porous layer from Obliqua and LNTools against mobility, and the largest relative error.](../assets/validation/porous.svg)
 
 ```@raw html
 </div>
 <div class="display-dark-only" style="width:100%">
 ```
 
-![Largest relative error in each part of the Love number by mobility and melt density.](../assets/validation/porous_dark.svg)
+![Love number of a buried porous layer from Obliqua and LNTools against mobility, and the largest relative error.](../assets/validation/porous_dark.svg)
 
 ```@raw html
 </div>
 ```
 
 **How to read the plot.** Mobility is Darcy permeability divided by melt viscosity, in m²/(Pa s).
-Each point gives the largest absolute relative error of `solid1d-mush-relax` in percent at one mobility and melt density.
-The panels separate the real and imaginary parts.
+The top panels show the real part and minus the imaginary part of the Love number for the 12 cases with a Biot coefficient of 0.99 and a melt modulus of 1 GPa.
+Circles are LNTools and lines are `solid1d-mush-relax`; the colour gives the melt density and the line style the porosity.
+`fluid1d-relax` differs from these lines by less than 0.04 % and is not drawn.
+The bottom panels give the largest relative error of each solver over all 72 cases at each mobility.
 The short horizontal marks are the limits, and all points must lie below them.
 The 3 % limit at the largest mobility is a test criterion for two models with different inertia terms.
 It gives no estimate of the error in a planet.
@@ -58,7 +64,7 @@ It gives no estimate of the error in a planet.
 ```
 
 - Reference. The tidal response of 72 LNTools models, stored in `test/data/lntools.csv`.
-- Cases. Combine the 3 melt densities with melt fractions 0.1 and 0.3 and mobilities from 10⁻⁵ to 10⁻² m²/(Pa s) in steps of a factor of 10.
+- Cases. Combine the 3 melt densities with porosities 0.1 and 0.3 and mobilities from 10⁻⁵ to 10⁻² m²/(Pa s) in steps of a factor of 10.
 - Material. The pairs of Biot coefficient and melt bulk modulus are (0.01, 1 GPa), (0.99, 1 GPa) and (0.99, 200 GPa).
 - Tolerance. 0.5 % for the real part. 1 % for the imaginary part except at 0.01 m²/(Pa s), where the limit is 3 %. Both solvers have the same limits.
 - Test id. `Tidal Love number of a buried porous layer`.
@@ -79,7 +85,7 @@ cv, cp, cv, cl_st               # Viscoelastic, porous, viscoelastic, static liq
 60, 60, 60, 0                   # Shear modulus (GPa)
 200, -1, 200, 200               # Bulk modulus (GPa)
 1e30, 1e30, 1e30, 0             # Viscosity (Pa s)
-0.1                             # Melt fraction
+0.1                             # Porosity (melt volume fraction)
 3300                            # Grain density (kg/m3)
 2640                            # Melt density (kg/m3)
 200                             # Grain bulk modulus (GPa)
@@ -102,13 +108,13 @@ This case gives `Re[k] = 3.67812473E-02` and `Im[k] = -3.96409508E-04` under `Ti
 </details>
 ```
 
-## Heat from melt flow at different mobilities
+### Heat from melt flow at different mobilities
 
 **Why this check exists.** The heat from melt flow is largest at one mobility.
 A wrong melt density in the flow equations changes the height of this peak.
 
 **What it tests.** The model is a moon like Io with a 50 km porous layer beneath a 20 km solid lid.
-The melt fraction is 0.1 and both melt and grains have a density of 3300 kg/m³.
+The porosity is 0.1 and both melt and grains have a density of 3300 kg/m³.
 The grains are elastic, so all heat comes from friction in the moving melt (Darcy heat).
 The solver `solid1d-mush-relax` gives the imaginary part of the tidal Love number ``k_2``.
 The heat in watts is ``-\frac{21}{2} \, \mathrm{Im}(k_2) \, (ωR)^5 e^2 / G``.
@@ -116,7 +122,7 @@ This holds for a moon that always turns the same side to its planet, with a smal
 Here ``ω`` is the orbital frequency in rad/s, ``R`` the radius in m, ``e`` the eccentricity and ``G`` the gravitational constant.
 The 6 curves combine 2 Biot coefficients ``α`` with 3 bulk moduli of the melt ``K_l``.
 The Biot coefficient sets how strongly the pressure in the melt acts on the rock.
-In a real rock it is at least as large as the melt fraction, so the 3 curves with a Biot coefficient of 0.01 only compare the 2 programs.
+In a real rock it is at least as large as the porosity, so the 3 curves with a Biot coefficient of 0.01 only compare the 2 programs.
 
 **How we know the right answer.** Figure 4a of [Hay et al. (2025)](../reference/bibliography.md#Porous-tides) shows these curves.
 The authors published the values in a [data archive](https://doi.org/10.5281/zenodo.17048152).
@@ -173,7 +179,7 @@ With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 
 - Inputs. Radius 1820 km, layer boundaries at 1800 km, 1750 km and 700 km, frequency 4.1 × 10⁻⁵ rad/s and eccentricity 0.0048, as in the archive.
 - Cases. Biot coefficients 0.01 and 0.99 with melt bulk moduli of 1, 10 and 200 GPa, at 206 points with 5 mobilities per factor of 10.
 - Tolerance. 20 % for the height of each peak and a factor of 1.26 for its mobility, which is half the spacing of the points on the logarithmic scale.
-- Control. At the mobility of each published peak, a melt density multiplied by the melt fraction must give less than 80 % of the published height. Over the full curves, the highest value with this density is 1 % to 12 % of the published height.
+- Control. At the mobility of each published peak, a melt density multiplied by the porosity must give less than 80 % of the published height. Over the full curves, the highest value with this density is 1 % to 12 % of the published height.
 - Heat profile. At each published peak, the heat of all layers must agree with the work of the tide within 3 %. Each elastic layer must hold less than 0.3 % of this work. This is about the share of 1 solver cell, because the solver grid has no point at the layer boundary.
 - Melt viscosity. A viscosity of 10 Pa s with 10 times the permeability must give the same heat.
 - Test id. `Darcy heat against the mobility of the melt`.
@@ -183,14 +189,14 @@ With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 
 </details>
 ```
 
-## Permeability from low melt fraction to pure melt
+### Permeability from low porosity to pure melt
 
-**Why this check exists.** A law for the speed of melt gives too much flux if the entire area of rock is available for flow.
-Only the pores carry melt.
+**Why this check exists.** The permeability sets how easily melt flows through the pores, so it scales the Darcy friction and the heat.
+It must follow the published laws for a packing of grains.
 
 **What it tests.** The melt volume fraction is ``φ`` and the grain radius is ``a`` in metres.
 The test uses radii of 1 mm and 10 mm.
-Darcy permeability must increase with melt fraction and scale with the square of the radius.
+Darcy permeability must increase with porosity and scale with the square of the radius.
 
 **How we know the right answer.** Equations 4.3 and 4.4 of [McKenzie (1984)](../reference/bibliography.md#Melt-transport) give the 2 laws.
 At ``φ = 0.01`` the reference is ``a^2 φ^3/[1000(1-φ)^2]``.
@@ -205,20 +211,20 @@ The point at pure melt checks this limiting formula only.
 <div class="display-light-only" style="width:100%">
 ```
 
-![Darcy permeability for two grain radii and reference values at three melt fractions.](../assets/validation/permeability.svg)
+![Darcy permeability for two grain radii and reference values at three porosities.](../assets/validation/permeability.svg)
 
 ```@raw html
 </div>
 <div class="display-dark-only" style="width:100%">
 ```
 
-![Darcy permeability for two grain radii and reference values at three melt fractions.](../assets/validation/permeability_dark.svg)
+![Darcy permeability for two grain radii and reference values at three porosities.](../assets/validation/permeability_dark.svg)
 
 ```@raw html
 </div>
 ```
 
-**How to read the plot.** The horizontal axis gives melt fraction and the vertical axis gives permeability in m².
+**How to read the plot.** The horizontal axis gives the porosity (melt volume fraction) and the vertical axis gives permeability in m².
 The symbols mark the reference values and the lines show the model.
 The differences at the reference points are too small to see on the logarithmic scale.
 
@@ -236,13 +242,13 @@ The differences at the reference points are too small to see on the logarithmic 
 </details>
 ```
 
-## Limits of the comparison
+### Limits of the comparison
 
 The LNTools comparison covers the buried layer in `solid1d-mush-relax` and in `fluid1d-relax` without a molten layer.
 The comparison with the published figure covers the buried layer in `solid1d-mush-relax`.
 The exposed surface has different liquid boundary conditions in Obliqua and LNTools.
 For that geometry, `Shooting and relaxation for a porous surface layer` compares the 2 Obliqua solvers without inertia terms.
-Both parts of the Love number must agree to 0.1 % for each of the 3 densities at melt fractions 0.1 and 0.3 and mobilities of 10⁻⁶ and 10⁻⁴ m²/(Pa s).
+Both parts of the Love number must agree to 0.1 % for each of the 3 densities at porosities 0.1 and 0.3 and mobilities of 10⁻⁶ and 10⁻⁴ m²/(Pa s).
 One more case has the inertia terms.
 
 Other tests in `test/test_two_phase.jl` check the dry and immobile limits, the heat integral against the tidal work and the matrix scales.

@@ -42,7 +42,7 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 | `radius` | Outer radius of the iron core, the solid mantle and the molten crust | m |
 | `visc` | Viscosity of the 2 layers | Pa s |
 | `shear`, `bulk` | Shear and bulk modulus of the 2 layers | Pa |
-| `phi` | Melt fraction of the 2 layers | 1 |
+| `phi` | Porosity (melt volume fraction) of the 2 layers | 1 |
 | `ncalc` | Number of calculation points, not used by the script below | 1 |
 
 The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a molten crust. The data file also needs the orbital parameters. The full spectrum sets its own forcing frequencies, so `omega` and `axial` have no effect here. The values of `ecc`, `sma` and `S_mass` set the strength of the forcing and therefore the heating, but not the Love numbers.
@@ -160,17 +160,18 @@ bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
 bulk_visc = zeros(length(rho))
+rho_liq = zeros(length(rho))
 bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk,
+    omega, axial, ecc, sma, S_mass, rho, rho_liq, radius, visc, bulk_visc, shear, bulk,
     bulkd, bulk_liq, phi, perm, cfg
 )
 ```
 
 A zero `bulk_visc` selects the default bulk viscosity.
 Julia then warns that `bulk_visc` is not positive, which is expected here.
-Neither `solid0d` nor `fluid0d` has melt flow, so they ignore `bulk_liq`.
-For a [model with melt flow](../reference/melt.md), supply the melt modulus in Pa and the keyword `rho_liq` in kg/m³.
+Neither `solid0d` nor `fluid0d` has melt flow, so they ignore `rho_liq` and `bulk_liq`.
+For a [model with melt flow](../reference/rheology.md#Two-phase-layers), supply the melt density in kg/m³ and the melt modulus in Pa.
 
 !!! check 
     The filetree should look like this: 

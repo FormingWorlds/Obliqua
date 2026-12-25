@@ -127,7 +127,7 @@ module common
 
 
     """
-        resample_profiles(radius, rho, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max)
+        resample_profiles(radius, rho, rho_l, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max)
 
     Resample the input profiles onto a new grid with `ncalc` points. The new grid is generated using a 
     stretched and refined scheme, which allows for better resolution in regions of interest (e.g., near 
@@ -137,7 +137,8 @@ module common
 
     # Arguments
     - `radius::Vector{prec}`              : Original radius profile (layer boundaries).
-    - `rho::Vector{prec}`                 : Original density profile (defined at layer centers).
+    - `rho::Vector{prec}`                 : Original bulk density profile (defined at layer centers).
+    - `rho_l::Vector{prec}`               : Original intrinsic melt density profile (defined at layer centers).
     - `visc::Vector{prec}`                : Original viscosity profile (defined at layer centers).
     - `shear::Vector{precc}`              : Original shear modulus profile (defined at layer centers).
     - `bulk_s::Vector{precc}`             : Original solid bulk modulus profile (defined at layer centers).
@@ -153,7 +154,8 @@ module common
     # Returns
     Tuple of resampled profiles on the new grid:
     - `r_new_b::Vector{prec}`             : New radius profile at layer boundaries.
-    - `ρ_new::Vector{prec}`               : New density profile at layer centers.
+    - `ρ_new::Vector{prec}`               : New bulk density profile at layer centers.
+    - `ρl_new::Vector{prec}`              : New melt density profile at layer centers.
     - `η_new::Vector{prec}`               : New viscosity profile at layer centers.
     - `μ_new::Vector{precc}`              : New shear modulus profile at layer centers.
     - `κs_new::Vector{precc}`             : New solid bulk modulus profile at layer centers.
@@ -166,7 +168,7 @@ module common
     - `g_new::Vector{prec}`               : New gravity profile at layer centers.
     - `M_tot::prec`                       : Total mass of the body, used for non-dimensionalization.
     """ 
-    function resample_profiles(radius::Vector{prec}, rho::Vector{prec}, visc::Vector{prec}, shear::Vector{precc}, bulk_s::Vector{precc}, bulk_l::Vector{prec}, bulk_d::Vector{precc}, alpha::Vector{precc}, visc_l::Vector{prec}, phi::Vector{prec}, k::Vector{prec}, m_core::prec, dr_min::Int64, dr_max::Int64)
+    function resample_profiles(radius::Vector{prec}, rho::Vector{prec}, rho_l::Vector{prec}, visc::Vector{prec}, shear::Vector{precc}, bulk_s::Vector{precc}, bulk_l::Vector{prec}, bulk_d::Vector{precc}, alpha::Vector{precc}, visc_l::Vector{prec}, phi::Vector{prec}, k::Vector{prec}, m_core::prec, dr_min::Int64, dr_max::Int64)
         # setup grids
         α = log(dr_max / dr_min)
 
@@ -192,6 +194,7 @@ module common
 
         # obtain new profiles (Constant per original layer)
         ρ_new = similar(rho, N-1)
+        ρl_new = similar(rho_l, N-1)
         η_new = similar(visc, N-1)
         μ_new = similar(shear, N-1)
         κs_new = similar(bulk_s, N-1)
@@ -208,6 +211,7 @@ module common
             idx = clamp(idx, 1, length(rho)) # Safety clamp
 
             ρ_new[i] = rho[idx]
+            ρl_new[i] = rho_l[idx]
             η_new[i] = visc[idx]
             μ_new[i] = shear[idx]
             κs_new[i] = bulk_s[idx]
@@ -221,38 +225,37 @@ module common
 
         g_new, M_tot = get_g(r_new_b, ρ_new, m_core) 
 
-        return r_new_b, ρ_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot
+        return r_new_b, ρ_new, ρl_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot
     end
 
 
     """
-        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq=nothing) -> NamedTuple
+        refine_layers(n_sub, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Split every input layer into `n_sub` equal radial sub-layers and interpolate the layer values linearly in radius
     between the layer centres (flat beyond the first and last centre). The fluid class (`fluid_measure`) is evaluated
     on the sub-layers, so an interface moves with the layer values instead of jumping by a whole layer when one layer
     changes class.
 
-    Interpolation: density and porosity linearly; viscosity, melt bulk modulus and permeability in log (linearly where
+    Interpolation: bulk density and porosity linearly; viscosity, melt bulk modulus and permeability in log (linearly where
     an end value is zero); the real and imaginary parts of the complex moduli separately, in log of the magnitude where
     both end values share a sign and linearly otherwise, so passive moduli stay passive and moduli at -ω stay the
     conjugates of those at ω. The Biot coefficient is recomputed from the interpolated moduli by the caller.
-
-    With `rho_liq` (kg/m³), interpolate melt mass per unit bulk volume, ϕρl, and divide by the local
-    melt fraction. A dry layer contributes zero melt mass to its neighbours.
+    The melt density ρl [kg/m³] follows from the melt mass per unit bulk volume, ϕρl, interpolated linearly and
+    divided by the interpolated porosity, so the phase masses stay consistent; a dry layer adds no melt mass.
 
     # Returns
-    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, parent, ρl) on the sub-layers. `parent` is the input layer of each.
+    NamedTuple (r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k, parent) on the sub-layers. `parent` is the input layer of each.
     """
-    function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
-                           μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                           ϕ::AbstractVector, k::AbstractVector; rho_liq=nothing)
+    function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, ρl::AbstractVector,
+                           η::AbstractVector, μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector,
+                           κl::AbstractVector, ϕ::AbstractVector, k::AbstractVector)
         check_arg(n_sub >= 1, "refine_layers: n_sub = $n_sub must be >= 1")
 
         # sub-layer boundaries: every input layer split into n_sub equal parts
         Nl = length(ρ)
         rs = vcat([collect(range(r[i], r[i+1]; length = n_sub + 1))[1:end-1] for i in 1:Nl]..., [r[end]])
-        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq)
+        return interpolate_layers(rs, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k)
     end
 
     """
@@ -271,16 +274,16 @@ module common
     end
 
     """
-        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k; rho_liq=nothing) -> NamedTuple
+        interpolate_layers(rs, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Values of the input layers (boundaries `r`) on new layers with boundaries `rs` (same span), evaluated at the centres
     of the new layers with the interpolation of `refine_layers`. With `rs` the cell faces of the solver grid every
     cell gets the value of the interpolated profile at its centre (node), so the profile has no steps inside an input
     layer.
     """
-    function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
-                                μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                                ϕ::AbstractVector, k::AbstractVector; rho_liq=nothing)
+    function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, ρl::AbstractVector,
+                                η::AbstractVector, μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector,
+                                κl::AbstractVector, ϕ::AbstractVector, k::AbstractVector)
         Nl = length(ρ)
         rc0 = 0.5 .* (r[1:end-1] .+ r[2:end])
         rcs = 0.5 .* (rs[1:end-1] .+ rs[2:end])
@@ -312,50 +315,48 @@ module common
         lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
                   for s in eachindex(rcs)]
         por = lin(ϕ)
-        melt = nothing
-        if !isnothing(rho_liq)
-            mass = lin(ϕ .* rho_liq)
-            melt = [iszero(por[i]) ? rho_liq[parent[i]] : mass[i] / por[i] for i in eachindex(por)]
-        end
-        return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = por,
-                k = lgv(k), parent = parent, ρl = melt)
+        mass = lin(ϕ .* ρl)     # melt mass per unit bulk volume
+        melt = [iszero(por[s]) ? ρl[parent[s]] : mass[s] / por[s] for s in eachindex(por)]
+        return (r = rs, ρ = lin(ρ), ρl = melt, η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl),
+                ϕ = por, k = lgv(k), parent = parent)
     end
 
 
-    """Check that each layer has a finite, nonnegative Darcy permeability in m²."""
-    function check_permeability(k, ρ)
-        length(k) == length(ρ) && all(x -> x isa Real && !(x isa Bool) && isfinite(prec(x)) && x >= 0, k) ||
+    """Check that each of the `N` layers has a finite, nonnegative Darcy permeability in m²."""
+    function check_permeability(k, N::Integer)
+        length(k) == N && all(x -> x isa Real && !(x isa Bool) && isfinite(prec(x)) && x >= 0, k) ||
             throw(ArgumentError("perm requires one finite nonnegative permeability in m² per layer"))
     end
 
 
     """
-        melt_densities(ρ, ϕ, rho_liq)
+        melt_densities(ρ, ϕ, ρl) -> Vector
 
-    Validate the intrinsic melt density (kg/m³) in each layer. The bulk density
-    ρ (kg/m³) includes both phases. At melt volume fraction ϕ = 1 only liquid remains,
-    and the two densities must agree to a relative difference of 1e-8. The result is then ρ.
+    Validate the intrinsic melt density ρl (kg/m³) in each layer against the bulk density ρ (kg/m³), which includes
+    both phases, and the porosity (melt volume fraction) ϕ. Each layer with grains must imply a positive grain
+    density (ρ - ϕρl)/(1 - ϕ). At ϕ = 1 only liquid remains, and the two densities must agree to a relative
+    difference of 1e-8; the result is then ρ. Returns ρl in solver precision.
     """
-    function melt_densities(ρ, ϕ, rho_liq)
-        rho_liq isa AbstractVector && length(rho_liq) == length(ρ) == length(ϕ) ||
+    function melt_densities(ρ, ϕ, ρl)
+        ρl isa AbstractVector && length(ρl) == length(ρ) == length(ϕ) ||
             throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer"))
-        ρl = Vector{prec}(undef, length(ρ))
-        for (i, (ρb, ϕi, ρli)) in enumerate(zip(ρ, ϕ, rho_liq))
+        out = Vector{prec}(undef, length(ρ))
+        for (i, (ρb, ϕi, ρli)) in enumerate(zip(ρ, ϕ, ρl))
             ρli isa Real && !(ρli isa Bool) && isfinite(prec(ρli)) && prec(ρli) > 0 ||
                 throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
-            ρl[i] = ρli
+            out[i] = ρli
             isfinite(ρb) && ρb > 0 && 0 <= ϕi <= 1 ||
-                throw(ArgumentError("invalid bulk density or melt fraction in layer $i"))
+                throw(ArgumentError("invalid bulk density or porosity (melt volume fraction) in layer $i"))
             if 1 - ϕi < 1e-9     # no grains, up to rounding
-                isapprox(ρb, ρl[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
-                ρl[i] = ρb
+                isapprox(ρb, out[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+                out[i] = ρb
             else
-                grain = (ρb - ϕi * ρl[i]) / (1 - ϕi)
+                grain = (ρb - ϕi * out[i]) / (1 - ϕi)
                 isfinite(grain) && grain > 0 ||
                     throw(ArgumentError("rho_liq[$i] gives a nonpositive or nonfinite grain density"))
             end
         end
-        return ρl
+        return out
     end
 
 
@@ -589,7 +590,7 @@ module common
 
     Compute the radial gravity structure associated with a density profile `r` at intervals given by `r`.
 
-    Note: exclusively used with relaxation method discretization.
+    The relaxation solvers use it on their grid; the shooting solvers take only the total mass from it.
     # Arguments
     - `r::Array{prec,1}`               : 1D array of layer boundaries. 
     - `ρ::Array{prec,1}`               : 1D array of layer densities. The length of `ρ` must be equal to the number of columns in `r`.
