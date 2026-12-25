@@ -1,7 +1,6 @@
-# Tests of MODEL_INPUTS (src/segments.jl), the profiles each model reads, from which the documentation renders its table
-# of inputs: with one model configured, the output changes when a listed profile changes by 10 %, and is bit-identical
-# when every other profile is NaN. interp has no heating of its own, so it runs between solid0d and fluid0d, and only the
-# profiles of its own layers change.
+# MODEL_INPUTS (src/segments.jl), rendered as the table of inputs in the documentation: with one model configured, a
+# 10 % change of a listed profile changes the output, and NaN in all the others leaves it bit-identical. interp has no
+# heating of its own, so it runs between solid0d and fluid0d, and only the profiles of its own layers change.
 
 using Test
 using Obliqua
