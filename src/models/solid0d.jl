@@ -9,7 +9,8 @@ module solid0d
     """
         compute_solid_lovenumbers(μc, mass_tot, R, n)    
     
-    Calculate k2 lovenumbers in solid.
+    Calculate k2 lovenumbers of a homogeneous sphere. Without rigidity k2_T = 1.5 for n = 2, the static value of a
+    homogeneous fluid body; a planet with a dense core has a lower one.
 
     # Arguments
     - `μc::precc`                       : Complex shear modulus.

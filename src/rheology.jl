@@ -16,8 +16,9 @@ dependence exp(iσt). With the unrelaxed modulus x, the viscosity η and s = iσ
 - `"newton"`: x̃ = iσ η, Newtonian fluid (x is not used).
 
 The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0, for x = 0 and for
-η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf. All models satisfy x̃(-σ) = conj(x̃(σ)), and
-Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
+η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf, also at σ = 0. Andrade, Voigt and Newton
+need a finite η: η = Inf gives NaN at every σ ≠ 0, and `run_tides` stops with an error. All models satisfy
+x̃(-σ) = conj(x̃(σ)), and Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
 
 # Arguments
 - `σ_range::AbstractVector`         : Forcing frequencies [rad/s].
@@ -72,6 +73,11 @@ function complex_modulus(σ_range::AbstractVector,
             η = η_profile[i]
             # no viscosity: fully relaxed (x̃ = 0); x / η = Inf would give a NaN imaginary part
             iszero(η) && continue
+            # no creep: elastic; at σ = 0 the expression below would be 0/0
+            if isinf(η)
+                xc[i, :] .= x
+                continue
+            end
             μ_over_η = x / η
             for j in 1:nfreq
                 σ = σ_range[j]

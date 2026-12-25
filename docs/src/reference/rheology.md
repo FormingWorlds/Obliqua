@@ -101,7 +101,8 @@ K_u = \kappa_d + \frac{\alpha^2}{S} ,
 
 which equals ``\kappa_s`` for ``\phi = 0``.
 In `solid1d-mush` this holds for the top layer of its segment only.
-That solver treats the deeper layers as solid: their motion follows from the grain modulus, and only the strain in their heating profile uses `bulkd`.
+That solver treats the deeper layers as solid: their motion follows from the grain modulus.
+Their heating profile uses `bulkd` twice: in the strain, and in the loss, because the bulk heat is proportional to ``\mathrm{Im}\,\kappa_d``.
 
 `Obliqua.interior.get_drained_bulk` gives a drained modulus from the porosity, with the exponent ``b`` (`dbulk_power`) and the critical porosity ``\phi_c`` (`dbulk_phi_crit`, default 0.7715) of `[orbit.obliqua.solid]`:
 
