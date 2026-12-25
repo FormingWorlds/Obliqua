@@ -100,6 +100,7 @@ K_u = \kappa_d + \frac{\alpha^2}{S} ,
 ```
 
 which equals ``\kappa_s`` for ``\phi = 0``.
+In `solid1d-mush` this holds for the top layer only, because that solver treats the deeper layers as solid and uses their grain modulus.
 
 `Obliqua.interior.get_drained_bulk` gives a drained modulus from the porosity, with the exponent ``b`` (`dbulk_power`) and the critical porosity ``\phi_c`` (`dbulk_phi_crit`, default 0.7715) of `[orbit.obliqua.solid]`:
 
@@ -144,7 +145,11 @@ The two-phase models stop with an error when an input breaks one of these rules:
 - `perm` is finite and nonnegative in every layer.
 - `bulk_liq` is finite and positive in every layer.
 
-The one-phase models do not read `rho_liq`, `bulkd`, `bulk_liq` and `perm`, so a caller may pass zeros for them; they read `phi` only for the bulk viscosity above.
+These rules cover the whole column, so they also apply to the layers of other models in the same run.
+
+The one-phase models do not read `rho_liq`, `bulkd`, `bulk_liq` and `perm`, so a caller may pass zeros for them if no two-phase model is configured.
+They read `phi` only to replace a `bulk_visc` that is not positive.
+An interface on porosity or permeability also reads `phi` or `perm`, whatever the model.
 
 #### Try a layer with lighter melt
 
@@ -214,7 +219,7 @@ Maxwell, Andrade, Burgers and Sundberg-Cooper are elements in series, so their c
 - **Maxwell**: elastic at high frequency (``\sigma\tau_M \gg 1``), viscous at low frequency, with a single relaxation time ``\tau_M``.
 - **Andrade** adds transient creep with exponent ``0 < \alpha < 1`` (`alpha`, default 0.3) and the Andrade time taken equal to ``\tau_M``. Its attenuation falls off as ``\sigma^{-\alpha}`` above the Maxwell frequency, as observed for mantle rocks, instead of the ``\sigma^{-1}`` of Maxwell.
 - **Burgers** adds a Kelvin-Voigt element (a spring ``\mu/\Delta`` in parallel with a dashpot ``\eta_K``) in series with the Maxwell body. `kelvin_delta` sets ``\Delta``, the compliance of the element relative to ``1/\mu`` (default 0.2), and `kelvin_eta_ratio` sets ``\eta_K/\eta`` (default 0.02), which gives the relaxation time ``\tau_K = \Delta\eta_K/\mu``. Between the two times (``\tau_K \ll 1/\sigma \ll \tau_M``) the modulus sits on the relaxed plateau ``\mu/(1+\Delta)``, and the element adds a Debye peak to the loss compliance at ``\sigma\tau_K = 1``, of height ``\Delta/(2\mu)``.
-- **Sundberg-Cooper** combines both terms: Andrade background with a Kelvin-Voigt peak (Sundberg & Cooper 2010), using the same three parameters.
+- **Sundberg-Cooper** combines both terms: Andrade background with a Kelvin-Voigt peak ([Sundberg and Cooper, 2010](bibliography.md#Viscoelastic-laws)), using the same three parameters.
 
 All four are fully relaxed at ``\sigma = 0`` and in a layer with zero viscosity (``\tilde\mu = 0``). For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade.
 

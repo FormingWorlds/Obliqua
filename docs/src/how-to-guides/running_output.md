@@ -65,6 +65,7 @@ Each material array contains ``N`` layer values.
 Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass` and `cfg`.
 The table below shows which profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
 A model ignores the profiles without a mark, so they may hold zeros.
+If `solid1d-mush`, `solid1d-mush-relax` or `fluid1d-relax` is configured for any phase, `rho_liq` and `bulk_liq` must be positive in every layer, also in the layers of other models.
 
 ```@eval
 using Markdown, Obliqua
@@ -87,6 +88,7 @@ Markdown.parse(join(rows, "\n"))
 - `interp` reads no material profile: it spreads the heating at the boundaries of its neighbouring segments over its own layers.
 
 The table comes from `Obliqua.MODEL_INPUTS`, and `test/test_model_inputs.jl` checks it: a 10 % change in a marked profile changes the output, and NaN in all the others leaves it bit-identical.
+For `interp` the test puts `solid0d` below and `fluid0d` above, and changes only the layers of `interp`.
 
 ### Running Obliqua
 
