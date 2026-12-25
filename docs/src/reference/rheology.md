@@ -100,7 +100,8 @@ K_u = \kappa_d + \frac{\alpha^2}{S} ,
 ```
 
 which equals ``\kappa_s`` for ``\phi = 0``.
-In `solid1d-mush` this holds for the top layer only, because that solver treats the deeper layers as solid and uses their grain modulus.
+In `solid1d-mush` this holds for the top layer of its segment only.
+That solver treats the deeper layers as solid: their motion follows from the grain modulus, and only the strain in their heating profile uses `bulkd`.
 
 `Obliqua.interior.get_drained_bulk` gives a drained modulus from the porosity, with the exponent ``b`` (`dbulk_power`) and the critical porosity ``\phi_c`` (`dbulk_phi_crit`, default 0.7715) of `[orbit.obliqua.solid]`:
 
@@ -148,7 +149,7 @@ The two-phase models stop with an error when an input breaks one of these rules:
 These rules cover the whole column, so they also apply to the layers of other models in the same run.
 
 The one-phase models do not read `rho_liq`, `bulkd`, `bulk_liq` and `perm`, so a caller may pass zeros for them if no two-phase model is configured.
-They read `phi` only to replace a `bulk_visc` that is not positive.
+They read `phi` only to replace a `bulk_visc` that is not finite and positive.
 An interface on porosity or permeability also reads `phi` or `perm`, whatever the model.
 
 #### Try a layer with lighter melt

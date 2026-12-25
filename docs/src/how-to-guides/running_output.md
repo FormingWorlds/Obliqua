@@ -65,7 +65,8 @@ Each material array contains ``N`` layer values.
 Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass` and `cfg`.
 The table below shows which profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
 A model ignores the profiles without a mark, so they may hold zeros.
-If `solid1d-mush`, `solid1d-mush-relax` or `fluid1d-relax` is configured for any phase, `rho_liq` and `bulk_liq` must be positive in every layer, also in the layers of other models.
+If `solid1d-mush`, `solid1d-mush-relax` or `fluid1d-relax` is configured for any phase, every layer must follow the [input rules](../reference/rheology.md#Input-rules) of the two-phase models, also the layers of other models.
+In particular, `rho_liq` and `bulk_liq` must be positive there.
 
 ```@eval
 using Markdown, Obliqua
