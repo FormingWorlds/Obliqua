@@ -15,8 +15,8 @@ function inp_profiles(phase)
     return phase == "mush" ? merge(map(x -> x[[1, 2, 2, 2]], a), (radius = [700e3, 1100e3, 1300e3, 1500e3, 1821.6e3],)) : a
 end
 
-"""Copy of the profiles `a` with the profile `x` multiplied by `f` at the indices `at`."""
-inp_scale(a, x, f, at) = merge(a, (x => [i in at ? f * v : v for (i, v) in pairs(getfield(a, x))],))
+"""Copy of the profiles `a` with each of the profiles `names` multiplied by `f` at the indices `at`."""
+inp_scale(a, names, f, at) = merge(a, NamedTuple(x => [i in at ? f * v : v for (i, v) in pairs(a[x])] for x in names))
 
 """
 Configuration with `model` alone, every layer in one phase by a radius interface, and viscoelastic moduli. interp gets
@@ -59,16 +59,16 @@ end
         reads = Obliqua.MODEL_INPUTS[model]
         y0 = inp_run(a, cfg)
         @test all(x -> all(isfinite, x), y0)
-        layers = model == "interp" ? (2:3) : (1:2)
+        layers, radii = model == "interp" ? (2:3, 3:3) : (1:2, 1:3)
         @test all(>(0), y0[1][layers]) || model == "solid1d-equil-relax"     # heating to compare
         # a listed profile changes the output (10 % less melt density and drained modulus keeps both valid; 10 % larger
         # radii scale the whole planet, and for interp move the boundary between its 2 layers)
         for x in reads
-            at = x != :radius ? layers : model == "interp" ? (3:3) : (1:3)
-            @test !isequal(inp_run(inp_scale(a, x, x in (:rho_liq, :bulkd) ? 0.9 : 1.1, at), cfg), y0)
+            at = x == :radius ? radii : layers
+            @test !isequal(inp_run(inp_scale(a, (x,), x in (:rho_liq, :bulkd) ? 0.9 : 1.1, at), cfg), y0)
         end
         # the other profiles are not read: NaN in all of them leaves the output bit-identical
         unread = setdiff(INP_PROFILES, reads)
-        @test isequal(inp_run(foldl((b, x) -> inp_scale(b, x, NaN, layers), unread; init=a), cfg), y0)
+        @test isequal(inp_run(inp_scale(a, unread, NaN, layers), cfg), y0)
     end
 end
