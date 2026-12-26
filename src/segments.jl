@@ -514,7 +514,8 @@ function melt_pairs(segments, is_seg, models, p, b, N_σ)
         end
         melt = (r = r, ρ = ρ, frozen = frozen, g = b.g[is_seg[below][2]], R = b.R)
         relax = models[below] * "-relax"
-        advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $(models[below])" : "check the profiles of the solid, then use smaller cells (dr_min, dr_max)"
+        advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $(models[below])" : "check the profiles of the solid" *
+            (endswith(models[below], "-relax") ? ", then use smaller cells (dr_min, dr_max)" : "")
         numbers = fill(ntuple(_ -> complex(NaN), 4), N_σ)
         pairs_of[below] = pairs_of[i] = (melt = melt, numbers = numbers, advice = advice)
     end

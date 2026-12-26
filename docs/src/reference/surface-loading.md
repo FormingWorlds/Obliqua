@@ -114,8 +114,9 @@ Four checks of the solid and of the result can stop the run:
 A share of 10⁻⁶ of the work of the forces counts as round-off in the second and the third check.
 A tidal heat of about 10⁻⁶ or less in ``-\mathrm{Im}\,k_n`` can thus be wrong without an error.
 The friction integral has 16 points per layer.
-It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.02\,R``.
-For a smaller solid or a higher degree the round-off of the potential at the surface grows, and the last check can stop the run.
+It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.01\,R``.
+The round-off of ``k_n`` is larger for a smaller solid and a higher degree.
+Above ``0.1\,R`` it stays below the limit of the last check for degrees up to 5 and frequencies of 10⁻¹² rad/s or more; outside of this range it can stop the run.
 
 #### Segments outside the pair
 Every other segment adds its Love number, for example a solid lid above a melt.

@@ -34,6 +34,6 @@ See [Melt above a solid](../explanation/melt_on_solid.md).
 
 ### The heat of the solid and of the melt is not the tidal work
 The error says that the heat of the solid and of the melt "is not the tidal work -Im k".
-The friction integral of the melt is too coarse for its lowest layer, or the round-off of the potential at the surface is too large.
-This happens only for a degree above 5 or for a solid smaller than 2 % of the planet radius.
+The friction integral of the melt is too coarse for its lowest layer, or the round-off of ``k_n`` is too large.
+This happens only for a degree above 5, a solid smaller than 10 % of the planet radius, or a frequency below 10⁻¹² rad/s.
 Use thinner layers at the bottom of the melt. If the error stays, leave out the highest degrees of `n`.

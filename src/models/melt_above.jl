@@ -189,8 +189,7 @@ module melt_above
             heat_error <= 1e-2 * (abs(heat_solid) + abs(heat_melt)) + 1e-6 * work_scale || wrong("break k' = k - h")
         sign(σ) * heat_solid >= -1e-6 * work_scale || wrong("give energy to the tide")
 
-        round_off = 1e-12 * (a / b * (abs(E) + abs(L))^2 * sum(abs, N) + abs(k_total + 1))
-        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + round_off ||
+        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + 1e-12 * abs(k_total + 1) ||
             throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k " *
                                        "at $σ rad/s: use thinner layers at the bottom of the melt or a lower degree"))
         sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
