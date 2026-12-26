@@ -21,13 +21,15 @@ module solid0d
     # Returns
     - `k2_T::precc`                     : Complex Tidal k2 Lovenumber.
     - `k2_L::precc`                     : Complex Load k2 Lovenumber.
+    - `h2_T::precc`                     : Complex Tidal h2 Lovenumber.
+    - `h2_L::precc`                     : Complex Load h2 Lovenumber.
     """
     function compute_solid_lovenumbers(
             μc::precc,
             mass_tot::prec,
             R::prec,
             n::Int
-        )::Tuple{precc,precc}
+        )::NTuple{4,precc}
              
         # calculate parameters
         An = 4. * (2. * n^2 + 4. * n + 3.) / (3. * n * G * mass_tot^2) * π * R^4
@@ -36,16 +38,16 @@ module solid0d
 
         if n == 1
             k2_T = 0.
-            # h2_T = 0.
+            h2_T = 0.
         else
             k2_T = factor * 3. / (2. * (n - 1.))
-            # h2_T = factor * (2. * n + 1.) / (2. * (n - 1.))
+            h2_T = factor * (2. * n + 1.) / (2. * (n - 1.))
         end
 
         k2_L = factor * -1.0
-        # h2_L = factor * (-(2.0 * n + 1.0) / 3.0)
+        h2_L = factor * (-(2.0 * n + 1.0) / 3.0)
 
-        return k2_T, k2_L
+        return k2_T, k2_L, h2_T, h2_L
 
     end
 

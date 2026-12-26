@@ -48,14 +48,6 @@ mods(s, m, f) = (module_solid = s == "none" ? nothing : s, module_mushy = m == "
         @test !Obliqua.uses_two_phase(mods("solid1d", "interp", "fluid1d"))
     end
 
-    @testset "load rule of the stacking" begin
-        @test Obliqua.is_loaded("solid", "fluid")
-        @test Obliqua.is_loaded("solid+mush", "fluid")      # merged solid1d-mush segment under an ocean
-        @test !Obliqua.is_loaded("mush", "fluid")           # as before: an interp mush is not loaded
-        @test !Obliqua.is_loaded("solid", "mush")
-        @test !Obliqua.is_loaded("solid+mush+fluid", "fluid")
-    end
-
     @testset "optimize_scales changes the numerics, not the result" begin
         cfg = Obliqua.open_config(joinpath(TEST_DIR, "test.toml"))
         omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, _ =
@@ -184,7 +176,7 @@ end
         function spectrum(frequencies)
             out, p, b, spec, segments = solve(r, ["solid1d", "interp"], frequencies)
             N = length(frequencies)
-            k = Obliqua.stack_segments!(out, segments, cells, spec.nmk, frequencies, N)
+            k = Obliqua.stack_segments(out.kT)
             @test all(isfinite, out.kT) && all(isfinite, out.kL) && all(isfinite, k)
             if N == 2
                 @test iszero(out.kT[2, 2]) && iszero(out.kL[2, 2])

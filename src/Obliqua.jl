@@ -30,6 +30,7 @@ module Obliqua
     include("models/solid1d_equil_relax.jl")
     include("models/fluid0d.jl")
     include("models/fluid1d_relax.jl")
+    include("models/melt_above.jl")
     include("hansen.jl")
     include("load.jl")
     include("plotting.jl")
@@ -48,6 +49,7 @@ module Obliqua
     import .solid1d_equil_relax
     import .fluid0d
     import .fluid1d_relax
+    import .melt_above
     import .Hansen
     import .load
     import .plotting
@@ -72,6 +74,7 @@ module Obliqua
     export solid1d_equil_relax
     export fluid0d
     export fluid1d_relax
+    export melt_above
     export Hansen
     export load
     export interior
@@ -297,8 +300,8 @@ module Obliqua
         spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc))
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
-        # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)
-        knms_total = stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
+        # S5: total Love number from the parts of the segments, then the finite and passivity checks (segments.jl)
+        knms_total = stack_segments(out.kT)
         check_lovenumbers(knms_total, nmk, σ_range)
         passivity_clamp!(knms_total, σ_range, N_σ, out)
 
@@ -409,7 +412,23 @@ module Obliqua
 
 
     """
-        run_solid0d(omega, μc, radius, mass_tot, R; n=2)
+        with_melt(above, y_T, y_L, k_T, h_T, k_L, h_L, ratio) -> (y, k_T, amplitude)
+
+    Solution of a solid that its heat is computed from. Without a melt above (`above` is nothing) this is the tidal
+    solution `y_T`, and the heat gets the factor `ratio` (planet radius over radius of the solid). With a melt,
+    `above((k_T, h_T, k_L, h_L))` gives the amplitudes E of the tide and L of the load on the solid and its part in the
+    Love number of the planet: the solution is E y_T + L y_L, and its heat needs no factor. h is the gravity at the top of
+    the solid times the radial displacement for a unit potential.
+    """
+    function with_melt(above, y_T, y_L, k_T, h_T, k_L, h_L, ratio)
+        above === nothing && return y_T, k_T, ratio
+        E, L, k_part = above(ComplexF64.((k_T, h_T, k_L, h_L)))
+        return E .* y_T .+ L .* y_L, k_part, 1.0
+    end
+
+
+    """
+        run_solid0d(omega, μc, radius, mass_tot, R; n=2, above=nothing)
 
     Calculate kn Lovenumbers in the 0D solid, and its heating profile, uniform per volume (`uniform_heating`).
 
@@ -422,6 +441,7 @@ module Obliqua
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
@@ -433,7 +453,8 @@ module Obliqua
                         radius::Array{prec,1},
                         mass_tot::prec,
                         R_planet::prec;
-                        n::Int64=2
+                        n::Int64=2,
+                        above=nothing
                         )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
@@ -447,7 +468,8 @@ module Obliqua
         R = maximum(r)  # Segment outer radius (m)
 
         # get kn Lovenumbers
-        kn_T, kn_L = solid0d.compute_solid_lovenumbers(μc_mean, mass_tot, R, n)
+        kn_T, kn_L, h_T, h_L = solid0d.compute_solid_lovenumbers(μc_mean, mass_tot, R, n)
+        above === nothing || ((_, _, kn_T) = above((kn_T, h_T, kn_L, h_L)))
 
         return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
@@ -455,7 +477,7 @@ module Obliqua
 
 
     """
-        run_solid1d(omega, rho, radius, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, optimize_scales=false)
+        run_solid1d(omega, rho, radius, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, optimize_scales=false, above=nothing)
 
     Use 1D solid tides model to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method ignores inertia effects, since they break the numerical stability.
@@ -480,6 +502,7 @@ module Obliqua
     - `core::String="liquid"`           : Core state, either "liquid" or "solid".
     - `inertial_terms::Bool=false`      : Whether to include inertial terms in the motion matrix. This is not recommended for the shooting method, as it can break numerical stability.
     - `optimize_scales::Bool=false`     : Whether to optimize non-dimensionalization scales.
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `power_prf::Array{Float64,1}`     : Heating profile.
@@ -502,7 +525,8 @@ module Obliqua
                         m::Int=2,
                         core::String="liquid",
                         inertial_terms::Bool=false,
-                        optimize_scales::Bool=false
+                        optimize_scales::Bool=false,
+                        above=nothing
                         )::Tuple{Array{Float64,1},ComplexF64,ComplexF64}
 
         # internal structure arrays.
@@ -550,21 +574,25 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
         
+        g_top = g[end, end]
+        y, kn_T, amplitude = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, g_top * tidal_solution_T[1, end, end],
+                                       kn_L, g_top * tidal_solution_L[1, end, end], R / maximum(r))
+
         # Get profile power output (W m-3), converted to W/kg
-        Eμ, Eκ = solid1d.get_heating_profile(tidal_solution_T, rr, ρ, g, μc, κc, n, omega; grid=grid, lay=nothing)
+        Eμ, Eκ = solid1d.get_heating_profile(y, rr, ρ, g, μc, κc, n, omega; grid=grid, lay=nothing)
 
         Eμ_tot, _ = Eμ   # shear       (W), (W/m3)
         Eκ_tot, _ = Eκ   # compaction  (W), (W/m3)
 
         # Renormalization factor
-        power_prf = (Eμ_tot .+ Eκ_tot) .* (R ./ maximum(r)) # Compute total volumetric heating (W/m3)
+        power_prf = (Eμ_tot .+ Eκ_tot) .* amplitude # Compute total volumetric heating (W/m3)
 
         return Float64.(power_prf), ComplexF64(kn_T), ComplexF64(kn_L)
     end
     
 
     """
-        run_solid1d_relax(omega, rho, radius, gravity, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, optimize_scales=false, patch=false)
+        run_solid1d_relax(omega, rho, radius, gravity, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, optimize_scales=false, patch=false, above=nothing)
 
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
@@ -592,6 +620,7 @@ module Obliqua
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `optimize_scales::Bool=false`     : Whether to optimize non-dimensionalization scales.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `power_prf::Array{Float64,1}`     : Heating profile.
@@ -619,7 +648,8 @@ module Obliqua
                         core::String="liquid",
                         inertial_terms::Bool=true,
                         optimize_scales::Bool=false,
-                        patch::Bool=false
+                        patch::Bool=false,
+                        above=nothing
                         )::Tuple{Array{Float64,1},Array{Float64, 3},Array{Float64, 3},ComplexF64,ComplexF64}
 
         # convert inputs
@@ -653,11 +683,13 @@ module Obliqua
         SphericalGrid = solid1d_relax.define_spherical_grid(res, n, m)
 
         # solve y functions across grid
-        y_t, y_l = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
+        y_t, y_l = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing)
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = y_l[5, 1]   - 1
+        kn_L = y_l[5, end] - 1
+        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, end],
+                                            R / maximum(r))
 
         # heating profile
         Eμ_tot, Eκ_tot = solid1d_relax.get_heating_profile(
@@ -671,7 +703,6 @@ module Obliqua
         power_prf = nonnegative_heating(Eμ_tot .+ Eκ_tot, r_grid)
 
         # volume-average from the solver grid back onto the original layers (conserves the integrated heating)
-        scale_factor = R / maximum(r)
         power_prf = cell_average(r_grid, power_prf, r) .* scale_factor
 
         # same for the global maps, column by column
@@ -683,7 +714,7 @@ module Obliqua
     
 
     """
-        run_solid1d_mush(omega, rho, rho_liq, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false)
+        run_solid1d_mush(omega, rho, rho_liq, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false, above=nothing)
 
     Use 1D solid tides model with mush interface to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
 
@@ -716,6 +747,7 @@ module Obliqua
     - `bulk_liq=nothing`                : Liquid bulk modulus per layer [Pa]; replaces `bulk_l` when given.
     - `porosity_thresh::Float64=1e-5`   : Porosity threshold, below this value no mush.
     - `optimize_scales::Bool=false`     : Whether to optimize non-dimensionalization scales.
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `power_prf::Array{Float64,1}`     : Heating profile.
@@ -747,7 +779,8 @@ module Obliqua
                         bulk_liq::Union{Nothing,AbstractVector}=nothing,
                         porosity_thresh::Float64=1e-5,
                         inertial_terms::Bool=false,
-                        optimize_scales::Bool=false
+                        optimize_scales::Bool=false,
+                        above=nothing
                         )::Tuple{Array{Float64,1},ComplexF64,ComplexF64}
 
         # internal structure arrays.
@@ -825,8 +858,12 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
 
+        g_top = g[end, end]
+        y, kn_T, amplitude = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, g_top * tidal_solution_T[1, end, end],
+                                       kn_L, g_top * tidal_solution_L[1, end, end], R / maximum(r))
+
         # Get profile power output (W m-3), converted to W/kg
-        Eμ, Eκ, El = solid1d_mush.get_heating_profile(tidal_solution_T,
+        Eμ, Eκ, El = solid1d_mush.get_heating_profile(y,
                                rr, ρ, g, μc, κs,
                                omega, ρl, κl, κd, 
                                α, ηl, ϕ, k, n; grid=grid)
@@ -836,14 +873,14 @@ module Obliqua
         El_tot, _ = El   # fluid       (W), (W/m3)
 
         # Renormalization factor
-        power_prf = (Eμ_tot .+ Eκ_tot .+ El_tot) .* (R ./ maximum(r)) # Compute total volumetric heating (W/m3)
+        power_prf = (Eμ_tot .+ Eκ_tot .+ El_tot) .* amplitude # Compute total volumetric heating (W/m3)
 
         return Float64.(power_prf), ComplexF64(kn_T), ComplexF64(kn_L)
     end
 
 
     """
-        run_solid1d_mush_relax(omega, rho, rho_liq, radius, gravity, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false, patch=false)
+        run_solid1d_mush_relax(omega, rho, rho_liq, radius, gravity, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false, patch=false, above=nothing)
 
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
@@ -880,6 +917,7 @@ module Obliqua
     - `porosity_thresh::Float64=1e-5`   : Porosity threshold, below this value no mush.
     - `optimize_scales::Bool=false`     : Whether to optimize non-dimensionalization scales.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `power_prf::Array{prec,1}`        : Heating profile.
@@ -917,7 +955,8 @@ module Obliqua
                         bulk_liq::Union{Nothing,AbstractVector}=nothing,
                         porosity_thresh::Float64=1e-5,
                         optimize_scales::Bool=false,
-                        patch::Bool=false
+                        patch::Bool=false,
+                        above=nothing
                         )::Tuple{Array{Float64,1},Array{Float64, 3},Array{Float64, 3},Array{Float64, 3},ComplexF64,ComplexF64}
 
         # internal structure arrays.
@@ -972,11 +1011,13 @@ module Obliqua
         SphericalGrid = solid1d_mush_relax.define_spherical_grid(res, n, m)
         
         # solve y functions across grid
-        y_t, y_l = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
+        y_t, y_l = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing)
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = y_l[5, 1]   - 1
+        kn_L = y_l[5, end] - 1
+        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, end],
+                                            R / maximum(r))
 
         # heating profile
         Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(
@@ -990,7 +1031,6 @@ module Obliqua
         power_prf = nonnegative_heating(Eμ_tot .+ Eκ_tot .+ El_tot, r_grid)
 
         # volume-average from the solver grid back onto the original layers (conserves the integrated heating)
-        scale_factor = Float64(R) / maximum(radius)
         power_prf = cell_average(r_grid, power_prf, radius) .* scale_factor
 
         # same for the global maps, column by column
@@ -1003,7 +1043,7 @@ module Obliqua
 
 
     """
-        run_solid1d_relax(omega, rho, radius, gravity, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", optimize_scales=false, patch=false)
+        run_solid1d_relax(omega, rho, radius, gravity, visc, shear, bulk, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", optimize_scales=false, patch=false, above=nothing)
 
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
@@ -1030,6 +1070,7 @@ module Obliqua
     - `core::String="liquid"`           : Core state, either "liquid", "solid", or "inertial".
     - `optimize_scales::Bool=false`     : Accepted as by the other models, without effect: the default scales are used.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
+    - `above=nothing`                   : A melt above the solid (`with_melt`), or nothing.
 
     # Returns
     - `kn_T::ComplexF64`                : Complex Tidal kn Lovenumber.
@@ -1053,7 +1094,8 @@ module Obliqua
                         m::Int=2,
                         core::String="liquid",
                         optimize_scales::Bool=false,
-                        patch::Bool=false
+                        patch::Bool=false,
+                        above=nothing
                         )::Tuple{ComplexF64,ComplexF64}
 
         # convert inputs
@@ -1086,13 +1128,14 @@ module Obliqua
         # Love numbers
         kn_T = y_t[5, end] - 1
         kn_L = y_l[5, 1]   - 1
+        above === nothing || ((_, _, kn_T) = above((kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, 1])))
 
         return kn_T, kn_L
     end
 
 
     """
-        run_fluid0d(omega, rho, radius, ρ_ratio, R; n=2, sigma_R=1e-3, g_top=nothing)
+        run_fluid0d(omega, rho, radius, ρ_ratio, R; n=2, sigma_R=1e-3, g_top=nothing, below=nothing)
 
     Calculate kn Lovenumbers in the 0D fluid, and its heating profile, uniform per volume (`uniform_heating`).
 
@@ -1107,6 +1150,7 @@ module Obliqua
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
     - `sigma_R::Float64=1e-3`           : Rayleigh drag coefficient.
     - `g_top::Union{Nothing,Float64}=nothing` : Gravitational acceleration at the top of the fluid segment (m/s^2), 
+    - `below=nothing`                   : A solid below the melt: gives the part of the melt in the tidal Love number for a friction rate, or nothing.
 
     # Returns
     - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
@@ -1120,7 +1164,8 @@ module Obliqua
                         R_planet::prec;
                         n::Int64=2,
                         sigma_R::Float64=1e-3,
-                        g_top::Union{Nothing,Float64}=nothing
+                        g_top::Union{Nothing,Float64}=nothing,
+                        below=nothing
                         )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
@@ -1139,7 +1184,8 @@ module Obliqua
         H_magma = r[end] - r_b
              
         # get kn Lovenumbers
-        kn_T, kn_L = fluid0d.compute_fluid_lovenumbers(omega, R, H_magma, g, ρ_ratio, n, sigma_R)
+        kn_T, kn_L = below === nothing ? fluid0d.compute_fluid_lovenumbers(omega, R, H_magma, g, ρ_ratio, n, sigma_R) :
+                                         (below(sigma_R), 0.)
 
         return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
@@ -1147,7 +1193,7 @@ module Obliqua
 
 
     """
-        run_fluid1d(omega, rho, radius, visc, ρ_ratio, P_b, R; n=2, sigma_R=1e-3, sigma_inf=1e-7, sigma_R_prf="uniform", H_R=1e3, efficiency=0.3, visc_l=1e2, g_top=nothing)
+        run_fluid1d(omega, rho, radius, visc, ρ_ratio, P_b, R; n=2, sigma_R=1e-3, sigma_inf=1e-7, sigma_R_prf="uniform", H_R=1e3, efficiency=0.3, visc_l=1e2, g_top=nothing, below=nothing)
 
     Compute tidal heating profile and Love numbers for a 1D fluid model. The radial structure is defined by the density and 
     viscosity profiles, and the heating at the lower interface. The model includes Rayleigh drag at the interface and in the
@@ -1172,6 +1218,7 @@ module Obliqua
     - `efficiency::Float64=0.3`         : Interface efficiency factor
     - `visc_l::Float64=1e2`             : Liquid viscosity
     - `g_top::Union{Nothing,Float64}=nothing` : Gravity at the top of the fluid segment, forwarded to `run_fluid0d`.
+    - `below=nothing`                   : A solid below the melt: gives the part of the melt in the tidal Love number for a friction rate, or nothing.
 
     # Returns
     - `power_prf::Vector{Float64}`      : Heating profile
@@ -1197,7 +1244,8 @@ module Obliqua
                             H_R::Float64 = 1e3,
                             efficiency::Float64 = 0.3,
                             visc_l::Float64 = 1e2,
-                            g_top::Union{Nothing,Float64} = nothing
+                            g_top::Union{Nothing,Float64} = nothing,
+                            below = nothing
                         )::Tuple{Vector{Float64},Array{Float64,3},Array{Float64,3},Array{Float64,3},Array{Float64,3},Array{Float64,3}, ComplexF64, ComplexF64}
 
         r = convert(Vector{prec}, radius)
@@ -1231,13 +1279,14 @@ module Obliqua
         dVs = Float64.((4/3) * π .* (r[2:end].^3 .- r[1:end-1].^3))
 
         # compute kn Lovenumbers for the fluid layer with Rayleigh drag at the interface and in the interior
-        _, kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=efficiency * sigma_R, g_top=g_top)    # total
-        _, kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=sigma_inf, g_top=g_top)               # fluid baseline (no friction)
+        _, kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=efficiency * sigma_R, g_top=g_top, below=below)    # total
+        _, kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=sigma_inf, g_top=g_top, below=below)               # fluid baseline (no friction)
 
         # compute dimensionless volumetric heating from the imaginary part of the tidal Love number
         prefactor = Float64((2n + 1) * R * omega / (8π * G))
         E_total = Float64(prefactor * -imag(kn_T))     
         E_inf   = Float64(prefactor * -imag(kn_T_inf))
+        below === nothing || (E_inf = min(E_inf, E_total))      # a strong friction can lose less than sigma_inf
         
         # compute shell centers and height for depth-dependent drag profile
         r_mid = 0.5 .* (r[1:end-1] .+ r[2:end])

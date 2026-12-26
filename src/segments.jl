@@ -1,8 +1,6 @@
-# Segments of the interior and their models (included in module Obliqua). Each phase (solid, mush, fluid) is assigned a
-# model by module_solid / module_mushy / module_fluid. Neighbouring segments whose phases share one model are merged into
-# a single segment when that model can solve several phases in one call (`spans`). Every segment is then solved over the
-# tidal spectrum with its model (solve_segments; threads and tables: driver.jl), and the segments are stacked into the
-# Love number of the planet (stack_segments!, passivity_clamp!).
+# Segments of the interior (included in module Obliqua): the model of each phase and the merging of neighbours that share
+# one (assign_segments), the solution of every segment over the tidal spectrum, a melt together with the solid below it
+# (solve_segments, melt_pairs; threads and tables: driver.jl), and the sum of their parts (stack_segments, passivity_clamp!).
 
 """
     MODEL_INFO
@@ -490,9 +488,76 @@ end
 
 
 """
+    melt_pairs(segments, is_seg, models, p, b, N_σ) -> Vector
+
+For every segment the melt and solid pair it belongs to, or `nothing`. The floor of a melt (fluid0d or fluid1d) is the
+segment with a solid model below it, directly or through a mush without its own tide (interp or none), which moves with
+the solid as a frozen layer. A solid lid above a melt is not in the pair. The fields of a pair are the `melt` layers for
+`melt_above.couple` and the Love numbers (k, h, k', h') of the solid per frequency, `numbers`.
+"""
+function melt_pairs(segments, is_seg, models, p, b, N_σ)
+    pairs_of = Vector{Any}(nothing, length(segments))
+    for i in eachindex(segments)
+        models[i] in ("fluid0d", "fluid1d") || continue
+        below = findlast(j -> !(segments[j] == "mush" && models[j] in ("interp", "none")), 1:i-1)
+        (below === nothing || !startswith(models[below], "solid")) && continue
+        r, ρ, frozen = [p.r[is_seg[below][2]+1]], Float64[], Bool[]
+        for j in below+1:i
+            i0, i1 = is_seg[j]
+            r_j, ρ_j = melt_above.with_floor(p.r[i0:i1+1], p.ρ[i0:i1])
+            append!(r, r_j[2:end])
+            append!(ρ, ρ_j)
+            append!(frozen, fill(j < i, length(ρ_j)))
+        end
+        melt = (r = r, ρ = ρ, frozen = frozen, g = b.g[is_seg[below][2]], R = b.R)
+        pairs_of[below] = pairs_of[i] = (melt = melt, numbers = Vector{NTuple{4,ComplexF64}}(undef, N_σ))
+    end
+    return pairs_of
+end
+
+
+"""
+    check_reciprocity(N, model; tol=1e-2)
+
+Throw an error if the Love numbers `N` = (k, h, k', h') of a solid break the reciprocity k' = k - h by more than `tol` of
+k'. An unstable solution of `model` does.
+"""
+function check_reciprocity(N, model; tol=1e-2)
+    k, h, k_L, _ = N
+    all(isfinite, N) || throw(DomainError(N, "$model: a Love number (k, h, k', h') of the solid below the melt is not finite"))
+    abs(k_L - k + h) <= tol * abs(k_L) && return
+    relax = model * "-relax"
+    remedy = haskey(MODEL_INFO, relax) ? "use $relax instead of $model" : "use smaller cells (dr_min, dr_max)"
+    throw(DomainError(N, "$model: the Love numbers (k, h, k', h') of the solid below the melt break k' = k - h, its " *
+                         "solution is unstable for soft or porous layers: $remedy."))
+end
+
+
+"""
+    pair_links(pair, i, model, σ, σ_R, n) -> (above, below)
+
+Functions that link the two solutions of a `pair` (`melt_pairs`) at the frequency index `i`. The solid calls `above` with
+its Love numbers (k, h, k', h') and gets the tide and the load on it and its part of the total; the melt calls `below` with
+its friction rate and gets its part. Both are `nothing` without a pair.
+"""
+function pair_links(pair, i, model, σ, σ_R, n)
+    pair === nothing && return nothing, nothing
+    solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, σ, Float64(rate), n)
+    function above(N)
+        check_reciprocity(N, model)
+        pair.numbers[i] = N
+        x = solution(σ_R)
+        return x.E, x.L, x.solid
+    end
+    return above, rate -> solution(rate).melt
+end
+
+
+"""
     solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c) -> NamedTuple
 
-Love numbers (tidal `kT`, load `kL`; frequency x segment), heating profiles (frequency x layer) and heating maps
+Parts of the segments in the tidal Love number of the planet, `kT`, and their own load Love numbers, `kL` (frequency x
+segment), heating profiles (frequency x layer) and heating maps
 (frequency x lat x lon x layer: shear, bulk, Darcy, friction, drag) of every segment and frequency (S4), each segment
 solved by its model (`assign_segments`), with the optional Love number cap and energy rescaling. `spec` holds the
 modes `nmk`, frequencies `σ_range`, Hansen coefficients `X_hansen` and the eccentricity `ecc`. The maps have the
@@ -513,10 +578,11 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
     efficiency_seg = c.efficiency   # Rayleigh drag efficiency, at the core only
     interp_previous = false         # the segment below is interp: its top is finished with this segment
     solve_idx, rep = distinct_modes(nmk, σ_range)
+    pairs_of = melt_pairs(segments, is_seg, models, p, b, N_σ)
 
-    # loop over segments
+    # loop over segments, the solid of a pair before its melt
     for (iseg, seg) in pairs(segments)
-        s = segment_slices(p, b, mod, c, iseg, seg, is_seg, models[iseg])
+        s = (; segment_slices(p, b, mod, c, iseg, seg, is_seg, models[iseg])..., pair = pairs_of[iseg])
         eff = efficiency_seg
 
         # Veitchii and models with tables on solve all modes of the segment in one call (solve_spectrum!); the others
@@ -583,30 +649,31 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
     iseg, i0, i1 = s.iseg, s.i_start, s.i_end
     μc, κc = s.μc[:, iss], s.κc[:, iss]
     μ_core, κ_core = mod.μ_core[iss], mod.κ_core[iss]
+    above, below = pair_links(s.pair, iss, model, σ, c.sigma_R, n_i)
     if model == "none"
         out.kT[iss, iseg], out.kL[iss, iseg] = 0., 0.
 
     # solid models
     elseif model == "solid0d"
-        out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid0d(σ, μc, s.r, b.M_enc[i1], b.R; n=n_i)
+        out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid0d(σ, μc, s.r, b.M_enc[i1], b.R; n=n_i, above=above)
     elseif model == "solid1d"
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d(
             σ, s.ρ, s.r, s.η, μc, κc, b.R, b.m_core, b.ρ_core, μ_core, κ_core;
             ncalc=c.ncalc, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms,
-            optimize_scales=c.optimize_scales)
+            optimize_scales=c.optimize_scales, above=above)
     elseif model == "solid1d-relax"
         out.prf[iss, i0:i1], out.mμ[iss, :, :, i0:i1], out.mκ[iss, :, :, i0:i1],
         out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d_relax(
             σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, μ_core, κ_core;
             dr_min=c.dr_min, dr_max=c.dr_max, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms,
-            optimize_scales=c.optimize_scales, patch=s.patch)
+            optimize_scales=c.optimize_scales, patch=s.patch, above=above)
     elseif model == "solid1d-mush"
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d_mush(
             σ, s.ρ, s.ρl, s.r, s.η, μc, κc, s.κdc[:, iss], s.ϕ, s.α[:, iss], s.K, b.R, b.m_core, b.ρ_core,
             μ_core, κ_core;
             ncalc=c.ncalc, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms, visc_l=c.visc_l,
             bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
-            optimize_scales=c.optimize_scales)
+            optimize_scales=c.optimize_scales, above=above)
     elseif model == "solid1d-mush-relax"
         out.prf[iss, i0:i1], out.mμ[iss, :, :, i0:i1], out.mκ[iss, :, :, i0:i1], out.ml[iss, :, :, i0:i1],
         out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d_mush_relax(
@@ -614,18 +681,18 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
             b.ρ_core, μ_core, κ_core;
             dr_min=c.dr_min, dr_max=c.dr_max, n=n_i, m=m_i, core=c.core, inertial_terms=c.inertial_terms,
             visc_l=c.visc_l, bulk_liq=p.κl_prf[i0:i1], porosity_thresh=c.porosity_thresh,
-            optimize_scales=c.optimize_scales, patch=s.patch)
+            optimize_scales=c.optimize_scales, patch=s.patch, above=above)
     elseif model == "solid1d-equil-relax"
         # equilibrium (fully relaxed) tide, no heating
         out.kT[iss, iseg], out.kL[iss, iseg] = run_solid1d_equil_relax(
             σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, μ_core, κ_core;
             dr_min=c.dr_min, dr_max=c.dr_max, n=n_i, m=m_i, core=c.core,
-            optimize_scales=c.optimize_scales, patch=s.patch)
+            optimize_scales=c.optimize_scales, patch=s.patch, above=above)
 
     # fluid models
     elseif model == "fluid0d"
         out.prf[iss, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_fluid0d(σ, s.ρ, s.r, s.ρ_ratio, b.R;
-                                                          n=n_i, sigma_R=c.sigma_R, g_top=Float64(s.g[end]))
+                                                          n=n_i, sigma_R=c.sigma_R, g_top=Float64(s.g[end]), below=below)
     elseif model == "fluid1d"
         # bottom heating maps: the top layer of the segment below, or zero at the core
         if iseg > 1
@@ -638,7 +705,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
         out.mf[iss, :, :, i0:i1], out.md[iss, :, :, i0:i1], out.kT[iss, iseg], out.kL[iss, iseg] = run_fluid1d(
             σ, s.ρ, s.r, s.η, s.ρ_ratio, P_b, b.R; n=n_i, sigma_R=c.sigma_R, sigma_inf=c.sigma_R_inf,
             sigma_R_prf=c.sigma_R_prf, H_R=c.H_R, efficiency=efficiency_seg, visc_l=c.visc_l,
-            g_top=Float64(s.g[end]))
+            g_top=Float64(s.g[end]), below=below)
     elseif model == "fluid1d-relax"
         # whole column, core to surface; it classifies the layers itself (visc_fluid)
         if abs(σ) < 1e-18
@@ -725,88 +792,12 @@ end
 # ---- stacking the segments ----------------------------------------------------------------------------------------
 
 """
-    stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ) -> knms_total
+    stack_segments(kT) -> Vector
 
-Total Love number of the planet from the segment Love numbers, from the surface down (S5). A solid segment under a
-fluid one is loaded by it: its heating and maps are scaled by the load distribution factor, and its tidal and load
-Love numbers combine as kT + (1 + kL) k_above (`is_loaded`); other neighbours add their Love numbers. Out-of-range factors and
-passivity violations fall back to the homogeneous incompressible load Love number kL = -2/3 (n - 1) kT.
+Tidal Love number of the planet per frequency (S5): the sum of the parts of the segments `kT` (frequency x segment), from
+the surface down. The load of a melt on the solid below it is already in their parts (`melt_pairs`).
 """
-function stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
-    knms_T, knms_L = out.kT, out.kL
-    knms_total = copy(knms_T[:, end])   # top segment
-    for iseg in reverse(1:length(segments)-1)
-        i_start, _ = is_seg[iseg]
-        i_end_ini = last(is_seg[end])   # the loaded segment scales the whole stack above it
-        load = is_loaded(segments[iseg], segments[iseg+1])
-
-        # never reached with fluid1d-relax (one segment). In the mush phase the factor is negative for most modes of
-        # a solid-fluid layering, so the fallback below is in regular use
-        if load
-            for i in 1:N_σ
-                # load distribution factor (1e-40 avoids division by zero)
-                knms_L_seg = knms_L[i, iseg]
-                factor = 1 + (imag(knms_L_seg * knms_total[i])) / (imag(knms_T[i, iseg]) + imag(knms_total[i]) + 1e-40)
-
-                if factor < 0. || factor > 1.1
-                    # unstable load Love number near singular surface systems: use the homogeneous incompressible
-                    # limit at this frequency, unclamped, so that heating and Im k2 stay consistent
-                    n_i = nmk[i][1]
-                    knms_L_seg = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
-                    factor_raw = factor
-                    factor = 1 + (imag(knms_L_seg * knms_total[i])) / (imag(knms_T[i, iseg]) + imag(knms_total[i]) + 1e-40)
-                    @warn "Load distribution factor out of range for frequency index $i and segment $iseg (factor=$factor_raw). Using the incompressible-homogeneous-sphere knms_L; recomputed factor=$factor." maxlog=10
-                end
-
-                knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_seg) * knms_total[i]
-
-                # passivity: -sign(σ) Im k2 >= 0 (a body cannot gain energy from the tide)
-                if sign(σ_range[i]) * imag(knms_total_candidate) > 0
-                    n_i = nmk[i][1]
-                    knms_L_approx = -2.0/3.0 * (n_i - 1) * knms_T[i, iseg]
-                    knms_total_candidate = knms_T[i, iseg] + (1.0 + knms_L_approx) * knms_total[i]
-                    @warn "Passivity violated at frequency index $i, segment $iseg (sigma=$(σ_range[i])). Using the incompressible-homogeneous-sphere knms_L estimate for this frequency only." maxlog=10
-                end
-                # the heating of the loaded segment and the stack above it becomes the tidal work of the Love number
-                # that is kept (the factor above unless a fallback replaced knms_L_seg or the candidate)
-                if !iszero(σ_range[i])
-                    work = imag(knms_T[i, iseg]) + imag(knms_total[i])
-                    target = imag(knms_total_candidate)
-                    if iszero(work) && !iszero(target)
-                        throw(DomainError(work, "Cancelling segment powers cannot supply the loaded tidal work"))
-                    end
-                    factor = iszero(work) ? 1.0 : target / work
-                end
-                # scale the heating of the loaded segment and the ones above it
-                out.prf[i, i_start:i_end_ini] .*= factor
-                out.mμ[i, :, :, i_start:i_end_ini] .*= factor
-                out.mκ[i, :, :, i_start:i_end_ini] .*= factor
-                out.ml[i, :, :, i_start:i_end_ini] .*= factor
-                out.mf[i, :, :, i_start:i_end_ini] .*= factor
-                out.md[i, :, :, i_start:i_end_ini] .*= factor
-
-                knms_total[i] = knms_total_candidate
-            end
-        else
-            for i in 1:N_σ
-                knms_total[i] = knms_T[i, iseg] + knms_total[i]
-            end
-        end
-    end
-    return knms_total
-end
-
-
-"""
-    is_loaded(lower, upper) -> Bool
-
-Whether segment `lower` is loaded by the fluid segment `upper` above it: `lower` contains solid and no fluid (a solid
-or a merged solid+mush segment), `upper` is fluid.
-"""
-function is_loaded(lower::AbstractString, upper::AbstractString)
-    phases = split(lower, "+")
-    return "solid" in phases && !("fluid" in phases) && upper == "fluid"
-end
+stack_segments(kT) = Vector(foldr(+, eachcol(kT)))
 
 
 """

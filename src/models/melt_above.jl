@@ -1,0 +1,178 @@
+# A melt above a solid: the solid carries the pressure of the melt, and the melt moves over a floor that rises and falls
+# with the solid. Love number of the two together and the heat of each.
+
+module melt_above
+
+    include("../constants.jl")
+    using .constants
+
+    using LinearAlgebra
+    using StaticArrays
+
+    export couple, melt_equations, layer_solution, with_floor
+
+    # Gauss-Legendre points and weights on (0, 1), for the friction integral of one layer
+    const QUADRATURE = let n = 16
+        E = eigen(SymTridiagonal(zeros(n), [i / sqrt(4i^2 - 1) for i in 1:n-1]))
+        collect(zip((E.values .+ 1) ./ 2, E.vectors[1, :] .^ 2))
+    end
+
+
+    """
+        with_floor(r, ρ) -> (r, ρ)
+
+    Add a very thin layer with the density at the lower boundary of a melt, from a straight line through its two lowest
+    layers. A layer has its mean density down to its lower boundary, so without the thin layer half a density step is
+    missing where the melt presses on the solid. One layer alone stays as it is.
+
+    # Arguments
+    - `r::Vector{Float64}`              : Boundaries of the layers, from bottom to top [m].
+    - `ρ::Vector{Float64}`              : Density of the layers [kg m^-3].
+    """
+    function with_floor(r::Vector{Float64}, ρ::Vector{Float64})
+        length(ρ) == 1 && return r, ρ
+        ρ_floor = ρ[1] + (ρ[1] - ρ[2]) * (r[2] - r[1]) / (r[3] - r[1])
+        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ_floor; ρ]
+    end
+
+
+    """
+        layer_solution(χ, H, β, l) -> (χ, H)
+
+    Solution of dχ/dl = -H, dH/dl = -β χ - H at `l` = ln(r / r_bottom) from its values at the bottom of a layer. `β` is
+    n(n+1) ν, with ν as in [`couple`](@ref).
+    """
+    function layer_solution(χ, H, β, l)
+        κ = sqrt(0.25 + β)
+        c, s = exp(-l / 2) * cosh(κ * l), exp(-l / 2) * sinh(κ * l) / κ
+        return c * χ + s * (χ / 2 - H), c * H - s * (H / 2 + β * χ)
+    end
+
+
+    """
+        melt_equations(N, melt, σ, σ_R, n) -> (rows, P, friction)
+
+    Equations of [`couple`](@ref) for the unknowns x = (E, L, χ_a). Each `rows[i]` is a linear form of x: the load on
+    the solid and the pressure at the surface of the melt are 0, and the third form is the tide from outside, 2n + 1. `P`
+    is the form of the potential at the surface. `friction` holds weights and forms: the friction heat of the melt is
+    proportional to the sum of weight times |form|^2, the integral of ρ Im(ν) |χ|^2 dr.
+    """
+    function melt_equations(N::NTuple{4,ComplexF64}, melt::NamedTuple, σ::Float64, σ_R::Float64, n::Int)
+        k, h, k_L, h_L = N
+        r, ρ, a = melt.r, melt.ρ, melt.r[1]
+        G4, s2, static = 4π * G, σ^2, iszero(σ)
+        ν_melt = static ? 1.0 + 0im : σ / (σ - im * σ_R)
+        g = (melt.g * a^2 .+ G4 / 3 .* [0; cumsum(ρ .* diff(r .^ 3))]) ./ r .^ 2
+
+        E, L, C = SVector{3,ComplexF64}(1, 0, 0), SVector{3,ComplexF64}(0, 1, 0), SVector{3,ComplexF64}(0, 0, 1)
+        load_factor = G4 * a * ρ[1] / ((2n + 1) * g[1])
+        P, S = (1 + k) * E + (1 + k_L) * L, h * E + h_L * L
+        load = L / load_factor - P + C + S
+        outer = E + L + load_factor * S             # potential at a of everything above the solid
+        D = n * outer - (n + 1) * (P - outer)       # r dΦ/dr just above a
+        χ, H = C, s2 * a / g[1] * S
+        friction = Tuple{Float64,SVector{3,ComplexF64}}[]
+        for j in eachindex(ρ)
+            ν = melt.frozen[j] ? 0.0im : ν_melt
+            β, thickness = n * (n + 1) * ν, log(r[j+1] / r[j])
+            for (x, w) in QUADRATURE
+                l = x * thickness
+                weight = w * thickness * r[j] * exp(l) * ρ[j] * imag(ν)
+                iszero(weight) || push!(friction, (weight, layer_solution(χ, H, β, l)[1]))
+            end
+            χ, H = layer_solution(χ, H, β, thickness)
+            growing = ((n + 1) * P + D) / (2n + 1) * (r[j+1] / r[j])^n
+            decaying = (n * P - D) / (2n + 1) * (r[j] / r[j+1])^(n + 1)
+            P, D = growing + decaying, n * growing - (n + 1) * decaying
+
+            # density step at r[j+1]: its relief z follows the pressure, at the top of a frozen part the matter
+            top = j == lastindex(ρ)
+            matter = !static && melt.frozen[j] && !(top || melt.frozen[j+1])
+            z = matter ? H / (s2 * r[j+1]) : (P - χ) / g[j+1]
+            D -= G4 * r[j+1] * (ρ[j] - (top ? 0.0 : ρ[j+1])) * z
+            if top
+                surface = static ? C : H - s2 * r[end] * z
+                return (load, surface, D + (n + 1) * P), P, friction
+            end
+            t = ρ[j] / ρ[j+1]
+            if matter
+                χ = (1 - t) * (P - g[j+1] * z) + t * χ
+            else
+                H = t * H + (1 - t) * s2 * r[j+1] * z
+            end
+        end
+    end
+
+
+    """
+        couple(N, melt, σ, σ_R, n) -> (solid, melt, E, L)
+
+    Tide of a solid of radius a below a melt with its surface at b, for a unit tidal potential of degree `n` and
+    frequency `σ` at the radius R of the planet.
+
+    The solid enters with its Love numbers k, h (tide) and k', h' (load). The potential E from outside and the load L of
+    the melt act on it, and give the potential P and g_a times the relief S at its surface,
+
+        P = (1 + k) E + (1 + k') L,   S = h E + h' L,   L = 4πG a ρ_1 / ((2n+1) g_a) (P - χ_a - S).
+
+    In a melt layer, with χ = Φ - p/ρ (Φ potential, p pressure), radial displacement x and friction on the horizontal
+    flow only,
+
+        r dχ/dr = -H,   r dH/dr = -n(n+1) ν χ - H,   H = σ² r x,   ν = σ / (σ - i σ_R),
+
+    and Φ is harmonic. A density step follows a surface of constant pressure with the relief z = (Φ - χ) / g; χ and
+    ρ (x - z) are continuous there. A frozen layer (a mush without a model of its own) has ν = 0, and the upper boundary
+    of a frozen part moves with the matter, z = x. At zero frequency χ = 0.
+
+    The heat of the solid is the work of the two forces on it, -(a/b) Im[(E + L)* (k E + k' L) - L* S], the heat of the
+    melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
+
+    # Arguments
+    - `N::NTuple{4,ComplexF64}`         : Love numbers (k, h, k', h') of the solid at its own radius.
+    - `melt::NamedTuple`                : `r` boundaries of the layers from a to b [m], `ρ` densities [kg m^-3], `frozen`
+                                          layers, `g` gravity at a [m s^-2], `R` planet radius [m].
+    - `σ::Float64`                      : Forcing frequency [rad s^-1].
+    - `σ_R::Float64`                    : Rayleigh friction rate of the melt [s^-1].
+    - `n::Int`                          : Degree, 2 or higher.
+
+    # Returns
+    - `solid`, `melt`                   : Parts of the solid and of the melt in the tidal Love number of the planet. The
+                                          imaginary part of each is minus its heat, in units of (2n+1) R σ / (8πG). The
+                                          real part belongs to the two together and stands with the melt.
+    - `E`, `L`                          : Amplitudes of the tide and of the load on the solid.
+    """
+    function couple(N::NTuple{4,ComplexF64}, melt::NamedTuple, σ::Float64, σ_R::Float64, n::Int)
+        n >= 2 || throw(DomainError(n, "a melt above a solid needs the degree n >= 2"))
+        abs(σ) < 1e-18 && (σ = 0.0)
+        rows, P, friction = melt_equations(N, melt, σ, σ_R, n)
+        largest = maximum.(abs, rows)
+        M = Matrix(transpose(reduce(hcat, rows ./ largest)))
+        rhs = [0, 0, (2n + 1) / largest[3]]
+        # static: with a relaxed solid of the density of the melt E and L are not unique, k is
+        x = SVector{3}(iszero(σ) ? pinv(M; rtol=1e-13) * rhs : M \ rhs)
+        value(form) = transpose(form) * x
+        k_total = value(P) - 1
+
+        k, h, k_L, h_L = N
+        a, b = melt.r[1], melt.r[end]
+        E, L = x[1], x[2]
+        heat_solid = iszero(σ) || all(isreal, N) ? 0.0 :
+                     -a / b * imag(conj(E + L) * (k * E + k_L * L) - conj(L) * (h * E + h_L * L))
+        heat_melt = isempty(friction) ? 0.0 :
+                    4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
+
+        # the heat of the solid can miss the sign of σ only by the error of its Love numbers and by round-off
+        slack = a / b * (abs(E * L) * abs(k_L - k + h) + 1e-12 * (abs(E) + abs(L)) * sum(abs, N) * (abs(E) + abs(L)))
+        sign(σ) * heat_solid >= -slack ||
+            throw(DomainError(heat_solid, "the solid below the melt gives energy to the tide at $σ rad/s"))
+        sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
+        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + slack + 1e-12 * abs(k_total + 1) ||
+            throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k at $σ rad/s"))
+
+        # the tide at b is weaker than at R by (b/R)^n
+        q = b / melt.R
+        return (solid = complex(0.0, -heat_solid) * q^(2n + 1),
+                melt = complex(real(k_total), -heat_melt) * q^(2n + 1), E = E * q^n, L = L * q^n)
+    end
+
+end

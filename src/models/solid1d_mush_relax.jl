@@ -938,12 +938,13 @@ module solid1d_mush_relax
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
     - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
+    - `full_load::Bool=false`           : Whether to return the load solution at every grid point, like the tidal one.
 
     # Returns
     - `y_t::Matrix{ComplexF64}`         : 8xN matrix of the solution at all radial grid points, where N is the number of radial layers. Each column corresponds to a radial grid point, and each row corresponds to a state variable (displacements, stresses, potential).
-    - `y_l::Matrix{ComplexF64}`         : 8x1 matrix of the solution at the surface for the load problem.
+    - `y_l::Matrix{ComplexF64}`         : 8x1 matrix of the solution at the surface for the load problem, or 8xN with `full_load`.
     """    
-    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, ρₗ::Vector{prec}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηₗ::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8)
+    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, ρₗ::Vector{prec}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηₗ::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8, full_load::Bool=false)
 
         # solve radial system to get surface solution and recursion matrices
         yN_t, yN_l, R, S, Y8, transitions = solve_radial_system(r, ρ, g, μ, K, ω, ρₗ, Kl, Kd, α, ηₗ, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, svd_floor=svd_floor)
@@ -954,17 +955,21 @@ module solid1d_mush_relax
 
         # allocate as 8 x N matrix
         y_t = zeros(T, 8, Nr)
-        y_l = zeros(T, 8, 1)
+        N_load = full_load ? Nr : 1
+        y_l = zeros(T, 8, N_load)
 
         # embed the surface solution; a solid surface returns the 6-vector (U, V, Phi, X, Y, Psi),
         # which occupies slots 1, 2, 3, 5, 6, 7 of the 8-vector (P and W in slots 4 and 8 are zero)
         slots = M == 8 ? (1:8) : [1, 2, 3, 5, 6, 7]
         y_t[slots, Nr] = yN_t
-        y_l[slots, 1]  = yN_l
+        y_l[slots, end] = yN_l
 
         # back-substitution
         for i in Nr-1:-1:1
             y_t[:, i] = R[i] * y_t[:, i+1]        
+        end
+        for i in N_load-1:-1:1
+            y_l[:, i] = R[i] * y_l[:, i+1]
         end
 
         # reorder y-functions to standard ordering (U, V, X, Y, phi, psi, P, W)
@@ -975,7 +980,9 @@ module solid1d_mush_relax
         for i in 1:Nr
             y_t[:, i] = S * y_t[:, i]
         end
-        y_l[:, 1] = S * y_l[:, 1]
+        for i in 1:N_load
+            y_l[:, i] = S * y_l[:, i]
+        end
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)

@@ -369,12 +369,13 @@ module solid1d_relax
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
     - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
+    - `full_load::Bool=false`           : Whether to return the load solution at every grid point, like the tidal one.
 
     # Returns
     - `y_t::Matrix{ComplexF64}`         : 6xN matrix of the solution at all radial grid points, where N is the number of radial layers. Each column corresponds to a radial grid point, and each row corresponds to a state variable (displacements, stresses, potential).
-    - `y_l::Matrix{ComplexF64}`         : 6x1 matrix of the solution at the surface for the load problem.
+    - `y_l::Matrix{ComplexF64}`         : 6x1 matrix of the solution at the surface for the load problem, or 6xN with `full_load`.
     """
-    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8)
+    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8, full_load::Bool=false)
 
         # solve radial system to get surface solution and recursion matrices
         yN_t, yN_l, R, S = solve_radial_system(r, ρ, g, μ, K, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, svd_floor=svd_floor)
@@ -384,23 +385,29 @@ module solid1d_relax
 
         # allocate as 6 x N matrix 
         y_t = Matrix{T}(undef, 6, Nr)
-        y_l = Matrix{T}(undef, 6, 1)
+        N_load = full_load ? Nr : 1
+        y_l = Matrix{T}(undef, 6, N_load)
 
         # solve outer  (tides)
         y_t[:, Nr] = yN_t
         # solve outer (load)
-        y_l[:, 1] = yN_l
+        y_l[:, end] = yN_l
 
         # back-substitution
         for i in Nr-1:-1:1
             y_t[:, i] = R[i] * y_t[:, i+1]
+        end
+        for i in N_load-1:-1:1
+            y_l[:, i] = R[i] * y_l[:, i+1]
         end
 
         # scale the solution back to physical units
         for i in 1:Nr
             y_t[:, i] = S * y_t[:, i]
         end
-        y_l[:, 1] = S * y_l[:, 1]
+        for i in 1:N_load
+            y_l[:, i] = S * y_l[:, i]
+        end
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)

@@ -21,7 +21,7 @@ for name in interiors()
     segments(x)   = (s = Obliqua.get_layers(x.p.r, x.labels; min_frac = x.c.min_frac); Obliqua.assign_segments(s[4], s[5], x.c))
     solver(x)     = Obliqua.solve_segments(x.segs, x.is_seg, x.models, (nmk = x.nmk, σ_range = x.σ, X_hansen = x.X, ecc = e),
                                            x.N, x.p, x.b, x.mod, x.c)
-    stacking(x, out) = Obliqua.stack_segments!(out, x.segs, x.is_seg, x.nmk, x.σ, x.N)
+    stacking(out) = Obliqua.stack_segments(out.kT)
     clamps(x, k)  = (k = [Obliqua.cap_lovenumber(k[i], x.nmk[i][1]) for i in 1:x.N]; Obliqua.passivity_clamp!(k, x.σ, x.N); k)
     output(x, out, k) = Obliqua.output_spectrum(out, k, x.nmk, x.σ, x.X, x.N, x.segs, x.is_seg, x.p, x.b, x.c, a.S_mass, a.sma)
 
@@ -34,7 +34,7 @@ for name in interiors()
         is_seg, segs, models = segments(x)
         x = (; x..., is_seg, segs, models)
         out = solver(x)
-        k = stacking(x, deepcopy(out))
+        k = stacking(out)
     catch err
         @error "bench: the stages do not run on this version" err      # every case below then records its own error
     end
@@ -46,9 +46,7 @@ for name in interiors()
     bench_case(_ -> rheology(x), "rheology", case; results = m -> Dict("im_mu" => Float64(sum(imag, m.μc))))
     bench_case(_ -> segments(x), "segments", case; evals = 100, results = r -> Dict("segments" => length(r[2])))
     bench_case(_ -> solver(x), "solver", case; results = r -> Dict("im_kT" => sum(abs ∘ imag, r.kT)))
-    # the stacking scales the heating in place, so it gets a copy
-    bench_case(r -> stacking(x, r), "stacking", case; setup = () -> deepcopy(out),
-               results = r -> Dict("im_k" => sum(abs ∘ imag, r)))
+    bench_case(_ -> stacking(out), "stacking", case; evals = 1000, results = r -> Dict("im_k" => sum(abs ∘ imag, r)))
     bench_case(_ -> clamps(x, k), "clamps", case; evals = 1000, results = r -> Dict("im_k" => sum(abs ∘ imag, r)))
     bench_case(_ -> output(x, out, k), "output", case; results = r -> Dict("power_W" => r[2]))
 end
