@@ -4,24 +4,13 @@
 The final steps involve collecting the Lovenumbers and heating, and
 applying the corresponding scalings to the normalized quantities.
 
-The Lovenumbers can be combined using the following relation
-
-```math 
-k_n(\sigma) = k_{n}^{(\mathrm{solid})}(\sigma) + \bigl[1 + k'_{n}(\sigma)\bigr]\,k_{n}^{(\mathrm{fluid})}(\sigma).
-```
-
-Note that this relation implicitly assumes a solid interior covered by a
-fluid magma ocean. For our purposes this assumption is fine. In the
-special case where there is a subsurface fluid-like magma ocean, we may
-include a correction (see Farhat 2025) due to a lithosphere. However, if
-the subsurface magma ocean occurs deep in the mantle, it may be better
-modeled using the solid formalism. More appropriate would be to use of
-the "solid1d-mush" models as it accounts also for pore pressure in
-partial melts. I have not yet encountered a case with a fluid-like deep
-subsurface magma ocean. Despite this, it should be noted that in this
-extreme scenario the model will likely not be able to properly represent
-dissipation in the fluid, since there is currently no way to properly
-combine the Lovenumbers.
+The Lovenumber of the planet is the sum of the parts of its segments.
+A melt and the solid below it are solved together, because the melt
+presses on the solid and the solid moves the floor of the melt. Each of
+the two then has its own part with its own heat. The page
+[Melt above a solid](melt_on_solid.md) explains this. A solid lid above
+a melt is not coupled to it. For a deep melt layer below a thick solid,
+use a whole-column model (`fluid1d-relax`).
 
 Next we shall construct the global heating profile and bulk heating. For
 the latter we require the imaginary part of the global tidal Lovenumber
@@ -87,6 +76,11 @@ the black box tides models. The global heating follows from
 
 $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 
+The 1D models obtain $\tilde{H}$ from a sum over colatitude in steps of
+20 degrees that gives the poles no weight. With `enforce_ec = true` the
+total heat does not depend on this sum, and the heat of a single layer
+changes by at most 0.7 % in a solid mantle at $e = 0.05$.
+
 Finally, in both spectrum cases, the heating rates can be integrated
 across the forcing frequency domain 
 
@@ -100,10 +94,8 @@ $$H = \int H(\sigma) d\sigma$$
 sum, given the discrete finite set of forcing frequencies.) The
 resulting heating profile and global heating rates can be (and should
 be!) compared through integration of the radial heating profile. They
-should match for any surface load Lovenumber $k'_n(\sigma)$: the
-heating of a loaded solid segment and of all segments above it is scaled
-such that its volume integral is the tidal work of the combined
-Lovenumber. With `enforce_ec = true`, `run_tides` stops if the two rates
+should match: the heating of each segment has the volume integral of the
+tidal work of its part of the Lovenumber. With `enforce_ec = true`, `run_tides` stops if the two rates
 differ by more than a fraction of $10^{-10}$. With `enforce_ec = false`,
 a difference from the numerical error of the tidal models can remain.
 For coupling to orbital dynamics we also return

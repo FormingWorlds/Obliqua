@@ -63,5 +63,5 @@ core-inertia-aware solver.
 #### 6. Reading out the answer
 
 - [Surface Loading](@ref) — turning surface boundary conditions into
-  tidal and load Love numbers, and how the solid and fluid contributions
-  are currently combined into one global $k_n$.
+  tidal and load Love numbers, and how a melt and the solid below it
+  are combined into one global $k_n$.

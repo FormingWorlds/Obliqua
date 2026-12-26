@@ -48,6 +48,13 @@ The load Love number represents the response to a surface mass load:
 
 $$k_n^L = -\frac{1}{1 + \mu^*_n}$$
 
+#### Displacement ($h_n^T$, $h_n^L$)
+Gravity at the surface times the radial displacement, for a unit potential:
+
+$$h_n^T = \frac{2n+1}{3}\,k_n^T, \qquad h_n^L = \frac{2n+1}{3}\,k_n^L$$
+
+A melt above the solid needs them for the motion of its floor ([Surface Loading](@ref)).
+
 ---
 
 ### Function Documentation

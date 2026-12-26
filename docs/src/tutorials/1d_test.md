@@ -173,17 +173,17 @@ At this point, the function will return several outputs in the terminal:
 [ Info: Using configuration 'Earth'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
 [ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.880751961950589e14
-[ Info: Obtained bulk heating: 2.880751961950589e14
+[ Info: Expected bulk heating: 1.50609245125785e14
+[ Info: Obtained bulk heating: 1.50609245125785e14
 ```
 
 First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 
-![alt text](panels/1d.png)
+![Imaginary part of the Love number k2 of the solid mantle, the mush and the melt against the forcing frequency, for the Earth.](panels/1d.png)
 
-Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is dominant at low frequencies, while the fluid contribution is dominant at high frequencies. This is the expected behaviour for a partially molten Earth. In addition, we observe high frequency resonances in the tidal response.
+Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is dominant at low frequencies, while the fluid contribution is dominant at high frequencies. This is the expected behaviour for a partially molten Earth. The melt and the solid are solved [together](../explanation/melt_on_solid.md), and the mush between them moves with the solid. In addition, we observe high frequency resonances in the tidal response.
 
 
 

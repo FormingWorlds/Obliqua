@@ -39,6 +39,9 @@ the eigenvalue of the nth degree spherical harmonic, and
 \tilde{\sigma} = \sigma - i \sigma_R.
 ```
 
+This formula holds for a melt on a rigid floor, and Obliqua uses it when no solid model lies below the melt.
+Above a solid, `fluid0d` and `fluid1d` take the Love number of the melt from the solution for the two together ([Melt above a solid](../explanation/melt_on_solid.md)).
+
 ### Radially resolved dissipation
 
 Given that there is no consensus on where in a fluid layer most tidal energy is dissipated, we provide several parameterized radial dissipation profiles. These profiles represent different physical assumptions about how turbulent mixing, wave breaking, or viscous damping distribute tidal energy with depth. The available profiles should be interpreted as idealized parameterizations of where energy is dissipated within the fluid layer.

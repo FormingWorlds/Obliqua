@@ -80,7 +80,7 @@ makedocs(
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
         ],
-        "Validation" => ["Melt flow" => "validation/porous.md"],
+        "Validation" => ["Melt flow" => "validation/porous.md", "Melt above a solid" => "validation/melt_on_solid.md"],
         "Reference" => [
             "Overview" => "reference/index.md",
             "Bibliography" => "reference/bibliography.md",
@@ -110,6 +110,7 @@ makedocs(
             "4 - Post-processing" => "explanation/post_proc.md",
             "5 - Stabilization techniques" => "explanation/stabilize.md",
             "6 - Frequency tables" => "explanation/frequency_tables.md",
+            "7 - Melt above a solid" => "explanation/melt_on_solid.md",
         ],
         "Development" => "development.md",
         "Related codes" => "ecosystem.md",

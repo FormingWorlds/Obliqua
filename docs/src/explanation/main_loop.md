@@ -83,7 +83,12 @@ $k = m$.
 The cut-off bounds the weight, not the heating itself: if
 $\mathrm{Im}[k_n]$ peaks at a frequency in the tail (a resonance), the
 heating left out can exceed $\varepsilon$ of the total. A smaller
-`hansen_tail_tol` widens $K$.
+`hansen_tail_tol` widens $K$. For a synchronous planet with an
+eccentricity below about $2.5 \times 10^{-4}$ all heating modes fall
+below the default tolerance and the tidal heat is zero; it would be less
+than about $10^{-5}$ of the heat at $e = 0.1$. Between
+$2.5 \times 10^{-4}$ and $2.5 \times 10^{-3}$ at least 87 % of the heat
+is kept.
 
 For testing convenience Obliqua includes three modes: "full",
 "adaptive" and "legacy" (LovePy-compatible). In principle, one should use "full" to test the tidal
@@ -147,9 +152,9 @@ Maxwell modulus. All formulas are on the [Rheology](@ref) page.
    frequencies run on the Julia threads (`julia -t N`, `src/driver.jl`), with BLAS on one thread meanwhile, so the
    result does not depend on the number of threads or CPUs. Veitchii, and fluid1d-relax with `tables = true`, solve
    the whole spectrum of their segment in one call ([Frequency tables](@ref)).
-5. **Stacking** (`stack_segments!`, `check_lovenumbers`, `passivity_clamp!`, `src/segments.jl`): the total Love number
-   from the segments. A segment that contains solid and no fluid, under a fluid segment, is loaded by it (load Love
-   numbers); other neighbours add their Love numbers. A total that is NaN or infinite stops the run with an error that
+   A melt and the solid below it are solved together ([Melt above a solid](melt_on_solid.md)).
+5. **Stacking** (`stack_segments`, `check_lovenumbers`, `passivity_clamp!`, `src/segments.jl`): the total Love number
+   is the sum of the parts of the segments. A total that is NaN or infinite stops the run with an error that
    names the row, the mode and the frequency. The total is then checked for passivity.
 6. **Output** (`src/output.jl`): forcing amplitudes, tidal power per mode, heating profile, netCDF file. Angular
    heating maps are kept only when a model returns them or `store_3D` is set.

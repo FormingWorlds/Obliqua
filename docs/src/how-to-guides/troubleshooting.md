@@ -20,3 +20,10 @@ unset LD_LIBRARY_PATH
 export LD_LIBRARY_PATH=""
 ```
 If this does not help, it's possible that you are using a Julia distribution provided by your system package manager. It's important that you only use Julia distributed from the official website.
+
+### The Love numbers of the solid below the melt break k' = k - h
+A melt above a solid needs the load Love numbers of the solid, and these obey ``k'_n = k_n - h_n``.
+The shooting solvers `solid1d` and `solid1d-mush` can break this rule in soft or porous layers, and the run then stops.
+Set `module_solid` to `solid1d-relax`, or to `solid1d-mush-relax` for a porous solid.
+If the relaxation solver itself stops, use smaller cells (`dr_min` and `dr_max`).
+See [Melt above a solid](../explanation/melt_on_solid.md).

@@ -100,6 +100,7 @@ Obliqua/
 │   ├── 📂 models/
 │   │   ├── 📄 fluid0d.jl
 │   │   ├── 📄 fluid1d_relax.jl
+│   │   ├── 📄 melt_above.jl
 │   │   ├── 📄 solid0d.jl
 │   │   ├── 📄 solid1d_equil_relax.jl
 │   │   ├── 📄 solid1d_mush_relax.jl
@@ -168,6 +169,8 @@ Obliqua/
 │   ├── 📄 test_helper.jl
 │   ├── 📄 test_interfaces.jl
 │   ├── 📄 test_interior.jl
+│   ├── 📄 test_melt_above.jl
+│   ├── 📄 test_melt_column.jl
 │   ├── 📄 test_mush_interfaces.jl
 │   ├── 📄 test_obliqua.jl
 │   ├── 📄 test_output.jl
@@ -225,6 +228,7 @@ The models, in `models/` (one module each):
 - `models/solid1d_mush_relax.jl`: 1D solid porovisco-elastic model using relaxation based solver.
 - `models/solid1d_equil_relax.jl`: 1D solid equilibrium tide model using relaxation based solver.
 - `models/fluid0d.jl`: 0D fluid model.
+- `models/melt_above.jl`: A melt and the solid below it as one system.
 - `models/fluid1d_relax.jl`: 1D non-rotating model of the whole interior as one column of solid, mush and fluid layers, using a relaxation based solver.
 
 ```@raw html

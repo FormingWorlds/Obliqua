@@ -16,6 +16,10 @@ Melini, D., Saliby, C. and Spada, G. (2022).
 [*On computing viscoelastic Love numbers for general planetary models: the ALMA3 code*](https://doi.org/10.1093/gji/ggac263).
 Geophysical Journal International, 231, 1502-1517.
 
+Takeuchi, H. and Saito, M. (1972).
+[*Seismic Surface Waves*](https://doi.org/10.1016/B978-0-12-460811-5.50010-6).
+Methods in Computational Physics: Advances in Research and Applications, 11, 217-295.
+
 ### Melt transport
 
 McKenzie, D. (1984).
@@ -29,6 +33,14 @@ Sundberg, M. and Cooper, R. F. (2010).
 Philosophical Magazine, 90(20), 2817-2840.
 
 ### Fluid tides
+
+Beuthe, M. (2015).
+[*Tides on Europa: The membrane paradigm*](https://doi.org/10.1016/j.icarus.2014.10.027).
+Icarus, 248, 109-134.
+
+Beuthe, M. (2016).
+[*Crustal control of dissipative ocean tides in Enceladus and other icy moons*](https://doi.org/10.1016/j.icarus.2016.08.009).
+Icarus, 280, 278-299.
 
 Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T. and Laskar, J. (2025).
 [*Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth-Moon System*](https://doi.org/10.3847/1538-4357/ad9b93).

@@ -41,7 +41,7 @@ Since the tidal forcing consists of a discrete set of frequencies, the total hea
 *   **Radial Heating Profile:** $H(r) = \sum_{\sigma} H(r, \sigma)$
 *   **Total Global Heating:** $H = \sum_{\sigma} H(\sigma)$
 
-> **Consistency Check:** The volume integration of the radial profile $H(r)$ should match the global heating rate $H$, provided the surface load Love number $k'_n(\sigma)$ remains small compared to unity ($k'_n \ll 1$).
+> **Consistency Check:** The volume integration of the radial profile $H(r)$ should match the global heating rate $H$.
 
 ### Outputs for Orbital Dynamics
 In addition to the heating rates, `Obliqua` returns the complex tidal Love numbers $k_n(\sigma)$ and their corresponding forcing frequencies $\sigma$. these are required for calculating tidal torques and the long-term orbital evolution of the system.

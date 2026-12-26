@@ -16,7 +16,7 @@ For a given degree $n$, the boundary conditions for the state vector components 
 | **$y_4(R)$** (Tangential Stress) | $0$ | $0$ | $\tau_n$ | $0$ |
 | **$y_6(R)$** (Potential Stress) | $\frac{2n+1}{R} U_n$ | $4\pi G \zeta_n$ | $0$ | $0$ |
 
-No $y_5$ term appears in the third row: in Obliqua's convention $y_6$ is already Takeuchi & Saito's (1972) combined "potential stress" variable, whose own radial equation has no coupling back to $y_5$, so the surface condition is a direct statement about $y_6(R)$ alone (see [Solid-Phase](@ref) for the underlying motion matrix).
+No $y_5$ term appears in the third row: in Obliqua's convention $y_6$ is already the combined "potential stress" variable of [Takeuchi and Saito (1972)](bibliography.md#Viscoelastic-tides), whose own radial equation has no coupling back to $y_5$, so the surface condition is a direct statement about $y_6(R)$ alone (see [Solid-Phase](@ref) for the underlying motion matrix).
 
 By expressing a surface mass load $\zeta_n$ as an equivalent external potential $U'$, where $\zeta_n = \frac{2n + 1}{4 \pi G R} U'_n$, the system simplifies to:
 
@@ -37,26 +37,62 @@ Setting $U=1$ allows us to determine the intrinsic response of the planet; the f
 
 ---
 
-### Global Potential and Layer Coupling
-The total distortion potential of the planet, $U_n^D$, can be constructed by combining the responses to different forcings:
+### Melt above a solid
+The page [Melt above a solid](../explanation/melt_on_solid.md) explains the physics; this section gives the equations.
 
-$$U_n^D = k_n^T + (1+k_n^L)U_n^L + K_n^P U_n^P$$
+A solid of radius ``a`` has a melt above it with its surface at ``b`` (``b = R`` without a lid).
+With ``g_a`` the gravity at ``a``, the numbers ``k, h, k', h'`` of the solid are its tidal and load Love numbers of degree ``n`` at its own surface.
+``h`` is ``g_a`` times the radial displacement for a unit potential.
+The solid feels the potential ``E`` from outside and the load ``L`` of the melt.
+The potential ``P`` at its surface and ``g_a`` times its relief, ``S``, are
 
-Where:
-*   $U_n^L$: Potential due to surface mass-loading (e.g., a magma ocean or ice sheet).
-*   $U_n^P$: Potential due to surface pressure (e.g., atmospheric loading).
+```math
+P = (1 + k)\,E + (1 + k')\,L, \qquad S = h\,E + h'\,L .
+```
 
-#### Current Implementation
-Currently, `Obliqua` couples the solid and fluid responses to calculate a **Global Tidal Love Number** $k_n$ using the following recursive form:
+In the melt, let ``\chi = \Phi - p/\rho``, with ``\Phi`` the potential, ``p`` the pressure change and ``\rho`` the density of the layer.
+Friction with the rate ``\sigma_R`` acts on the horizontal flow.
+At the frequency ``\sigma``, with ``\xi_r`` the radial displacement of the melt,
 
-$$k_n = k^T_n + (1 + k^L_n) k_n^{T, \text{(fluid)}}$$
+```math
+r\,\frac{d\chi}{dr} = -H, \qquad r\,\frac{dH}{dr} = -n(n+1)\,\nu\,\chi - H, \qquad H = \sigma^2 r\,\xi_r, \qquad \nu = \frac{\sigma}{\sigma - i\sigma_R},
+```
 
-In this formulation:
-1.  $k^T_n$ and $k^L_n$ are the tidal and load Love numbers of the **solid mantle** only.
-2.  $k_n^{T, \text{(fluid)}}$ represents the response of the fluid layer.
-3.  The term $(1 + k^L_n)$ accounts for how the solid interior deforms under the weight of the fluid's own tidal response.
+and ``\Phi`` is harmonic in a layer.
+The pressure of the melt on the solid gives the load, with ``\rho_1`` the density at the floor:
 
-While additional corrections for atmospheric pressure or specialized crustal rheologies (Andrade/Maxwell) are not yet active, the framework is designed to incorporate these by calculating the respective pressure and loading Love numbers which are already implemented in the solver.
+```math
+L = \frac{4\pi G a \rho_1}{(2n+1)\,g_a}\,\bigl(P - \chi_a - S\bigr), \qquad H_a = \frac{\sigma^2 a}{g_a}\,S .
+```
+
+A density step in the melt follows a surface of constant pressure, with the relief ``(\Phi - \chi)/g``.
+There ``\chi`` and ``\rho\,[\xi_r - (\Phi - \chi)/g]`` are continuous.
+At the surface ``b`` the pressure is zero and ``\xi_r = (\Phi - \chi)/g``.
+The unit tide outside the planet closes the system for ``E``, ``L`` and ``\chi_a``, and ``k_n = \Phi(b) - 1``.
+At zero frequency ``\chi = 0``.
+
+Each layer has its mean density down to its lower boundary, so half a density step is missing where the melt presses on the solid.
+A very thin first layer with the density at the floor, from a straight line through the two lowest layers, adds it.
+
+A mush without a tidal model of its own (`interp`, `none`) is a layer with ``\nu = 0`` below the melt, and its upper boundary moves with the matter.
+
+#### Heat of the two parts
+In units of ``-\mathrm{Im}\,k_n`` the heat of the solid and of the melt is
+
+```math
+-\frac{a}{b}\,\mathrm{Im}\bigl[(E + L)^{*}(k E + k' L) - L^{*} S\bigr]
+\qquad \text{and} \qquad
+\frac{4\pi G\,n(n+1)}{(2n+1)\,b\,\sigma^2} \int_a^b \rho\,\mathrm{Im}(\nu)\,|\chi|^2\,dr .
+```
+
+Their sum is ``-\mathrm{Im}\,k_n``.
+The parts of the segments in ``k_n`` (`knms_T` in the output file) have these values as imaginary parts.
+The real part of ``k_n`` belongs to the two together, and the file holds it in the part of the melt.
+Below a lid, the parts and heats have the factor ``(b/R)^{2n+1}``, since the tide at ``b`` is weaker than at ``R``.
+
+#### Other neighbours
+All other segments add their Love numbers: a lid above a melt, and a mush.
+A load by the pressure of an atmosphere is not part of the model.
 
 ---
 
@@ -64,4 +100,10 @@ While additional corrections for atmospheric pressure or specialized crustal rhe
 
 ```@docs
 Obliqua.solid1d.common.get_surface_bc!
+Obliqua.melt_above.couple
+Obliqua.melt_above.melt_equations
+Obliqua.melt_above.layer_solution
+Obliqua.melt_above.with_floor
+Obliqua.melt_pairs
+Obliqua.pair_links
 ```
