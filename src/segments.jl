@@ -493,7 +493,8 @@ end
 For every segment the melt and solid pair it belongs to, or `nothing`. The floor of a melt (fluid0d or fluid1d) is the
 segment with a solid model below it, directly or through a mush without its own tide (interp or none), which moves with
 the solid as a frozen layer. A solid lid above a melt is not in the pair. The fields of a pair are the `melt` layers for
-`melt_above.couple` and the Love numbers (k, h, k', h') of the solid per frequency, `numbers`.
+`melt_above.couple`, the Love numbers (k, h, k', h') of the solid per frequency, `numbers` (NaN before it is solved), and
+what to do when they are wrong, `advice`.
 """
 function melt_pairs(segments, is_seg, models, p, b, N_σ)
     pairs_of = Vector{Any}(nothing, length(segments))
@@ -504,33 +505,33 @@ function melt_pairs(segments, is_seg, models, p, b, N_σ)
         r, ρ, frozen = [p.r[is_seg[below][2]+1]], Float64[], Bool[]
         for j in below+1:i
             i0, i1 = is_seg[j]
-            r_j, ρ_j = melt_above.with_floor(p.r[i0:i1+1], p.ρ[i0:i1])
+            r_j, ρ_j = melt_above.with_floor(Float64.(p.r[i0:i1+1]), Float64.(p.ρ[i0:i1]))
             append!(r, r_j[2:end])
             append!(ρ, ρ_j)
             append!(frozen, fill(j < i, length(ρ_j)))
         end
         melt = (r = r, ρ = ρ, frozen = frozen, g = b.g[is_seg[below][2]], R = b.R)
-        pairs_of[below] = pairs_of[i] = (melt = melt, numbers = Vector{NTuple{4,ComplexF64}}(undef, N_σ))
+        relax = models[below] * "-relax"
+        advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $(models[below])" : "use smaller cells (dr_min, dr_max)"
+        numbers = fill(ntuple(_ -> complex(NaN), 4), N_σ)
+        pairs_of[below] = pairs_of[i] = (melt = melt, numbers = numbers, advice = advice)
     end
     return pairs_of
 end
 
 
 """
-    pair_links(pair, i, model, σ, σ_R, n) -> (above, below)
+    pair_links(pair, i, σ, σ_R, n) -> (above, below)
 
 Functions that link the two solutions of a `pair` (`melt_pairs`) at the frequency index `i`. The solid calls `above` with
 its Love numbers (k, h, k', h') and gets the tide and the load on it and its part of the total; the melt calls `below` with
-its friction rate and gets its part. Both are `nothing` without a pair. Wrong Love numbers of the solid stop the run with
-the advice to use the relaxation version of `model`, or smaller cells.
+its friction rate and gets its part. Both are `nothing` without a pair.
 """
-function pair_links(pair, i, model, σ, σ_R, n)
+function pair_links(pair, i, σ, σ_R, n)
     pair === nothing && return nothing, nothing
-    relax = model * "-relax"
-    advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $model" : "use smaller cells (dr_min, dr_max)"
-    solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, σ, Float64(rate), n; advice)
+    solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, Float64(σ), Float64(rate), n; advice=pair.advice)
     function above(N)
-        pair.numbers[i] = N
+        pair.numbers[i] = ComplexF64.(N)
         x = solution(σ_R)
         return x.E, x.L, x.solid
     end
@@ -634,7 +635,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
     iseg, i0, i1 = s.iseg, s.i_start, s.i_end
     μc, κc = s.μc[:, iss], s.κc[:, iss]
     μ_core, κ_core = mod.μ_core[iss], mod.κ_core[iss]
-    above, below = pair_links(s.pair, iss, model, σ, c.sigma_R, n_i)
+    above, below = pair_links(s.pair, iss, σ, c.sigma_R, n_i)
     if model == "none"
         out.kT[iss, iseg], out.kL[iss, iseg] = 0., 0.
 

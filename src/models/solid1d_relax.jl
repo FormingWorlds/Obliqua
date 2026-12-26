@@ -385,8 +385,7 @@ module solid1d_relax
 
         # allocate as 6 x N matrix 
         y_t = Matrix{T}(undef, 6, Nr)
-        N_load = full_load ? Nr : 1
-        y_l = Matrix{T}(undef, 6, N_load)
+        y_l = Matrix{T}(undef, 6, full_load ? Nr : 1)
 
         # solve outer  (tides)
         y_t[:, Nr] = yN_t
@@ -394,19 +393,13 @@ module solid1d_relax
         y_l[:, end] = yN_l
 
         # back-substitution
-        for i in Nr-1:-1:1
-            y_t[:, i] = R[i] * y_t[:, i+1]
-        end
-        for i in N_load-1:-1:1
-            y_l[:, i] = R[i] * y_l[:, i+1]
+        for y in (y_t, y_l), i in size(y, 2)-1:-1:1
+            y[:, i] = R[i] * y[:, i+1]
         end
 
         # scale the solution back to physical units
-        for i in 1:Nr
-            y_t[:, i] = S * y_t[:, i]
-        end
-        for i in 1:N_load
-            y_l[:, i] = S * y_l[:, i]
+        for y in (y_t, y_l), i in axes(y, 2)
+            y[:, i] = S * y[:, i]
         end
 
         # convert to ComplexF64

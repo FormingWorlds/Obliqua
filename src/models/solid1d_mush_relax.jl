@@ -955,8 +955,7 @@ module solid1d_mush_relax
 
         # allocate as 8 x N matrix
         y_t = zeros(T, 8, Nr)
-        N_load = full_load ? Nr : 1
-        y_l = zeros(T, 8, N_load)
+        y_l = zeros(T, 8, full_load ? Nr : 1)
 
         # embed the surface solution; a solid surface returns the 6-vector (U, V, Phi, X, Y, Psi),
         # which occupies slots 1, 2, 3, 5, 6, 7 of the 8-vector (P and W in slots 4 and 8 are zero)
@@ -965,11 +964,8 @@ module solid1d_mush_relax
         y_l[slots, end] = yN_l
 
         # back-substitution
-        for i in Nr-1:-1:1
-            y_t[:, i] = R[i] * y_t[:, i+1]        
-        end
-        for i in N_load-1:-1:1
-            y_l[:, i] = R[i] * y_l[:, i+1]
+        for y in (y_t, y_l), i in size(y, 2)-1:-1:1
+            y[:, i] = R[i] * y[:, i+1]
         end
 
         # reorder y-functions to standard ordering (U, V, X, Y, phi, psi, P, W)
@@ -977,11 +973,8 @@ module solid1d_mush_relax
         y_l = y_l[Y8, :]
         
         # scale the solution back to physical units
-        for i in 1:Nr
-            y_t[:, i] = S * y_t[:, i]
-        end
-        for i in 1:N_load
-            y_l[:, i] = S * y_l[:, i]
+        for y in (y_t, y_l), i in axes(y, 2)
+            y[:, i] = S * y[:, i]
         end
 
         # convert to ComplexF64

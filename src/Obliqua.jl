@@ -412,17 +412,18 @@ module Obliqua
 
 
     """
-        with_melt(above, y_T, y_L, k_T, h_T, k_L, h_L, ratio) -> (y, k_T, amplitude)
+        with_melt(above, y_T, y_L, k_T, k_L, g_top, ratio) -> (y, k_T, scale_factor)
 
-    Solution of a solid that its heat is computed from. Without a melt above (`above` is nothing) this is the tidal
+    Solution of a 1D solid that its heat is computed from. Without a melt above (`above` is nothing) this is the tidal
     solution `y_T`, and the heat gets the factor `ratio` (planet radius over radius of the solid). With a melt,
     `above((k_T, h_T, k_L, h_L))` gives the amplitudes E of the tide and L of the load on the solid and its part in the
-    Love number of the planet: the solution is E y_T + L y_L, and its heat needs no factor. h is the gravity at the top of
-    the solid times the radial displacement for a unit potential.
+    Love number of the planet: the solution is E y_T + L y_L, and its heat needs no factor. h is the gravity `g_top` at the
+    top of the solid [m s^-2] times the radial displacement for a unit potential.
     """
-    function with_melt(above, y_T, y_L, k_T, h_T, k_L, h_L, ratio)
+    function with_melt(above, y_T, y_L, k_T, k_L, g_top, ratio)
         above === nothing && return y_T, k_T, ratio
-        E, L, k_part = above(ComplexF64.((k_T, h_T, k_L, h_L)))
+        h_T, h_L = g_top * y_T[1, end, end], g_top * y_L[1, end, end]       # the first element of the solution at the top
+        E, L, k_part = above((k_T, h_T, k_L, h_L))
         return E .* y_T .+ L .* y_L, k_part, 1.0
     end
 
@@ -469,7 +470,7 @@ module Obliqua
 
         # get kn Lovenumbers
         kn_T, kn_L, h_T, h_L = solid0d.compute_solid_lovenumbers(μc_mean, mass_tot, R, n)
-        above === nothing || ((_, _, kn_T) = above((kn_T, h_T, kn_L, h_L)))
+        above === nothing || (kn_T = above((kn_T, h_T, kn_L, h_L))[3])
 
         return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
@@ -574,9 +575,7 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
         
-        g_top = g[end, end]
-        y, kn_T, amplitude = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, g_top * tidal_solution_T[1, end, end],
-                                       kn_L, g_top * tidal_solution_L[1, end, end], R / maximum(r))
+        y, kn_T, scale_factor = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, kn_L, g[end, end], R / maximum(r))
 
         # Get profile power output (W m-3), converted to W/kg
         Eμ, Eκ = solid1d.get_heating_profile(y, rr, ρ, g, μc, κc, n, omega; grid=grid, lay=nothing)
@@ -585,7 +584,7 @@ module Obliqua
         Eκ_tot, _ = Eκ   # compaction  (W), (W/m3)
 
         # Renormalization factor
-        power_prf = (Eμ_tot .+ Eκ_tot) .* amplitude # Compute total volumetric heating (W/m3)
+        power_prf = (Eμ_tot .+ Eκ_tot) .* scale_factor # Compute total volumetric heating (W/m3)
 
         return Float64.(power_prf), ComplexF64(kn_T), ComplexF64(kn_L)
     end
@@ -689,8 +688,7 @@ module Obliqua
         # Love numbers
         kn_T = y_t[5, end] - 1
         kn_L = y_l[5, end] - 1
-        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, end],
-                                            R / maximum(r))
+        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, kn_L, g_grid[end], R / maximum(r))
 
         # heating profile
         Eμ_tot, Eκ_tot = solid1d_relax.get_heating_profile(
@@ -859,9 +857,7 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
 
-        g_top = g[end, end]
-        y, kn_T, amplitude = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, g_top * tidal_solution_T[1, end, end],
-                                       kn_L, g_top * tidal_solution_L[1, end, end], R / maximum(r))
+        y, kn_T, scale_factor = with_melt(above, tidal_solution_T, tidal_solution_L, kn_T, kn_L, g[end, end], R / maximum(r))
 
         # Get profile power output (W m-3), converted to W/kg
         Eμ, Eκ, El = solid1d_mush.get_heating_profile(y,
@@ -874,7 +870,7 @@ module Obliqua
         El_tot, _ = El   # fluid       (W), (W/m3)
 
         # Renormalization factor
-        power_prf = (Eμ_tot .+ Eκ_tot .+ El_tot) .* amplitude # Compute total volumetric heating (W/m3)
+        power_prf = (Eμ_tot .+ Eκ_tot .+ El_tot) .* scale_factor # Compute total volumetric heating (W/m3)
 
         return Float64.(power_prf), ComplexF64(kn_T), ComplexF64(kn_L)
     end
@@ -1018,8 +1014,7 @@ module Obliqua
         # Love numbers
         kn_T = y_t[5, end] - 1
         kn_L = y_l[5, end] - 1
-        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, end],
-                                            R / maximum(r))
+        y_t, kn_T, scale_factor = with_melt(above, y_t, y_l, kn_T, kn_L, g_grid[end], R / maximum(r))
 
         # heating profile
         Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(
@@ -1130,7 +1125,7 @@ module Obliqua
         # Love numbers
         kn_T = y_t[5, end] - 1
         kn_L = y_l[5, 1]   - 1
-        above === nothing || ((_, _, kn_T) = above((kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, 1])))
+        above === nothing || (kn_T = above((kn_T, g_grid[end] * y_t[1, end], kn_L, g_grid[end] * y_l[1, end]))[3])
 
         return kn_T, kn_L
     end

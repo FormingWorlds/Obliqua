@@ -21,18 +21,20 @@ module melt_above
     """
         with_floor(r, ρ) -> (r, ρ)
 
-    Add a very thin layer with the density at the lower boundary of a melt, from a straight line through its two lowest
-    layers. A layer has its mean density down to its lower boundary, so without the thin layer half a density step is
-    missing where the melt presses on the solid. One layer alone stays as it is.
+    Add a very thin layer with the density at the lower boundary of a melt. A layer has its mean density down to its lower
+    boundary, so without the thin layer half a density step is missing where the melt presses on the solid. The slope of
+    the density is that between the two lowest layers, or the one above it if it is smaller, as at a step of the
+    composition. One layer alone, or a density that does not fall with height, stays as it is.
 
     # Arguments
     - `r::Vector{Float64}`              : Boundaries of the layers, from bottom to top [m].
     - `ρ::Vector{Float64}`              : Density of the layers [kg m^-3].
     """
     function with_floor(r::Vector{Float64}, ρ::Vector{Float64})
-        length(ρ) == 1 && return r, ρ
-        ρ_floor = ρ[1] + (ρ[1] - ρ[2]) * (r[2] - r[1]) / (r[3] - r[1])
-        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ_floor; ρ]
+        slope(i) = 2 * (ρ[i] - ρ[i+1]) / (r[i+2] - r[i])
+        lowest = minimum(slope, 1:min(2, length(ρ) - 1); init=Inf)
+        0 < lowest < Inf || return r, ρ
+        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ[1] + lowest * (r[2] - r[1]) / 2; ρ]
     end
 
 
@@ -128,14 +130,17 @@ module melt_above
     melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
 
     Two properties of `N` are checked on the solution, because an unstable solver breaks them: k' = k - h, which holds for
-    every solid, and a heat that is not negative. An error in k' has no effect where the load is small.
+    every solid, and a heat that is not negative. The error of the potential at the floor from k' must be below 1e-3 of
+    the tide and the load on the solid. A negative heat below 1e-6 of the work of the forces is round-off and counts as 0.
+
+    Derivation: docs/src/reference/surface-loading.md, "Melt above a solid".
 
     # Arguments
     - `N::NTuple{4,ComplexF64}`         : Love numbers (k, h, k', h') of the solid at its own radius.
     - `melt::NamedTuple`                : `r` boundaries of the layers from a to b [m], `ρ` densities [kg m^-3], `frozen`
                                           layers, `g` gravity at a [m s^-2], `R` planet radius [m].
     - `σ::Float64`                      : Forcing frequency [rad s^-1].
-    - `σ_R::Float64`                    : Rayleigh friction rate of the melt [s^-1].
+    - `σ_R::Float64`                    : Rayleigh friction rate of the melt, 0 or larger [s^-1].
     - `n::Int`                          : Degree, 2 or higher.
 
     # Keyword Arguments
@@ -149,6 +154,7 @@ module melt_above
     """
     function couple(N::NTuple{4,ComplexF64}, melt::NamedTuple, σ::Float64, σ_R::Float64, n::Int; advice::String="")
         n >= 2 || throw(DomainError(n, "a melt above a solid needs the degree n >= 2"))
+        0 <= σ_R < Inf || throw(DomainError(σ_R, "the friction rate of a melt must be finite and not negative"))
         wrong(what) = throw(DomainError(N, "the Love numbers (k, h, k', h') of the solid below the melt $what at $σ rad/s: $advice"))
         all(isfinite, N) || wrong("are not finite")
         abs(σ) < 1e-18 && (σ = 0.0)
@@ -170,14 +176,14 @@ module melt_above
                     4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
 
         # error of the potential at the floor from k', and of the work from it and from round-off
-        broken = abs(L * (k_L - k + h))
-        broken <= 1e-2 * (abs(E) + abs(L)) || wrong("break k' = k - h")
-        size = a / b * (abs(E) + abs(L))^2 * sum(abs, N)
-        slack = a / b * abs(E) * broken + 1e-12 * (size + abs(k_total + 1))
+        load_error = abs(L * (k_L - k + h))
+        load_error <= 1e-3 * (abs(E) + abs(L)) || wrong("break k' = k - h")
+        work_scale = a / b * (abs(E + L) * abs(k * E + k_L * L) + abs(L) * abs(h * E + h_L * L))
+        round_off = 1e-12 * (a / b * (abs(E) + abs(L))^2 * sum(abs, N) + abs(k_total + 1))
+        slack = a / b * abs(E) * load_error + round_off
         abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + slack ||
             throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k at $σ rad/s"))
-        # the 1D solvers leave a heat of either sign of about 1e-8 of the Love numbers
-        sign(σ) * heat_solid >= -slack - 1e-6 * size || wrong("give energy to the tide")
+        sign(σ) * heat_solid >= -slack - 1e-6 * work_scale || wrong("give energy to the tide")
         sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
 
         # the tide at b is weaker than at R by (b/R)^n
