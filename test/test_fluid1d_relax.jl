@@ -758,13 +758,13 @@ cplx1(v) = complex(v[1], v[2])
         @test_throws ArgumentError Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc,
                                                      visc ./ (phi .+ 1e-15), shear, bulk, bulkd,
                                                      fill(bulk_l, 2), phi, perm, cfg)
-        # a one-phase solver does not read the two-phase profiles: zeros (a one-phase rheology) run without a warning
-        # and give the same Love numbers as a positive melt modulus
+        # a one-phase solver does not read the two-phase profiles: zeros (a one-phase rheology) give no message about them
+        # and the same Love numbers as a positive melt modulus. The one warning is about the mush without a model.
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-relax"
         run_one(kl, kd) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, visc ./ (phi .+ 1e-15),
                                             shear, bulk, kd, kl, phi, perm, cfg)
         out_pos = run_one(fill(bulk_l, length(rho)), bulkd)
-        out_nil = @test_logs min_level=Logging.Warn run_one(zeros(length(rho)), zeros(length(rho)))
+        out_nil = @test_logs (:warn, r"no tidal model") min_level=Logging.Warn run_one(zeros(length(rho)), zeros(length(rho)))
         @test out_nil[5] == out_pos[5]
         @test out_nil[2] == out_pos[2]
         cfg["orbit"]["obliqua"]["module_solid"] = "solid1d-mush-relax"
