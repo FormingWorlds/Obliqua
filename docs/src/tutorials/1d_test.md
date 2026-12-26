@@ -173,8 +173,8 @@ At this point, the function will return several outputs in the terminal:
 [ Info: Using configuration 'Earth'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
 [ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
-[ Info: Expected bulk heating: 1.506092451826438e14
-[ Info: Obtained bulk heating: 1.506092451826438e14
+[ Info: Expected bulk heating: 1.5060924518165388e14
+[ Info: Obtained bulk heating: 1.5060924518165394e14
 ```
 
 First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should match the expected value for zero-dimensional and one-dimensional models, because `enforce_ec = true` scales the heating profile to the tidal work.
