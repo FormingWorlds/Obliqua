@@ -223,13 +223,17 @@ Maxwell, Andrade, Burgers and Sundberg-Cooper are elements in series, so their c
 - **Burgers** adds a Kelvin-Voigt element (a spring ``\mu/\Delta`` in parallel with a dashpot ``\eta_K``) in series with the Maxwell body. `kelvin_delta` sets ``\Delta``, the compliance of the element relative to ``1/\mu`` (default 0.2), and `kelvin_eta_ratio` sets ``\eta_K/\eta`` (default 0.02), which gives the relaxation time ``\tau_K = \Delta\eta_K/\mu``. Between the two times (``\tau_K \ll 1/\sigma \ll \tau_M``) the modulus sits on the relaxed plateau ``\mu/(1+\Delta)``, and the element adds a Debye peak to the loss compliance at ``\sigma\tau_K = 1``, of height ``\Delta/(2\mu)``.
 - **Sundberg-Cooper** combines both terms: Andrade background with a Kelvin-Voigt peak ([Sundberg and Cooper, 2010](bibliography.md#Viscoelastic-laws)), using the same three parameters.
 
-With a finite viscosity, all four are fully relaxed at ``\sigma = 0`` and in a layer with zero viscosity (``\tilde\mu = 0``). With an infinite viscosity, Maxwell, Burgers and Sundberg-Cooper are elastic at every frequency. For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade.
+With a finite viscosity, all four are fully relaxed at ``\sigma = 0`` and in a layer with zero viscosity (``\tilde\mu = 0``). With an infinite viscosity, all four are elastic at every frequency (``\tilde\mu = \mu``). For ``\Delta = 0`` Burgers reduces exactly to Maxwell and Sundberg-Cooper to Andrade.
 
 #### Models in parallel and limits
 
 - **Voigt** (`"voigt"`, Kelvin-Voigt solid): spring and dashpot in parallel, ``\tilde\mu = \mu + \mathrm{i}\sigma\eta``. Elastic at ``\sigma = 0``, increasingly viscous at high frequency.
 - **Newton** (`"newton"`, Newtonian fluid): ``\tilde\mu = \mathrm{i}\sigma\eta``; ``\mu`` is not used.
 - **Elastic** (`"elastic"`, equivalent to `"none"`): ``\tilde\mu = \mu``, no dissipation. This is useful as a dissipation-free limit for testing and for isolating the elastic part of the tidal response.
+
+Voigt and Newton have no finite modulus in a layer with infinite viscosity.
+`solid0d` then takes the whole planet as rigid: the Love numbers of all modes with ``\sigma \neq 0`` are 0, and a mode with ``\sigma = 0`` stops the run with an error.
+`solid1d` and `solid1d-relax` stop with an error at ``\sigma \neq 0``.
 
 Every model satisfies ``\tilde\mu(-\sigma) = \overline{\tilde\mu(\sigma)}``, so negative forcing frequencies give the same dissipation.
 
