@@ -35,8 +35,11 @@ function layered_planet(kind, a, b, η, η_mush, lighter; n_melt=60)
     return (r = r, ρ = ρ, η = [η, η_mush, 1.][part], μ = [6.6e10, 1e9, 10.][part], K = K, part = part)
 end
 
-"""Re k2 and the heat of the solid, the mush and the melt in units of -Im k2, for `models` = (solid, mush, melt)."""
-function column_tide(c, models; mush_is_solid=true, dr=(300, 3000))
+"""
+Re k2 and the heat of the solid, the mush and the melt in units of -Im k2, for `models` = (solid, mush, melt). `porous` is
+the porosity of the mush, the bulk modulus of its drained frame [Pa] and its permeability [m2].
+"""
+function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(0., 1e11, 0.))
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     ob["module_solid"], ob["module_mushy"], ob["module_fluid"] = models
@@ -49,12 +52,13 @@ function column_tide(c, models; mush_is_solid=true, dr=(300, 3000))
     ob["solid"]["dr_min"], ob["solid"]["dr_max"] = dr
     ob["solid"]["inertial_terms"] = whole
     merge!(ob["fluid"], Dict("sigma_R" => 1e-4, "sigma_R_inf" => 1e-4, "efficiency" => 1., "sigma_R_prf" => "uniform",
-                             "visc_fluid" => 1e10, "slip" => "freeslip"))
-    N = length(c.ρ)
+                             "visc_fluid" => 1e10, "slip" => "freeslip", "pores" => "closed"))
+    N, mush = length(c.ρ), c.part .== 2
+    ϕ, Kd = porous[1] .* mush .+ (porous[1] > 0) .* (c.part .== 3), ifelse.(mush, porous[2], c.K)
     return mktempdir() do dir
         cfg["params"]["out"]["path"] = dir
-        H, _, _, _, k = Obliqua.run_tides(1e-5, 1e-5, 0.1, 1.5e10, 1.99e30, c.ρ, c.ρ, c.r, c.η, fill(1e30, N), c.μ, c.K, c.K,
-                                          fill(1e10, N), zeros(N), zeros(N), cfg)
+        H, _, _, _, k = Obliqua.run_tides(1e-5, 1e-5, 0.1, 1.5e10, 1.99e30, c.ρ, c.ρ, c.r, c.η, fill(1e30, N), c.μ, c.K, Kd,
+                                          fill(1e10, N), ϕ, porous[3] .* mush, cfg)
         heat = H .* c.ρ .* diff(c.r .^ 3)
         share(p) = -imag(only(k)) * sum(heat[c.part.==p]; init=0.) / sum(heat)
         return [real(only(k)), share(1), share(2), share(3)]
@@ -88,6 +92,17 @@ end
             pair = column_tide(layered_planet("mush", x.planet...), ("solid1d-relax", "none", "fluid0d"); mush_is_solid=false)
             @test iszero(pair[3])
             @test agrees(pair, x.column, (re = 0.03, im = 0.05, heat = 0.25))
+        end
+    end
+
+    @testset "porous mush below the melt" begin
+        # the solid solver with melt in the pores of the mush, and no flow through the floor of the melt
+        for porous in ((0.2, 8e10, 1e-5), (0.1, 7e10, 1e-5))
+            c = layered_planet("uni", 0.8, 0.9, 1e19, 1e15, 0.1)
+            pair = column_tide(c, ("solid1d-mush-relax", "solid1d-mush-relax", "fluid0d"); mush_is_solid=false, porous)
+            column = column_tide(c, ntuple(_ -> "fluid1d-relax", 3); porous)
+            @test pair[1] ≈ column[1] rtol=1e-3
+            @test all(isapprox.(pair[2:4], column[2:4]; rtol=0.01))
         end
     end
 

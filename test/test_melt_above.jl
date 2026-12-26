@@ -59,7 +59,7 @@ Returns the Love number `k`, the heat of each layer in units of -Im k, `heat`, t
 and the heating maps, `maps`.
 """
 function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mush="none", fluid="fluid0d", core=ρ[1],
-                  enforce=false, ϕ=0.2, ζ=1e30, material_k="elastic", solid_from=5e13, options...)
+                  enforce=false, ζ=1e30, material_k="elastic", solid_from=5e13, options...)
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     ob["module_solid"], ob["module_mushy"], ob["module_fluid"] = solid, mush, fluid
@@ -77,7 +77,7 @@ function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mus
     N, ω = length(ρ), abs(σ)
     melt, mushy = [l == 'f' for l in labels], [l == 'm' for l in labels]
     visc = [l == 'f' ? 1. : l == 'm' ? min(η, 1e10) : η for l in labels]
-    porosity = melt .+ (occursin("mush", mush) ? ϕ : 0.) .* mushy
+    porosity = melt .+ (occursin("mush", mush) ? 0.2 : 0.) .* mushy
     ρl = [p == 1 ? x : 0.95x for (p, x) in zip(porosity, ρ)]
     return mktempdir() do dir
         cfg["params"]["out"]["path"] = dir
@@ -94,9 +94,9 @@ function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mus
 end
 
 """Love number and the heat of the solid and of the melt for a homogeneous Maxwell solid below a uniform melt, `pair_run`."""
-function two_layers(n, a, ρs, ρm, μ, η, σ, σR; nl=8, R=6.4e6, options...)
-    r = vcat(range(0.2a, a, length=5), range(a, R, length=nl + 1)[2:end])       # core and solid of one material
-    x = pair_run("ssss" * "f"^nl, r, [fill(ρs, 4); fill(ρm, nl)], μ, η, σ; n=n, σR=σR, options...)
+function two_layers(n, a, ρs, ρm, μ, η, σ, σR)
+    r = vcat(range(0.2a, a, length=5), range(a, RP, length=9)[2:end])           # core and solid of one material
+    x = pair_run("ssss" * "f"^8, r, [fill(ρs, 4); fill(ρm, 8)], μ, η, σ; n=n, σR=σR)
     return x.k, sum(x.heat[1:4]), sum(x.heat[5:end])
 end
 
@@ -303,6 +303,14 @@ end
     end
 end
 
+@testset "Frozen mush at zero frequency" begin
+    # the equilibrium tide: a mush without a model takes part in it like the melt
+    N, r, ρ = sphere(2, 0.8RP, 4500., 6e10), [0.8, 0.85, 1] .* RP, [4300., 3800.]
+    x, y = (MA.couple(N, melt_on(4500., r, ρ; n_frozen), 0., 1e-4, 2) for n_frozen in (0, 1))
+    @test x.melt ≈ y.melt rtol=1e-12
+    @test all(iszero, (heats(x)..., heats(y)...))
+end
+
 @testset "Static melt of the density of a relaxed solid" begin
     # the floor cannot be seen: two of the unknowns are not unique, the Love number is that of the homogeneous body
     for n in (2, 3), ρ in (4500., 4500. - 1e-6, 4499.)
@@ -333,6 +341,14 @@ end
     r, ρ = MA.with_floor([1., 3., 4.], [10., 7.])
     @test r ≈ [1, 1 + 2e-6, 3, 4] && ρ ≈ [12, 10, 7]
     @test MA.with_floor([1., 3.], [10.]) == ([1., 3.], [10.])
+    # a density step just above the lowest layer: the slope of the layers above it; no slope without a density that
+    # falls with height
+    @test MA.with_floor([1., 2., 3., 4.], [10., 7., 6.8])[2] ≈ [10.1, 10, 7, 6.8]
+    @test MA.with_floor([1., 2., 3., 4.], [10., 9.8, 7.])[2] ≈ [10.1, 10, 9.8, 7]
+    for ρ in ([10., 11., 7.], [10., 9., 12.], [10., 30.], [10., 10.])
+        r = collect(1.:length(ρ)+1)
+        @test MA.with_floor(r, ρ) == (r, ρ)
+    end
 end
 
 @testset "Random columns" begin
@@ -363,6 +379,9 @@ end
     @test_throws "are not finite at 1.0e-5 rad/s: do this" solve((k, h, NaN, h_L))
     @test_throws "give energy to the tide at 1.0e-5 rad/s: do this" solve(conj.(good))
     @test_throws "n >= 2" solve(good; n=1)
+    for σR in (-1e-4, NaN, Inf)
+        @test_throws "friction rate" MA.couple(good, melt, 1e-5, σR, 2)
+    end
     # a floor that yields to any load carries none: k' has no effect
     @test solve((k, h, 1.1k_L, 1e6 * h_L)).solid ≈ solve((k, h, k_L, 1e6 * h_L)).solid rtol=1e-2
     # a negative heat below the error of a 1D solver is zero
@@ -423,10 +442,23 @@ end
         @test x.parts[2] ≈ pair_run("s"^20 * "f"^6, r, ρ, 6e10, η, σ; solid="solid1d-relax", core=core).parts[2] rtol=1e-3
         @test -imag(x.parts[1]) > 0
     end
+    # melt in the pores of the upper layers: shear, compaction and the flow through the pores
+    r, ρ = planet(; b=0.85RP, n_solid=16, n_mush=4)
+    x = pair_run("s"^16 * "m"^4 * "f"^6, r, ρ, 6e10, 1e17, σ; solid="solid1d-mush-relax", mush="solid1d-mush-relax", core=core)
+    @test length(x.parts) == 2 && maximum(x.maps[3][17:20]) > 0
+    @test sum(x.heat[1:20]) ≈ -imag(x.parts[1]) rtol=0.02
+    @test sum(x.heat[21:26]) ≈ -imag(x.parts[2]) rtol=1e-6
     # the equilibrium tide has no heat in the solid, and the melt over it dissipates
+    r, ρ = planet()
     x = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e18, σ; solid="solid1d-equil-relax", core=core, enforce=true)
     @test all(iszero, x.heat[1:20]) && iszero(x.parts[1])
     @test sum(x.heat[21:26]) ≈ -imag(x.k) rtol=1e-10
+    # below a uniform melt it is a sphere without rigidity
+    for n in (2, 3), a in (0.8, 0.95)
+        r = vcat(range(0.2a, a, length=9), range(a, 1, length=5)[2:end]) .* RP
+        x = pair_run("s"^8 * "f"^4, r, [fill(4500., 8); fill(4000., 4)], 6e10, 1e18, σ; n=n, solid="solid1d-equil-relax", dr_min=30, dr_max=300)
+        @test x.k ≈ uniform_melt(n, a * RP, RP, sphere(n, a * RP, 4500., 0.), 4500., 4000., σ, 1e-4).k rtol=1e-4
+    end
 end
 
 @testset "Soft solid at a very low frequency" begin
@@ -479,9 +511,9 @@ end
 
 @testset "Tide and load of a 1D solid" begin
     # Direct calls of the solvers: `above` receives the Love numbers and returns the amplitudes (E, L)
-    σ, n = 1e-5, 2
+    σ = 1e-5
     r, ρ = collect(range(0.5RP, 0.8RP, length=11)), collect(range(4800., 4200., length=10))
-    N_layers, m_core = 10, 4π / 3 * 8000. * (0.5RP)^3
+    m_core = 4π / 3 * 8000. * (0.5RP)^3
     g = Obliqua.G .* (m_core .+ cumsum(4π / 3 .* ρ .* diff(r .^ 3))) ./ r[2:end] .^ 2
     η, μ, K = fill(1e18, 10), fill(maxwell(6e10, 1e17, σ), 10), fill(complex(1.5e11), 10)
     # melt in the pores of the upper layer, for the relaxation solver
@@ -537,6 +569,15 @@ end
         x = pair_run(labels, r, ρ, 6e10, 1e18, σ; fluid="fluid1d", core=core, sigma_R_prf=profile, H_R=5e4, σR=10., sigma_R_inf=1e-4)
         @test sum(x.heat[21:50]) ≈ -imag(x.parts[2]) rtol=1e-6
     end
+    # heating maps of the solid at the floor of the melt, both signs of the frequency
+    for profile in ("uniform", "dynamic_interp"), s in (1, -1)
+        x = pair_run(labels, r, ρ, 6e10, 1e18, s * σ; solid="solid1d-relax", fluid="fluid1d", core=core, sigma_R_prf=profile, H_R=5e4)
+        y = pair_run(labels, r, ρ, 6e10, 1e18, s * σ; solid="solid1d-relax", core=core)
+        @test x.k ≈ y.k rtol=1e-12
+        @test x.parts ≈ y.parts rtol=1e-12
+        @test sum(x.heat[21:50]) * s ≈ -imag(x.parts[2]) * s rtol=1e-6
+        @test sign(imag(x.k)) == -s && maximum(x.maps[1][1:20]) > 0
+    end
 end
 
 @testset "Solid lid above a melt on a solid" begin
@@ -561,12 +602,9 @@ end
     segment(labels) = [(i, i) for i in eachindex(labels)]
     r = collect(range(3e6, 6e6, length=7))
     b = (g = fill(9., 6), R = 6e6)
-    partners(labels, models) = begin
-        n = length(labels)
-        x = Obliqua.melt_pairs(labels, segment(labels), models, (r = r[1:n+1], ρ = fill(4000., n)), b, 1)
-        [p === nothing ? 0 : only(findall(q -> q === p, x[setdiff(1:n, i)])) for (i, p) in pairs(x)] , x
-    end
-    linked(labels, models) = [x !== nothing for x in partners(labels, models)[2]]
+    partners(labels, models) = Obliqua.melt_pairs(labels, segment(labels), models,
+                                                  (r = r[1:length(labels)+1], ρ = fill(4000., length(labels))), b, 1)
+    linked(labels, models) = partners(labels, models) .!== nothing
     @test linked(["solid", "fluid"], ["solid0d", "fluid0d"]) == [true, true]
     @test linked(["solid", "fluid"], ["none", "fluid0d"]) == [false, false]
     @test linked(["solid", "fluid"], ["solid0d", "none"]) == [false, false]
@@ -576,12 +614,17 @@ end
     @test linked(["mush", "fluid"], ["interp", "fluid0d"]) == [false, false]
     @test linked(["solid", "mush", "fluid"], ["solid0d", "interp", "fluid0d"]) == [true, false, true]
     @test linked(["solid", "mush", "fluid"], ["none", "none", "fluid0d"]) == [false, false, false]
-    x = partners(["solid", "fluid", "solid", "fluid"], ["solid0d", "fluid0d", "solid0d", "fluid0d"])[2]
+    x = partners(["solid", "fluid", "solid", "fluid"], ["solid0d", "fluid0d", "solid0d", "fluid0d"])
     @test x[1] === x[2] && x[3] === x[4] && x[1] !== x[3]
     @test x[1].melt.r == r[2:3] && x[3].melt.r == r[4:5]
-    x = partners(["solid", "mush", "fluid"], ["solid0d", "none", "fluid0d"])[2][1]
-    @test x.melt.frozen == [true, false] && x.melt.r == r[2:4]
+    x = partners(["solid", "mush", "fluid"], ["solid0d", "none", "fluid0d"])
+    @test x[1] === x[3] && x[1].melt.frozen == [true, false] && x[1].melt.r == r[2:4]
     @test Obliqua.stack_segments([1im 2im 3im; 0 1 2]) == [6im, 3]
+    # the error names the solid also when the melt finds it, and there are no numbers before the solid has run
+    x = partners(["solid", "fluid"], ["solid1d", "fluid1d"])[2]
+    below(N) = (x.numbers[1] = N; Obliqua.pair_links(x, 1, 1e-5, 1e-4, 2)[2](1e-4))
+    @test all(isnan, x.numbers[1])
+    @test_throws "use solid1d-relax instead of solid1d" below(ComplexF64.((0.5, 0.8, 0.3, -1)))
 end
 
 @testset "Unstable solid below a melt" begin
