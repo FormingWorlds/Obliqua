@@ -106,7 +106,9 @@ TEST_DIR        = joinpath(ROOT_DIR,"test/")
 
         # Test Load configuration parameters: (U=0, U_prime=1, tau=0, P=0)
         B_l, b_l = solid1d_relax.get_surface_bc!(R_planet, g_surface, n, 0, 1, 0, 0; G0=1.0)
-        @test b_l[3] != complex(0.0) # Radial stress should change with surface mass load (U_prime=1)
+        # a layer whose potential at the surface is 1: mass per area (2n+1)/(4πG R)
+        @test b_l[3] ≈ -(2n + 1) * g_surface / (4π * Obliqua.G * R_planet)
+        @test b_l[6] ≈ (2n + 1) / R_planet
     end
 
     @testset "Boundary Conditions: get_core_bc!" begin

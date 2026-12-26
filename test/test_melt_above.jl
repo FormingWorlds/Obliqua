@@ -492,19 +492,22 @@ end
     porous = (Kd, ϕ, α, perm)
     dry = (K, zeros(10), zeros(ComplexF64, 10), zeros(10))
     runs = Dict(
-        "solid1d" => above -> (x = Obliqua.run_solid1d(σ, ρ, r, η, μ, K, core...; ncalc=400, above); (x[1], x[2])),
-        "solid1d-relax" => above -> (x = Obliqua.run_solid1d_relax(σ, ρ, r, g, η, μ, K, core...; above); (x[1:3]..., x[4])),
-        "solid1d-mush" => above -> (x = Obliqua.run_solid1d_mush(σ, ρ, ρl, r, η, μ, K, dry..., core...; ncalc=400, above); (x[1], x[2])),
-        "solid1d-mush-relax" => above -> (x = Obliqua.run_solid1d_mush_relax(σ, ρ, ρl, r, g, η, μ, K, porous..., core...; above); (x[1:4]..., x[5])))
+        "solid1d" => (above; o...) -> (x = Obliqua.run_solid1d(σ, ρ, r, η, μ, K, core...; ncalc=400, above, o...); (x[1], x[2])),
+        "solid1d-relax" => (above; o...) -> (x = Obliqua.run_solid1d_relax(σ, ρ, r, g, η, μ, K, core...; above, o...); (x[1:3]..., x[4])),
+        "solid1d-mush" => (above; o...) -> (x = Obliqua.run_solid1d_mush(σ, ρ, ρl, r, η, μ, K, dry..., core...; ncalc=400, above, o...); (x[1], x[2])),
+        "solid1d-mush-relax" => (above; o...) -> (x = Obliqua.run_solid1d_mush_relax(σ, ρ, ρl, r, g, η, μ, K, porous..., core...; above, o...); (x[1:4]..., x[5])))
     for (model, run) in runs
         @testset "$model" begin
             numbers = Ref(ntuple(_ -> complex(0.), 4))
-            forced(E, L) = run(N -> (numbers[] = N; (E, L, 7im)))
+            forced(E, L; o...) = run(N -> (numbers[] = N; (E, L, 7im)); o...)
             alone, tide, load = run(nothing), forced(1, 0), forced(0, 1)
             k, h, k_L, h_L = numbers[]
+            # the load has unit potential, whatever the scales and the end of the grid
+            forced(0, 1; optimize_scales=true)
+            @test all(isapprox.(numbers[], (k, h, k_L, h_L); rtol=1e-6))
             @test k ≈ alone[end] rtol=1e-10
             @test tide[end] == 7im
-            @test k_L ≈ k - h rtol=5e-3
+            @test k_L ≈ k - h rtol=(occursin("relax", model) ? 1e-6 : 5e-3)
             # the matrix of the work of tide and load on the solid has no negative eigenvalue
             B = [k k_L; k-h k_L-h_L]
             work = Obliqua.Hermitian((B' - B) / 2im)

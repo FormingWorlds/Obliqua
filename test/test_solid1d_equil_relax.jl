@@ -86,12 +86,13 @@ end
 
         # load: U=0, U'=1, tau=0, P=0
         B_l, b_l, y2_l, y6_l = solid1d_equil_relax.get_surface_bc!(R_planet, g_surface, n, 0, 1, 0, 0; G0=G0, Y=[1,2])
-        @test y2_l ≈ -(2n+1)*g_surface/(4π*R_planet^2)
-        @test y6_l ≈ (2n+1)/R_planet * (Gnorm/R_planet)
+        # a layer whose potential at the surface is 1: mass per area (2n+1)/(4πG R)
+        @test y2_l ≈ -(2n+1)*g_surface/(4π*Gnorm*R_planet)
+        @test y6_l ≈ (2n+1)/R_planet
 
         # Exact algebraic identity: the y6- and y2- contributions to the y7
         # target cancel completely for the load case, independent of g, ρ, R, n:
-        #   y6 + (4πG/g) y2 = (2n+1)G/R^2 - (2n+1)G/R^2 = 0
+        #   y6 + (4πG/g) y2 = (2n+1)/R - (2n+1)/R = 0
         # This is what ultimately forces k_L = -1 below.
         @test isapprox(b_l[2], 0.0; atol=1e-12)
     end
