@@ -502,6 +502,8 @@ function melt_pairs(segments, is_seg, models, p, b, N_σ)
         models[i] in ("fluid0d", "fluid1d") || continue
         below = findlast(j -> !(segments[j] == "mush" && models[j] in ("interp", "none")), 1:i-1)
         (below === nothing || !startswith(models[below], "solid")) && continue
+        below < i - 1 && @warn "The mush between the melt and the solid has no tidal model ($(models[i-1])): it moves with the solid, " *
+            "and the heats can be wrong by a large factor. Set module_solid and module_mushy to solid1d-mush-relax to solve it." maxlog=1
         r, ρ, frozen = [p.r[is_seg[below][2]+1]], Float64[], Bool[]
         for j in below+1:i
             i0, i1 = is_seg[j]

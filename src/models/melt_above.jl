@@ -130,8 +130,9 @@ module melt_above
     melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
 
     Two properties of `N` are checked on the solution, because an unstable solver breaks them: k' = k - h, which holds for
-    every solid, and a heat that is not negative. The error of the potential at the floor from k' must be below 1e-3 of
-    the tide and the load on the solid. A negative heat below 1e-6 of the work of the forces is round-off and counts as 0.
+    every solid, and a heat that is not negative. An error of k' may change the potential at the floor by 1e-3 of the tide
+    and the load on the solid, and the heat by 1e-2. Of the work of the forces, 1e-6 is round-off: a negative heat below it
+    counts as 0. The sum of the two heats must be the tidal work to 1e-6.
 
     Derivation: docs/src/reference/surface-loading.md, "Melt above a solid".
 
@@ -175,15 +176,17 @@ module melt_above
         heat_melt = isempty(friction) ? 0.0 :
                     4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
 
-        # error of the potential at the floor from k', and of the work from it and from round-off
-        load_error = abs(L * (k_L - k + h))
-        load_error <= 1e-3 * (abs(E) + abs(L)) || wrong("break k' = k - h")
+        # an error of k' changes the potential at the floor and the heat of the solid
+        load_error = L * (k_L - k + h)
+        heat_error = a / b * abs(imag(conj(E + L) * load_error))
         work_scale = a / b * (abs(E + L) * abs(k * E + k_L * L) + abs(L) * abs(h * E + h_L * L))
+        heat_limit = 1e-2 * (abs(heat_solid) + abs(heat_melt)) + 1e-6 * work_scale
+        abs(load_error) <= 1e-3 * (abs(E) + abs(L)) && heat_error <= heat_limit || wrong("break k' = k - h")
+        sign(σ) * heat_solid >= -1e-6 * work_scale || wrong("give energy to the tide")
+
         round_off = 1e-12 * (a / b * (abs(E) + abs(L))^2 * sum(abs, N) + abs(k_total + 1))
-        slack = a / b * abs(E) * load_error + round_off
-        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + slack ||
+        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + round_off ||
             throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k at $σ rad/s"))
-        sign(σ) * heat_solid >= -slack - 1e-6 * work_scale || wrong("give energy to the tide")
         sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
 
         # the tide at b is weaker than at R by (b/R)^n
