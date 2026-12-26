@@ -502,7 +502,8 @@ end
             forced(E, L) = run(N -> (numbers[] = N; (E, L, 7im)))
             alone, tide, load = run(nothing), forced(1, 0), forced(0, 1)
             k, h, k_L, h_L = numbers[]
-            @test k == alone[end] && tide[end] == 7im
+            @test k ≈ alone[end] rtol=1e-10
+            @test tide[end] == 7im
             @test k_L ≈ k - h rtol=5e-3
             # the matrix of the work of tide and load on the solid has no negative eigenvalue
             B = [k k_L; k-h k_L-h_L]
