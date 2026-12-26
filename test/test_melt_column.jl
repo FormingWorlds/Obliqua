@@ -1,5 +1,5 @@
 # A melt above a layered mantle on a liquid core: the solid and the melt as a pair (models/melt_above.jl) against one
-# column of the whole planet (fluid1d-relax), degree 2, frequency 1e-5 rad/s, friction rate 1e-4 1/s.
+# column of the whole planet (fluid1d-relax), degree 2.
 
 using Test
 using Obliqua
@@ -38,8 +38,10 @@ end
 """
 Re k2 and the heat of the solid, the mush and the melt in units of -Im k2, for `models` = (solid, mush, melt). `porous` is
 the porosity `ϕ` of the mush, the bulk modulus `Kd` of its drained frame [Pa] and its permeability `perm` [m2].
+`frequency` is the angular frequency of the tide [rad/s] and `drag` the friction rate [1/s].
 """
-function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(ϕ=0., Kd=1e11, perm=0.))
+function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), frequency=1e-5, drag=1e-4,
+                     core="liquid", inertia=false, porous=(ϕ=0., Kd=1e11, perm=0.))
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     ob["module_solid"], ob["module_mushy"], ob["module_fluid"] = models
@@ -50,14 +52,15 @@ function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(ϕ=0
         interface["value"] = limit
     end
     ob["solid"]["dr_min"], ob["solid"]["dr_max"] = dr
-    ob["solid"]["inertial_terms"] = whole
-    merge!(ob["fluid"], Dict("sigma_R" => 1e-4, "sigma_R_inf" => 1e-4, "efficiency" => 1., "sigma_R_prf" => "uniform",
+    ob["solid"]["inertial_terms"] = whole || inertia
+    ob["solid"]["core"] = core
+    merge!(ob["fluid"], Dict("sigma_R" => drag, "sigma_R_inf" => drag, "efficiency" => 1., "sigma_R_prf" => "uniform",
                              "visc_fluid" => 1e10, "slip" => "freeslip", "pores" => "closed"))
     N, mush = length(c.ρ), c.part .== 2
     ϕ, Kd = porous.ϕ .* mush .+ (porous.ϕ > 0) .* (c.part .== 3), ifelse.(mush, porous.Kd, c.K)
     return mktempdir() do dir
         cfg["params"]["out"]["path"] = dir
-        H, _, _, _, k = Obliqua.run_tides(1e-5, 1e-5, 0.1, 1.5e10, 1.99e30, c.ρ, c.ρ, c.r, c.η, fill(1e30, N), c.μ, c.K, Kd,
+        H, _, _, _, k = Obliqua.run_tides(frequency, frequency, 0.1, 1.5e10, 1.99e30, c.ρ, c.ρ, c.r, c.η, fill(1e30, N), c.μ, c.K, Kd,
                                           fill(1e10, N), ϕ, porous.perm .* mush, cfg)
         heat = H .* c.ρ .* diff(c.r .^ 3)
         share(p) = -imag(only(k)) * sum(heat[c.part.==p]; init=0.) / sum(heat)
@@ -115,6 +118,19 @@ end
             column = column_tide(c, ntuple(_ -> "fluid1d-relax", 3); porous)
             @test pair[1] ≈ column[1] rtol=1e-3
             @test all(isapprox.(pair[2:4], column[2:4]; rtol=0.01))
+        end
+    end
+
+    @testset "Inertia of the liquid core at short tidal periods" begin
+        c = layered_planet("uni", 0.773, 0.773, 1e20, 0., 0.1)
+        models = ("solid1d-relax", "none", "fluid0d")
+        for (frequency, excess) in ((2.5e-4, 0.07), (5e-4, 0.28))
+            tide(m; core="liquid") = column_tide(c, m; frequency, drag=1e-2, core, inertia=true)
+            column = tide(ntuple(_ -> "fluid1d-relax", 3))
+            pair = tide(models; core="inertial-liquid")
+            @test pair[1] ≈ column[1] rtol=limit.re
+            @test pair[4] ≈ column[4] rtol=limit.heat
+            @test tide(models)[4] / column[4] - 1 ≈ excess atol=0.01
         end
     end
 

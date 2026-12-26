@@ -212,6 +212,10 @@ The mantle has a viscosity of 10²⁰ Pa s, the melt is 5 % lighter than the man
 With `solid1d-mush-relax` for the mantle and the mush the same 6 ratios are 0.98 to 1.00.
 The test holds two of these planets, with the ratios 0.92 and 0.17.
 
+**Short tidal periods.** For a uniform melt above ``0.773 R``, `core = "liquid"` gives 7 % more heat in the melt than the whole column at 2.5 × 10⁻⁴ rad/s and 28 % more at 5 × 10⁻⁴ rad/s.
+With `core = "inertial-liquid"`, the difference is below 3 % in both cases.
+These tidal periods, 7 and 3.5 h, correspond to rotation periods of about 14 and 7 h for a semidiurnal tide when the orbital period is much longer than the day.
+
 ```@raw html
 <details><summary>Test details</summary>
 ```
@@ -220,6 +224,7 @@ The test holds two of these planets, with the ratios 0.92 and 0.17.
 - Tolerance. 0.3 % for the real part, 3 % for the imaginary part and for each heat. For the 6 repeated columns, 10⁻⁴ for the 4 values together and 10⁻² for the heat of the solid. For a mush with melt in its pores, 0.1 % for the real part and 1 % for each heat. For the 10 planets with a mush of 10¹⁵ Pa s and `module_mushy = "none"`, 3 % for the real part, 5 % for the imaginary part and 25 % for each heat.
 - Frequency. 10⁻⁵ rad/s, with a friction rate of 10⁻⁴ s⁻¹.
 - Test id. `Layered planet with a melt`.
+- Short periods. In `Inertia of the liquid core at short tidal periods`, the mantle has inertia and a viscosity of 10²⁰ Pa s. At the floor, the melt is 10 % lighter than the mantle. The friction rate is 10⁻² s⁻¹. With core inertia, the tolerances are 0.3 % for the real part and 3 % for melt heat. Without it, the tolerance on each excess is 1 percentage point.
 - Command. `julia --project=. test/test_melt_column.jl`.
 - Plot. `python test/melt_plots.py`.
 
