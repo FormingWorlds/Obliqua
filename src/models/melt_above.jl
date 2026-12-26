@@ -32,9 +32,9 @@ module melt_above
     """
     function with_floor(r::Vector{Float64}, ρ::Vector{Float64})
         fall(i) = 2 * (ρ[i] - ρ[i+1]) / (r[i+2] - r[i])         # density lost per metre of height [kg m^-4]
-        smaller = minimum(fall, 1:min(2, length(ρ) - 1); init=Inf)
-        0 < smaller < Inf || return r, ρ
-        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ[1] + smaller * (r[2] - r[1]) / 2; ρ]
+        least_fall = minimum(fall, 1:min(2, length(ρ) - 1); init=Inf)
+        0 < least_fall < Inf || return r, ρ
+        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ[1] + least_fall * (r[2] - r[1]) / 2; ρ]
     end
 
 
@@ -175,15 +175,16 @@ module melt_above
         a, b = melt.r[1], melt.r[end]
         E, L = x[1], x[2]
         # work of the two forces with k' = k - h: the weights of the numbers are real, so real numbers give no heat
-        weights = a / b .* (abs2(E + L), abs2(E) - abs2(E + L), -abs2(L))
-        heat_solid = -sum(weights .* imag.((k, h, h_L)))
+        work = a / b .* (abs2(E + L), abs2(E) - abs2(E + L), -abs2(L)) .* (k, h, h_L)
+        heat_solid = -imag(sum(work))
         heat_melt = isempty(friction) ? 0.0 :
                     4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
 
-        # what the error of the solver in k' would change: the potential at the floor and the heat of the solid
+        # what the error of the solver in k' would change: the potential at the floor and the heat of the solid, the heat by
+        # the imaginary part alone, because k' = k - h keeps the error of the real part out of it
         k_error = k_L - k + h
         heat_error = a / b * abs(real(conj(E + L) * L) * imag(k_error))
-        work_scale = sum(abs, weights .* (k, h, h_L))
+        work_scale = sum(abs, work)
         abs(L * k_error) <= 1e-3 * (abs(E) + abs(L)) &&
             heat_error <= 1e-2 * (abs(heat_solid) + abs(heat_melt)) + 1e-6 * work_scale || wrong("break k' = k - h")
         sign(σ) * heat_solid >= -1e-6 * work_scale || wrong("give energy to the tide")

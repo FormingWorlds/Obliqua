@@ -85,9 +85,8 @@ function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mus
             fill(1.5e11, N), [0 < p < 1 ? 1.2e11 : 1.5e11 for p in porosity], fill(1e10, N), porosity, 1e-9 .* mushy, cfg)
         @assert only(freq) ≈ σ
         data = Obliqua.NCDataset(joinpath(dir, "0_obliqua.nc")) do ds
-            part = ds["knms_T"][1, :, :]
-            load = ds["knms_L"][1, :, :]
-            (parts = complex.(part[:, 1], part[:, 2]), loads = complex.(load[:, 1], load[:, 2]),
+            segments(name) = complex.(ds[name][1, :, 1], ds[name][1, :, 2])
+            (parts = segments("knms_T"), loads = segments("knms_L"),
              maps = [ds["P_T_s_glb_" * c][1, 1, 1, :] for c in ("μ", "κ", "l", "f", "d")])
         end
         (k = only(k), heat = H .* ρ .* diff(r .^ 3) .* (4π / 3) ./ P .* -imag(only(k)), data...)
@@ -428,7 +427,7 @@ end
 
     @testset "negative heat" begin
         gives(f) = complex.(real.(soft), -f .* imag.(soft))
-        limit = 1e-6 * work(soft, x) / heats(y)[1]
+        limit = 1e-6 * work(soft, y) / heats(y)[1]
         @test iszero(heats(solve(gives(0.8limit)))[1])
         @test_throws "give energy to the tide" solve(gives(1.3limit))
     end
@@ -437,7 +436,10 @@ end
         # the friction integral of degree 5 in one layer from 0.001 R to the surface is off by 1.4e-5
         ball(a) = MA.couple(sphere(5, a * RP, 4500., 6e10), melt_on(4500., [a * RP, RP], [4000.]), 1e-4, 1e-5, 5)
         @test_throws "use thinner layers at the bottom of the melt or a lower degree" ball(0.001)
-        @test heats(ball(0.01))[2] > 0
+        # 0.02 R is the smallest solid of the reference page
+        for η in 10. .^ (6:24), σ in (1e-8, 1e-6, 1e-4), σR in (1e-6, 1e-2)
+            @test sum(heats(MA.couple(sphere(5, 0.02RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., [0.02RP, RP], [4000.]), σ, σR, 5))) > 0
+        end
     end
 end
 
