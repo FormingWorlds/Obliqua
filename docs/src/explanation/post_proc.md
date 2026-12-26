@@ -4,7 +4,7 @@
 The final steps involve collecting the Lovenumbers and heating, and
 applying the corresponding scalings to the normalized quantities.
 
-The Lovenumber of the planet is the sum of the parts of its segments.
+The Love number of the planet is the sum of the parts of its segments.
 A melt and the solid below it are solved together, because the melt
 presses on the solid and the solid moves the floor of the melt. Each of
 the two then has its own part with its own heat. The page
@@ -95,7 +95,7 @@ sum, given the discrete finite set of forcing frequencies.) The
 resulting heating profile and global heating rates can be (and should
 be!) compared through integration of the radial heating profile. They
 should match: the heating of each segment has the volume integral of the
-tidal work of its part of the Lovenumber. With `enforce_ec = true`, `run_tides` stops if the two rates
+tidal work of its part of the Love number. With `enforce_ec = true`, `run_tides` stops if the two rates
 differ by more than a fraction of $10^{-10}$. With `enforce_ec = false`,
 a difference from the numerical error of the tidal models can remain.
 For coupling to orbital dynamics we also return

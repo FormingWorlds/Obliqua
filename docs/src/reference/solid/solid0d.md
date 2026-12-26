@@ -53,7 +53,8 @@ Gravity at the surface times the radial displacement, for a unit potential:
 
 $$h_n^T = \frac{2n+1}{3}\,k_n^T, \qquad h_n^L = \frac{2n+1}{3}\,k_n^L$$
 
-A melt above the solid needs them for the motion of its floor ([Surface Loading](@ref)).
+A melt above the solid needs them for the motion of its floor.
+On the page [Surface Loading](@ref) they are ``h_n`` and ``h'_n``, and ``k_n^L`` is ``k'_n``.
 
 ---
 

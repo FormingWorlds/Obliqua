@@ -25,7 +25,7 @@ To remain consistent with the energy dissipation within the global model, the im
 
 $$\text{Im}(k_{n,s}^T) = -\frac{8\pi G}{(2n+1) R \omega} (P_s V_s)$$
 
-The total $k_n^T$ for the segment is the sum of these contributions across all radial shells. At zero forcing frequency the heating and $k_n^T$ are zero. Note that in this interpolation mode, the load Love number $k_n^L$ is returned as zero, as the model focuses purely on energy dissipation rather than structural loading response. Below a melt, a mush without a model of its own moves with the solid as a layer without horizontal flow ([Surface Loading](@ref)); the heat of `interp` comes on top of it.
+The total $k_n^T$ for the segment is the sum of these contributions across all radial shells. At zero forcing frequency the heating and $k_n^T$ are zero. Note that in this interpolation mode, the load Love number $k_n^L$ is returned as zero, as the model focuses purely on energy dissipation rather than structural loading response. Between a melt and a solid, the mush moves with the solid and the heat of `interp` comes on top of the tidal work of the two. The heats can then be wrong by a large factor: use `solid1d-mush-relax` for the solid and the mush ([Melt above a solid](../explanation/melt_on_solid.md#A-mush-between-the-melt-and-the-solid)).
 
 ---
 

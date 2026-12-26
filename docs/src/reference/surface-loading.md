@@ -5,7 +5,7 @@
 
 ### Total ``k_{2}``
 
-To calculate the response of a planet to various external forcings, we define general boundary conditions at the surface ($r = R$). These conditions account for external gravitational potentials, mass loading, tangential tractions, and surface pressure.
+This page gives the boundary conditions at the surface ($r = R$) for an external gravity potential, a mass load, a tangential traction and a surface pressure, and the Love numbers that follow. The last part gives the equations for a melt above a solid, which set how the two share the tidal heat.
 
 ### General Boundary Conditions
 For a given degree $n$, the boundary conditions for the state vector components $y_i$ are summarized in the following table:
@@ -42,7 +42,7 @@ A solid of radius ``a`` has a melt above it with its surface at ``b`` (``b = R``
 With ``g_a`` the gravity at ``a``, the numbers ``k, h, k', h'`` of the solid are its tidal and load Love numbers of degree ``n`` at its own surface.
 ``h`` is ``g_a`` times the radial displacement for a unit potential.
 The solid feels the potential ``E`` from outside and the load ``L`` of the melt.
-The potential ``P`` at its surface and ``g_a`` times its relief, ``S``, are
+The potential ``P`` at its surface (not the pressure of the table above) and ``g_a`` times its relief, ``S``, are
 
 ```math
 P = (1 + k)\,E + (1 + k')\,L, \qquad S = h\,E + h'\,L .
@@ -69,10 +69,15 @@ At the surface ``b`` the pressure is zero and ``\xi_r = (\Phi - \chi)/g``.
 The unit tide outside the planet closes the system for ``E``, ``L`` and ``\chi_a``, and ``k_n = \Phi(b) - 1``.
 At zero frequency ``\chi = 0``.
 
-Each layer has its mean density down to its lower boundary, so half a density step is missing where the melt presses on the solid.
-A very thin first layer with the density at the floor, from a straight line through the two lowest layers, adds it.
+Each layer of the code has its mean density, and the melt is denser at its floor than in the middle of its lowest layer.
+Obliqua adds a very thin first layer with the density at the floor.
+It follows the slope between the two lowest layers, or the slope above it if that is smaller, so that a step of the composition does not reach the floor.
+A melt of one layer, or with a density that does not fall with height, stays as it is.
 
-A mush without a tidal model of its own (`interp`, `none`) is a layer with ``\nu = 0`` below the melt, and its upper boundary moves with the matter.
+A mush without a tidal model of its own (`interp`, `none`) consists of layers with ``\nu = 0`` below the melt.
+Its upper boundary moves with the matter.
+Density steps inside it follow surfaces of constant pressure like those in the melt, because the density of a mush falls with height mainly by compression.
+At zero frequency the mush is part of the melt.
 
 #### Heat of the two parts
 In units of ``-\mathrm{Im}\,k_n`` the heat of the solid and of the melt is
@@ -87,6 +92,13 @@ Their sum is ``-\mathrm{Im}\,k_n``.
 The parts of the segments in ``k_n`` (`knms_T` in the output file) have these values as imaginary parts.
 The real part of ``k_n`` belongs to the two together, and the file holds it in the part of the melt.
 Below a lid, the parts and heats have the factor ``(b/R)^{2n+1}``, since the tide at ``b`` is weaker than at ``R``.
+
+#### Checks
+The run stops if a number of the solid is not finite or if the solid gives energy to the tide.
+It also stops if ``k' - k + h``, which is 0 for every solid, changes the potential at the floor by more than 10⁻³ of ``|E| + |L|`` or the heat by more than 10⁻² of the sum of the two heats.
+A share of 10⁻⁶ of the work of the forces counts as round-off in both checks of the heat.
+The friction integral has 16 points per layer.
+It is exact to 10⁻⁶ for degrees up to 5 in a melt of any depth; one layer over almost the whole radius at degree 8 or higher stops the run.
 
 #### Other neighbours
 All other segments add their Love numbers: a lid above a melt, and a mush.

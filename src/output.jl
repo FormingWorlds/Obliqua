@@ -144,8 +144,8 @@ Write model results to a NetCDF file.
 - `is_seg::Array{Tuple{Int,Int},1}`         : Array of (il,it) tuples indicating segment indices.
 - `segments::Array{String,1}`               : Array of segment labels.
 - `knms_total::Array{ComplexF64,1}`         : Total kn Lovenumbers for each (n,m,k).
-- `knms_T::Matrix{ComplexF64}`              : Tidal kn Lovenumbers for each (n,m,k) and segment.
-- `knms_L::Matrix{ComplexF64}`              : Load kn Lovenumbers for each (n,m,k) and segment.
+- `knms_T::Matrix{ComplexF64}`              : Part of each segment in the tidal kn of the planet, for each (n,m,k).
+- `knms_L::Matrix{ComplexF64}`              : Load kn Lovenumber of each segment alone, for each (n,m,k).
 - `σ_range::Array{Float64,1}`               : Array of forcing frequencies.
 - `P_T_blk::Float64`                        : Tidal heating (bulk).
 - `P_T_prf_blk::Float64`                    : Tidal heating (bulk from profile).

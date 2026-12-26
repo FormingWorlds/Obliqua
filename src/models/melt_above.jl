@@ -42,7 +42,7 @@ module melt_above
         layer_solution(χ, H, β, l) -> (χ, H)
 
     Solution of dχ/dl = -H, dH/dl = -β χ - H at `l` = ln(r / r_bottom) from its values at the bottom of a layer. `β` is
-    n(n+1) ν, with ν as in [`couple`](@ref).
+    n(n+1) ν, with ν as in [`couple`](@ref). χ and H are in units of the potential, β and l have none.
     """
     function layer_solution(χ, H, β, l)
         κ = sqrt(0.25 + β)
@@ -117,14 +117,14 @@ module melt_above
 
         P = (1 + k) E + (1 + k') L,   S = h E + h' L,   L = 4πG a ρ_1 / ((2n+1) g_a) (P - χ_a - S).
 
-    In a melt layer, with χ = Φ - p/ρ (Φ potential, p pressure), radial displacement x and friction on the horizontal
+    In a melt layer, with χ = Φ - p/ρ (Φ potential, p pressure), radial displacement ξ and friction on the horizontal
     flow only,
 
-        r dχ/dr = -H,   r dH/dr = -n(n+1) ν χ - H,   H = σ² r x,   ν = σ / (σ - i σ_R),
+        r dχ/dr = -H,   r dH/dr = -n(n+1) ν χ - H,   H = σ² r ξ,   ν = σ / (σ - i σ_R),
 
     and Φ is harmonic. A density step follows a surface of constant pressure with the relief z = (Φ - χ) / g; χ and
-    ρ (x - z) are continuous there. A frozen layer (a mush without a model of its own) has ν = 0, and the upper boundary
-    of a frozen part moves with the matter, z = x. At zero frequency χ = 0.
+    ρ (ξ - z) are continuous there. A frozen layer (a mush without a model of its own) has ν = 0, and the upper boundary
+    of a frozen part moves with the matter, z = ξ. At zero frequency χ = 0 in all layers.
 
     The heat of the solid is the work of the two forces on it, -(a/b) Im[(E + L)* (k E + k' L) - L* S], the heat of the
     melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
