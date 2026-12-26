@@ -2,10 +2,13 @@
 
 **How does a magma ocean change the tide of the solid mantle below it, and how does the mantle change the tide of the ocean?**
 
-The two move together: the melt presses on the mantle, and the mantle lifts and lowers the floor of the melt.
-The tidal Love number ``k_n`` describes how a planet responds to a tide of degree ``n``, and the tidal heat is proportional to ``-\mathrm{Im}\,k_n``.
+The magma ocean, called the melt on this page, presses on the mantle, and the mantle lifts and lowers the floor of the melt.
+The weight of the melt can make the heat of the mantle much smaller, and the moving floor can reduce the heat of the melt.
 In the example below the mantle gets 91 % less heat than it would without the weight of the melt.
-Obliqua solves both at once, so that the Love number and the heat of each part belong to the same motion.
+
+The tidal Love number ``k_n`` describes how a planet responds to a tide of degree ``n``, and the tidal heat is proportional to ``-\mathrm{Im}\,k_n``.
+Obliqua solves both layers at once, so that the Love number and the heat of each part belong to the same motion.
+The word solid on this page means the part below the melt, here the mantle.
 
 ### What each part does to the other
 
@@ -21,6 +24,7 @@ The melt then moves less over its floor than over a rigid one, and friction heat
 As an example, take a uniform mantle with a density of 4500 kg/m³, a rigidity of 60 GPa and a viscosity of 10¹⁸ Pa s below a melt with 4000 kg/m³.
 The planet has a radius of 6400 km, and the melt fills the outer 10 % of it.
 The tide has a frequency of 10⁻⁵ rad/s and the melt a friction rate of 10⁻⁴ s⁻¹.
+The friction rate ``\sigma_R`` (`sigma_R` in the configuration file) sets how strongly friction damps the horizontal flow of the melt.
 
 | | ``-\mathrm{Im}\,k_2`` of the melt | ``-\mathrm{Im}\,k_2`` of the mantle |
 | :--- | :--- | :--- |
@@ -53,6 +57,7 @@ Obliqua computes the sum on its own and stops the run if it differs from the two
 
 Obliqua cuts the planet into segments, runs of neighbouring layers of one phase.
 A melt and the solid below it are solved together when `module_fluid` is `fluid0d` or `fluid1d` and the segment below has a solid model.
+
 `fluid1d` distributes the heat of the melt over its depth, and has the same Love number and total heat as `fluid0d`.
 The heating profile and the maps of the solid follow from its strain under both forces.
 
@@ -69,15 +74,7 @@ With `module_mushy = "interp"` or `"none"` the mush has no tidal model.
 It then moves with the solid, and its stiffness and its own flow are left out.
 With `"none"` it has no heat, and `"interp"` adds a heat that it interpolates from the layers below and above.
 This is a rough rule, and Obliqua gives a warning.
-The table shows the tidal heat with `"none"` over that of a model of the whole column, for a mush with its top at 0.9 of the planet radius and a rigidity of 1 GPa.
-
-| Viscosity of the mush | Mush of 2 % of the radius | Mush of 20 % of the radius |
-| :--- | :--- | :--- |
-| 10¹⁵ Pa s | 0.97 | 0.17 |
-| 10¹³ Pa s | 0.92 | 0.02 |
-| 10¹¹ Pa s | 0.15 | 0.27 |
-
-With `solid1d-mush-relax` the same 6 ratios are 0.98 to 1.00.
+In the 6 planets of the [comparison with the whole column](../validation/melt_on_solid.md#Layered-mantle-on-a-liquid-core), the tidal heat with `"none"` is between 0.02 and 0.97 of the heat with a model of the mush.
 
 ### Limits
 
@@ -86,24 +83,17 @@ With `solid1d-mush-relax` the same 6 ratios are 0.98 to 1.00.
 - **No viscosity.** The melt slips freely on the solid.
 - **Closed floor.** No melt flows through the surface of a porous solid.
 - **Inertia of the solid.** `solid0d` has none. The 1D solids have it with `inertial_terms = true`.
-- **Degree.** A melt above a solid needs a degree ``n`` of 2 or higher.
+- **Degree.** A melt above a solid needs a degree ``n`` of 2 or higher. A lower degree stops the run with an error.
 - **Zero frequency.** The melt is in equilibrium with the tide and has no heat. A mush without a tidal model is then part of the melt.
 
 For a melt with a stable layering or a viscosity, or with flow through its floor, use `fluid1d-relax` for the whole column.
 
 ### When a run stops
 
-The four numbers of every solid obey ``k'_n = k_n - h_n``.
+The four numbers of every solid obey ``k'_n = k_n - h_n``, and Obliqua checks them in every run with a melt above a solid.
 The shooting solvers `solid1d` and `solid1d-mush` can break this rule in soft or porous layers, where their solution is unstable.
-A run with a melt above a solid stops with an error in these cases:
-
-- The numbers break the rule so far that the potential at the floor changes by more than 0.1 %, or the heat by more than 1 %.
-- The solid would give energy to the tide.
-- A number of the solid is not finite.
-- The two heats do not add up to the tidal work.
-
-Use `solid1d-relax` or `solid1d-mush-relax` for a soft or porous interior.
-The checks do not find every error of a solver: in one porous mantle the heat of `solid1d-mush` was a quarter too small and passed them.
-[Troubleshooting](../how-to-guides/troubleshooting.md) has the steps for each error.
+Use `solid1d-relax` or `solid1d-mush-relax` for such an interior.
+The check does not find every error of a solver: in one porous mantle the heat of `solid1d-mush` was a quarter too small and passed it.
+[Surface Loading](../reference/surface-loading.md#Checks) lists all checks and their limits, and [Troubleshooting](../how-to-guides/troubleshooting.md) has the steps for each error.
 
 **Where this is checked.** The page [Melt above a solid mantle](../validation/melt_on_solid.md) compares the solution with an exact one, with a published one and with the whole-column model.

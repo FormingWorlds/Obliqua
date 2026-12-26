@@ -124,26 +124,23 @@ $$U_n^L = \frac{3}{2n+1}\frac{g \mathcal{S}_n}{\rho_b}, \qquad U_n^P = \frac{3}{
 
 with surface gravity $g$, bulk density $\rho_b$, surface density of the
 mass load $\mathcal{S}_n$, and surface pressure $\mathcal{Q_n}$. In
-principle, we can account for the stacking of different layers with
-there own Lovenumbers by manipulating this expression. For example,
-[Farhat et al. (2025)](bibliography.md#Fluid-tides) provides the forms for $U_n^L$ for a magma ocean
-and $\mathcal{Q_n}$ for a uniform lithosphere/crust for the Andrade
-rheology. [Beuthe (2016)](bibliography.md#Fluid-tides) provides its explicit form for a crust
-characterized by a Maxwell rheology, allowing for radial variations in
-the physical properties. I don't know the exact form we should use for
-atmospheric pressure, but it can probably be found. Nevertheless, we
-should note that each of these terms is effectively just a correction to
-the global Lovenumber (and as shown by Farhat et al., 2025 for the
-crust, often has only a small effect). As such, we may consider
-implementing these corrections in the future, but they should not alter
-the results drastically. Obliqua solves a melt together with the
-solid below it ([Melt above a solid](surface-loading.md#Melt-above-a-solid));
-all other segments add their Lovenumbers. For this, the determination of tidal and load
-lovenumber $k_n$ has been implemented in Obliqua. The other terms are
-currently set to zero, but can easily also be determined, allowing us to
-further expand on this in the future. Finally, note that the loading
-Lovenumbers (both gravity and pressure) are only defined for the solid
-part of the mantle.
+principle, this expression can account for a stack of layers with their
+own Lovenumbers. [Farhat et al. (2025)](bibliography.md#Fluid-tides) give the forms of $U_n^L$ for a
+magma ocean and of $\mathcal{Q_n}$ for a uniform lithosphere or crust
+with the Andrade rheology. [Beuthe (2016)](bibliography.md#Fluid-tides) gives the explicit form
+for a crust with a Maxwell rheology, whose properties can vary with
+radius. The form for atmospheric pressure is not given here. Each of
+these terms is a correction to the global Lovenumber, and Farhat et al.
+(2025) show that the term of the crust is often small. We may add these
+corrections later, but they should not change the results drastically.
+
+Obliqua computes the tidal and load Lovenumbers $k_n$. It solves a melt
+together with the solid below it
+([Melt above a solid](surface-loading.md#Melt-above-a-solid)); all other
+segments add their Lovenumbers. The other terms are currently set to
+zero, but can easily also be determined, allowing us to further expand
+on this in the future. Finally, note that the loading Lovenumbers (both
+gravity and pressure) are only defined for the solid part of the mantle.
 
 Evidently, these $y$-functions are functions of radius, hence we wrote
 $\pmb{y_{n,m}}(r)$ before. They are effectively the solutions at each
@@ -347,11 +344,11 @@ are two static (frequency-independent) limits and two dynamic
   the formula. There is no fluid-solid interface, so no column is a slip
   vector.
 * **`"inertial-liquid"`**: the general, oscillating ($\omega \neq 0$),
-  compressible fluid ($\mu = 0$) core (Takeuchi & Saito 1972; Korenaga 2025).
+  compressible fluid ($\mu = 0$) core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); Korenaga 2025).
   This is the case derived below. It reduces to `"liquid"` as $\omega \to 0$:
   a slowly oscillating fluid approaches hydrostatic equilibrium.
 * **`"inertial"`**: the general, oscillating, compressible, finite-$\mu,K$
-  solid core (Takeuchi & Saito 1972; [Kervazo et al. 2021](bibliography.md#Viscoelastic-tides)). It reduces to
+  solid core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); [Kervazo et al. 2021](bibliography.md#Viscoelastic-tides)). It reduces to
   `"inertial-liquid"` as $\mu \to 0$ (an oscillating solid without shear
   rigidity is an oscillating fluid), and to `"solid"` as $\omega \to 0$ and
   $K \to \infty$ (the static, incompressible limit of the general oscillating
@@ -397,7 +394,7 @@ since it is easy to conflate them.
   $\pmb{C}$.
 
 The `"inertial-liquid"` and `"inertial"` core options are implemented
-exactly this way in `get_Ic` (Takeuchi & Saito 1972; Korenaga 2025;
+exactly this way in `get_Ic` ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); Korenaga 2025;
 Kervazo et al. 2021 — see the citations above), using the full,
 frequency-dependent Bessel-function solution rather than any low-frequency
 approximation. In the low-forcing-frequency limit relevant to most solid

@@ -21,11 +21,18 @@ export LD_LIBRARY_PATH=""
 ```
 If this does not help, it's possible that you are using a Julia distribution provided by your system package manager. It's important that you only use Julia distributed from the official website.
 
-### The Love numbers of the solid below the melt break k' = k - h
+### A run with a melt above a solid stops at the solid
+The error names "the Love numbers (k, h, k', h') of the solid below the melt".
+It then says that they are not finite, break k' = k - h, or give energy to the tide.
 A melt above a solid needs the load Love numbers of the solid, and these obey ``k'_n = k_n - h_n``.
-The run stops if they break this rule, or if the solid would give energy to the tide.
-The shooting solvers `solid1d` and `solid1d-mush` can do both in soft or porous layers.
-Set `module_solid` to `solid1d-relax`, or to `solid1d-mush-relax` for a porous solid.
-If `module_mushy` is `solid1d-mush`, set it to `solid1d-mush-relax` too.
-If the relaxation solver itself stops, use smaller cells (`dr_min` and `dr_max`).
+The shooting solvers `solid1d` and `solid1d-mush` can break this rule in soft or porous layers, and can give a solid that feeds the tide.
+1. Set `module_solid` to `solid1d-relax`, or to `solid1d-mush-relax` for a porous solid.
+2. If `module_mushy` is `solid1d-mush`, set it to `solid1d-mush-relax` too.
+3. If the relaxation solver itself stops, use smaller cells (`dr_min` and `dr_max`).
+4. If a number is not finite, look for a zero, a negative number or NaN in the density, the viscosity and the moduli of the solid.
 See [Melt above a solid](../explanation/melt_on_solid.md).
+
+### The heat of the solid and of the melt is not the tidal work
+The friction integral of the melt is too coarse for its lowest layer.
+This happens only for a high degree or for a solid much smaller than 1 % of the planet radius.
+Use thinner layers at the bottom of the melt, or leave out the highest degrees of `n`.

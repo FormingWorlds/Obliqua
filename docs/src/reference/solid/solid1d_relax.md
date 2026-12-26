@@ -41,6 +41,8 @@ $$B_N = \begin{pmatrix} 0 & 0 & 1 & 0 & 0 & 0 \\ 0 & 0 & 0 & 1 & 0 & 0 \\ 0 & 0 
 
 This satisfies $B_N \mathbf{y} = b$, where $b$ contains the surface forcing terms (see [Solid-Phase - solid1d](@ref) for the explicit tidal/load values of $b$). No $y_5$ coefficient appears in the third row: $y_6$ is already the combined potential-stress variable, so matching to the exterior vacuum solution is a direct condition on $y_6(a^-)$ alone.
 
+The top node is the centre of the uppermost cell, so the conditions act half a cell below the surface. The error of the Love numbers falls with the first power of the cell size and stays below about `dr_max` over twice the radius of the solid: 7 × 10⁻⁵ of $k_2$ for a uniform sphere of 5120 km with the default cells.
+
 ---
 
 ### The Global Matrix and Henyey Relaxation

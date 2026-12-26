@@ -5,11 +5,13 @@
 This page checks how Obliqua solves the tide of a magma ocean and the mantle below it [as one problem](../explanation/melt_on_solid.md).
 We run the code where another source gives the answer: an exact solution, a published solution for a moon with an ocean, and a model that solves the whole planet in one piece.
 An error here would give a wrong tidal heat, and could give it to the wrong part of the planet.
+Each case below says why it exists, what it tests, how we know the answer and how to read its plot.
 The tidal Love number ``k_n`` describes the response to a tide of degree ``n``, and the heat is proportional to ``-\mathrm{Im}\,k_n``.
 
 ### Uniform melt from a thin layer to a deep ocean
 
-**Why this check exists.** A thin ocean and a deep ocean behave differently.
+**Why this check exists.** A fault in how the melt loads the mantle, or in its friction, would give a wrong Love number and wrong heats.
+A thin ocean and a deep ocean behave differently.
 In a thin one the melt must flow fast to build a tidal bulge, so friction and inertia decide.
 In a deep one the melt keeps up with the tide, and its weight on the mantle decides.
 One set of equations must give both.
@@ -20,7 +22,7 @@ The melt is 0.01 % to 40 % of the radius deep, and its density is 0.7, 0.9 or 0.
 Its friction rate is 0, 10⁻⁵, 10⁻⁴ or 10⁻³ s⁻¹.
 Each case is a full run of `run_tides` with `solid0d` and `fluid0d`.
 
-**What we expect.** The heat of the melt peaks where the melt follows the tide only in part, and more friction moves this peak to a deeper melt.
+The heat of the melt peaks where the melt follows the tide only in part, and more friction moves this peak to a deeper melt.
 A very thin melt with strong friction hardly moves, so the mantle feels the full tide.
 Under a deep melt the load balances most of the tide on the mantle.
 A melt without friction has no heat, so the middle panel has 3 lines.
@@ -30,8 +32,8 @@ There the melt is about 4 times deeper than at its resonance, and its load cance
 **How we know the right answer.** For a uniform mantle and a uniform melt the equations have an exact solution.
 The test holds it as a closed form: hyperbolic functions for the pressure in the melt, and 3 linear equations for the potential, the load and the relief of the surface.
 The code instead follows the melt from layer to layer.
-Both start from the same four Love numbers of the mantle.
-For 12 more cases the reference values come from a solution that also solves the mantle, so they test these numbers too.
+Both start from the same four Love numbers of the mantle, so an error in these numbers would not show here.
+For 12 more cases the reference values come from a separate solution of the whole planet, stored in the test file, so those cases test the four numbers too.
 
 **Why it matters.** A magma ocean passes through all these depths while it solidifies.
 On this path, with a melt 0.9 times as dense as the mantle and a friction rate of 10⁻⁵ to 10⁻³ s⁻¹, the heat of the melt changes by a factor of 30 to 4000.
@@ -55,10 +57,12 @@ The heat of the mantle changes by a factor of 90 to 330.
 ```
 
 **How to read the plot.** The horizontal axis is the depth of the melt over the radius of the planet, so 0.01 is 1 %.
-Lines are the closed form, circles are Obliqua, and the colour gives the friction rate.
-The left panel shows the real part of the Love number.
+Lines are the closed form and circles are Obliqua, for a melt 0.9 times as dense as the mantle.
+The colour gives the friction rate.
+The left panel shows the real part of ``k_2``.
 The other two show ``-\mathrm{Im}\,k_2`` of the melt and of the mantle, which are proportional to their heat.
-The test passes when each circle lies on its line.
+The test passes when each circle lies on its line, to 10⁻⁶ for the Love number and 10⁻⁵ for the heats.
+The dip of the black line in the right panel has no circle, so this plot does not test it.
 
 ```@raw html
 <details><summary>Test details</summary>
@@ -78,10 +82,12 @@ The test passes when each circle lies on its line.
 </details>
 ```
 
-### Moon with a surface ocean
+### Europa with a surface ocean
 
-**Why this check exists.** The closed form above comes from the same equations as the code.
+**Why this check exists.** The closed form above comes from the same equations as the code, so a wrong equation could stand on both sides.
 A published solution also tests the equations.
+A wrong load of the melt on the mantle would give a wrong relief of the floor and of the surface.
+The tide here is static, so this check does not test friction.
 
 **What it tests.** A body with the size and the mean density of Europa, 1560.8 km and 3013 kg/m³, has an ocean above its mantle.
 The tide is so slow that the ocean is always in balance with it.
@@ -116,8 +122,9 @@ For a mantle of 4 GPa it is a fifth of the relief of the surface.
 **How to read the plot.** The horizontal axis is the rigidity of the mantle in GPa.
 The left panel shows the relief of the floor in per cent of that of the surface.
 The right panel shows by how many per cent the Love number ``h_2`` of the surface is above that of a rigid mantle.
-Lines are the equations of the paper, circles are Obliqua, and squares are the numbers printed in the paper.
-The test passes when circles and squares lie on the lines.
+Lines are the equations of the paper, and squares are the numbers printed in it.
+Circles are Obliqua and show the trend; the test itself compares at 0, 0.1, 4, 40 and 10 000 GPa.
+A pass looks like circles and squares on the lines.
 A stiffer mantle moves less, so both curves fall.
 
 ```@raw html
@@ -139,12 +146,15 @@ A stiffer mantle moves less, so both curves fall.
 
 **Why this check exists.** Real mantles are denser at depth, lie on a liquid core and can end in a layer of crystals and melt (mush).
 No exact solution exists for such a planet.
+The two checks above use a uniform mantle, so a wrong gravity or density at the floor of the melt could pass them.
 
 **What it tests.** 156 planets have a mantle from 0.55 of the radius up to 0.62 to 0.99 of it.
 The density of the mantle falls from 4960 to 2760 kg/m³ towards the surface.
 The melt is 2, 5 or 10 % lighter than the mantle, and has one density or the density slope of the mantle.
 The mantle has a viscosity between 3 × 10¹⁵ and 10¹⁹ Pa s, and 30 planets have a mush of 10¹¹ to 10¹⁵ Pa s that counts as part of the mantle.
 The mantle is solved with `solid1d-relax` and the melt with `fluid0d`.
+2 more planets have a mush with 10 and 20 % melt in its pores.
+They are solved with `solid1d-mush-relax` below `fluid0d` and compared with the whole column with closed pores.
 
 **How we know the right answer.** The model `fluid1d-relax` solves the mantle, the mush and the melt as one column.
 It has no separate melt, no load and no Love numbers of the mantle.
@@ -175,14 +185,22 @@ The comparison with [LNTools](porous.md) covers them.
 The panels show the difference between the two models for the real part of ``k_2``, the heat of the melt and the heat of the solid, where the mush counts as solid.
 Circles have a uniform melt, squares a melt with a density slope, and triangles a mush.
 Each symbol is the median at one radius, and its bar spans the smallest to the largest difference.
-The test passes when all bars lie between the dashed lines.
-
-**Melt in the pores.** The test also has 2 planets with a mush of 10 and 20 % melt.
-They are solved with `solid1d-mush-relax` below `fluid0d` and compared with the whole column with closed pores.
+The dashed lines are the limits of the test, 0.3 % in the left panel and 3 % in the other two, and the test passes when all bars lie between them.
 
 **Known limit.** With `module_mushy = "none"` a mush moves with the mantle and has no heat.
 For the 10 planets with a mush of 10¹⁵ Pa s, at most 4 % of the radius thick, each heat then differs from the whole column by up to 20 % and the total by up to 4 %.
-For a thicker or a softer mush the rule [fails](../explanation/melt_on_solid.md#A-mush-between-the-melt-and-the-solid).
+For a thicker or a softer mush the rule fails.
+The table shows the tidal heat with `"none"` over that of the whole column.
+The mantle has a viscosity of 10²⁰ Pa s, the melt is 5 % lighter than the mantle, and the mush ends at 0.9 of the planet radius with a rigidity of 1 GPa.
+
+| Viscosity of the mush | Mush of 2 % of the radius | Mush of 20 % of the radius |
+| :--- | :--- | :--- |
+| 10¹⁵ Pa s | 0.97 | 0.17 |
+| 10¹³ Pa s | 0.92 | 0.02 |
+| 10¹¹ Pa s | 0.15 | 0.27 |
+
+With `solid1d-mush-relax` for the mantle and the mush the same 6 ratios are 0.98 to 1.00.
+The test holds two of these planets, with the ratios 0.92 and 0.17.
 
 ```@raw html
 <details><summary>Test details</summary>

@@ -85,8 +85,8 @@ $\mathrm{Im}[k_n]$ peaks at a frequency in the tail (a resonance), the
 heating left out can exceed $\varepsilon$ of the total. A smaller
 `hansen_tail_tol` widens $K$. For a synchronous planet with an
 eccentricity below about $2.5 \times 10^{-4}$ all heating modes fall
-below the default tolerance and the tidal heat is zero; it would be less
-than about $10^{-5}$ of the heat at $e = 0.1$. Between
+below the default tolerance and the computed tidal heat is zero. The true
+heat there is less than about $10^{-5}$ of the heat at $e = 0.1$. Between
 $2.5 \times 10^{-4}$ and $2.5 \times 10^{-3}$ at least 87 % of the heat
 is kept.
 

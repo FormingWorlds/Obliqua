@@ -1,8 +1,11 @@
 
 ### Post-processing
 
-The final steps involve collecting the Lovenumbers and heating, and
-applying the corresponding scalings to the normalized quantities.
+This page explains how Obliqua turns the results of the interior models into
+the Love number and the tidal heat of the planet. The models give normalized
+quantities, so the last step scales them with the tidal potential of the
+orbit. The interior is cut into segments, runs of neighbouring layers of one
+phase.
 
 The Love number of the planet is the sum of the parts of its segments.
 A melt and the solid below it are solved together, because the melt
@@ -78,8 +81,9 @@ $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 
 The 1D models obtain $\tilde{H}$ from a sum over colatitude in steps of
 20 degrees that gives the poles no weight. With `enforce_ec = true` the
-total heat does not depend on this sum, and the heat of a single layer
-changes by at most 0.7 % in a solid mantle at $e = 0.05$.
+total heat does not depend on this sum. The heat of a single layer
+differs by at most 0.7 % from that of an exact integral, for a solid
+mantle at $e = 0.05$.
 
 Finally, in both spectrum cases, the heating rates can be integrated
 across the forcing frequency domain 

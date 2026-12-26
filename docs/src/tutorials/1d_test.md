@@ -183,7 +183,9 @@ Let us now run the `examples/visualize_output.ipynb` notebook to visualize the r
 
 ![Imaginary part of the Love number k2 of the solid mantle, the mush and the melt against the forcing frequency, for the Earth.](panels/1d.png)
 
-Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is the largest below about 2 × 10⁻⁷ rad/s and above about 2 × 10⁻³ rad/s, and the fluid contribution is the largest in between. The melt and the solid are solved [together](../explanation/melt_on_solid.md), and the mush between them moves with the solid. Obliqua warns that this mush has no tidal model: `interp` is a [rough rule](../explanation/melt_on_solid.md#A-mush-between-the-melt-and-the-solid) for its heat. In addition, we observe high frequency resonances in the tidal response.
+Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency, with one line each for the solid, the mush and the fluid. The solid contribution is the largest below about 2 × 10⁻⁷ rad/s and above about 2 × 10⁻³ rad/s, and the fluid contribution is the largest in between. In addition, we observe high frequency resonances in the tidal response.
+
+The melt and the solid are solved [together](../explanation/melt_on_solid.md), and the mush between them moves with the solid. Obliqua warns that this mush has no tidal model: `interp` is a [rough rule](../explanation/melt_on_solid.md#A-mush-between-the-melt-and-the-solid) for its heat.
 
 
 

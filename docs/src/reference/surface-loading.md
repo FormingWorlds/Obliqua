@@ -3,9 +3,9 @@
 
 # Surface Loading
 
-### Total ``k_{2}``
+### Boundary conditions and the melt above a solid
 
-This page gives the boundary conditions at the surface ($r = R$) for an external gravity potential, a mass load, a tangential traction and a surface pressure, and the Love numbers that follow. The last part gives the equations for a melt above a solid, which set how the two share the tidal heat.
+A Love number is the response of a planet to one forcing at its surface. This page gives the boundary conditions at the surface ($r = R$) for an external gravity potential, a mass load, a tangential traction and a surface pressure, and the Love numbers that follow. The last part gives the equations for a melt above a solid. They set how the two share the tidal heat.
 
 ### General Boundary Conditions
 For a given degree $n$, the boundary conditions for the state vector components $y_i$ are summarized in the following table:
@@ -63,17 +63,20 @@ The pressure of the melt on the solid gives the load, with ``\rho_1`` the densit
 L = \frac{4\pi G a \rho_1}{(2n+1)\,g_a}\,\bigl(P - \chi_a - S\bigr), \qquad H_a = \frac{\sigma^2 a}{g_a}\,S .
 ```
 
-A density step in the melt follows a surface of constant pressure, with the relief ``(\Phi - \chi)/g``.
+A density step in the melt follows a surface of constant pressure, with the relief ``(\Phi - \chi)/g``, where ``g`` is the gravity at the step.
 There ``\chi`` and ``\rho\,[\xi_r - (\Phi - \chi)/g]`` are continuous.
 At the surface ``b`` the pressure is zero and ``\xi_r = (\Phi - \chi)/g``.
 The unit tide outside the planet closes the system for ``E``, ``L`` and ``\chi_a``, and ``k_n = \Phi(b) - 1``.
 At zero frequency ``\chi = 0``.
 
+#### Density at the floor of the melt
 Each layer of the code has its mean density, and the melt is denser at its floor than in the middle of its lowest layer.
 Obliqua adds a very thin first layer with the density at the floor.
 It follows the slope between the two lowest layers, or the slope above it if that is smaller, so that a step of the composition does not reach the floor.
+In a melt of two layers a step of the composition counts as a slope: give such a melt at least three layers.
 A melt of one layer, or with a density that does not fall with height, stays as it is.
 
+#### A mush without a tidal model
 A mush without a tidal model of its own (`interp`, `none`) consists of layers with ``\nu = 0`` below the melt.
 Its upper boundary moves with the matter.
 Density steps inside it follow surfaces of constant pressure like those in the melt, because the density of a mush falls with height mainly by compression.
@@ -88,20 +91,35 @@ In units of ``-\mathrm{Im}\,k_n`` the heat of the solid and of the melt is
 \frac{4\pi G\,n(n+1)}{(2n+1)\,b\,\sigma^2} \int_a^b \rho\,\mathrm{Im}(\nu)\,|\chi|^2\,dr .
 ```
 
-Their sum is ``-\mathrm{Im}\,k_n``.
+Every solid has ``k' = k - h``, so the work on the solid is
+
+```math
+-\frac{a}{b}\,\Bigl[\,|E + L|^2\,\mathrm{Im}\,k - \bigl(|E + L|^2 - |E|^2\bigr)\,\mathrm{Im}\,h - |L|^2\,\mathrm{Im}\,h'\Bigr] .
+```
+
+Obliqua uses this form and never the ``k'`` of the solver.
+The numerical error in its real part can be far larger than the heat of a stiff solid, and here no real part enters.
+
+The sum of the two heats is ``-\mathrm{Im}\,k_n``.
 The parts of the segments in ``k_n`` (`knms_T` in the output file) have these values as imaginary parts.
 The real part of ``k_n`` belongs to the two together, and the file holds it in the part of the melt.
 Below a lid, the parts and heats have the factor ``(b/R)^{2n+1}``, since the tide at ``b`` is weaker than at ``R``.
 
 #### Checks
-The run stops if a number of the solid is not finite or if the solid gives energy to the tide.
-It also stops if ``k' - k + h``, which is 0 for every solid, changes the potential at the floor by more than 10⁻³ of ``|E| + |L|`` or the heat by more than 10⁻² of the sum of the two heats.
-A share of 10⁻⁶ of the work of the forces counts as round-off in both checks of the heat.
-The friction integral has 16 points per layer.
-It is exact to 10⁻⁶ for degrees up to 5 in a melt of any depth; one layer over almost the whole radius at degree 8 or higher stops the run.
+The run stops in four cases:
 
-#### Other neighbours
-All other segments add their Love numbers: a lid above a melt, and a mush.
+- A number of the solid is not finite.
+- The ``k'`` of the solver is not ``k - h``. It may change the potential at the floor by 10⁻³ of ``|E| + |L|``, and the heat by 10⁻² of the sum of the two heats. An error of ``k'`` is an error of the load solution, from which ``h'`` comes too.
+- The solid gives energy to the tide.
+- The two heats do not add up to ``-\mathrm{Im}\,k_n`` within 10⁻⁶ of it.
+
+A share of 10⁻⁶ of the work of the forces counts as round-off in the second and the third check.
+The friction integral has 16 points per layer.
+It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.01\,R``; a much smaller solid or a higher degree can stop the run in the last check.
+
+#### Segments outside the pair
+Every other segment adds its Love number, for example a solid lid above a melt.
+With `module_mushy = "interp"` the heat of the mush also comes on top of the pair, although the mush moves with the solid.
 A load by the pressure of an atmosphere is not part of the model.
 
 ---
