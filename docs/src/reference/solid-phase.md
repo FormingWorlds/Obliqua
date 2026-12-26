@@ -134,13 +134,15 @@ these terms is a correction to the global Lovenumber, and Farhat et al.
 (2025) show that the term of the crust is often small. We may add these
 corrections later, but they should not change the results drastically.
 
-Obliqua computes the tidal and load Lovenumbers $k_n$. It solves a melt
-together with the solid below it
+Obliqua computes the tidal and load Lovenumbers $k_n$. The terms other
+than these two are currently set to zero, but can easily also be
+determined, allowing us to further expand on this in the future.
+
+Obliqua solves a melt together with the solid below it
 ([Melt above a solid](surface-loading.md#Melt-above-a-solid)); all other
-segments add their Lovenumbers. The other terms are currently set to
-zero, but can easily also be determined, allowing us to further expand
-on this in the future. Finally, note that the loading Lovenumbers (both
-gravity and pressure) are only defined for the solid part of the mantle.
+segments add their Lovenumbers. Finally, note that the loading
+Lovenumbers (both gravity and pressure) are only defined for the solid
+part of the mantle.
 
 Evidently, these $y$-functions are functions of radius, hence we wrote
 $\pmb{y_{n,m}}(r)$ before. They are effectively the solutions at each

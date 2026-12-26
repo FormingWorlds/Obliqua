@@ -83,12 +83,12 @@ $k = m$.
 The cut-off bounds the weight, not the heating itself: if
 $\mathrm{Im}[k_n]$ peaks at a frequency in the tail (a resonance), the
 heating left out can exceed $\varepsilon$ of the total. A smaller
-`hansen_tail_tol` widens $K$. For a synchronous planet with an
-eccentricity below about $2.5 \times 10^{-4}$ all heating modes fall
-below the default tolerance and the computed tidal heat is zero. The true
-heat there is less than about $10^{-5}$ of the heat at $e = 0.1$. Between
-$2.5 \times 10^{-4}$ and $2.5 \times 10^{-3}$ at least 87 % of the heat
-is kept.
+`hansen_tail_tol` widens $K$.
+
+For a synchronous planet the default tolerance has two effects:
+
+- **Below $e \approx 2.5 \times 10^{-4}$.** All heating modes fall below the tolerance and the computed tidal heat is zero. The true heat there is less than about $10^{-5}$ of the heat at $e = 0.1$.
+- **Between $2.5 \times 10^{-4}$ and $2.5 \times 10^{-3}$.** At least 87 % of the heat is kept.
 
 For testing convenience Obliqua includes three modes: "full",
 "adaptive" and "legacy" (LovePy-compatible). In principle, one should use "full" to test the tidal

@@ -44,26 +44,31 @@ Every solid model of Obliqua gives these four numbers.
 
 Two forces act on the solid: the potential ``E`` from outside and the load ``L`` of the melt.
 The melt has layers with their own densities, and friction acts on its horizontal flow.
-Three conditions fix the solution.
-The load is the pressure of the melt on its floor, the melt has no pressure at its surface, and the tide outside is given.
+Three conditions fix the solution:
+
+- The load is the pressure of the melt on its floor.
+- The melt has no pressure at its surface.
+- The tide outside is given.
+
 The equations are on the page [Surface Loading](../reference/surface-loading.md#Melt-above-a-solid).
 
 The heat of the solid is the work of the tide and of the load on it.
 The heat of the melt is its friction.
-Their sum is the tidal work ``-\mathrm{Im}\,k_n`` of the planet.
-Obliqua computes the sum on its own and stops the run if it differs from the two heats.
+The two heats must add up to the tidal work ``-\mathrm{Im}\,k_n`` of the planet.
+Obliqua computes the tidal work separately and stops the run if the sum differs from it.
+
+`fluid1d` distributes the heat of the melt over its depth, and has the same Love number and total heat as `fluid0d`.
+The heating profile and the maps of the solid follow from its strain under both forces.
 
 ### When it applies
 
 Obliqua cuts the planet into segments, runs of neighbouring layers of one phase.
 A melt and the solid below it are solved together when `module_fluid` is `fluid0d` or `fluid1d` and the segment below has a solid model.
-
-`fluid1d` distributes the heat of the melt over its depth, and has the same Love number and total heat as `fluid0d`.
-The heating profile and the maps of the solid follow from its strain under both forces.
+Three cases stay outside of this:
 
 - **A solid lid above the melt.** The lid is not coupled. Its Love number is added.
 - **No solid model.** With `module_solid = "none"` the melt moves over a rigid floor.
-- **No melt model.** With `module_fluid = "none"` a melt above the solid has no weight and no tide. The Love number of the solid then counts as if the surface of the solid were the surface of the planet. With the planet radius ``R`` it is too large by ``(R/a)^{2n+1}``, a factor of 3.1 for degree 2 at ``a = 0.8\,R``.
+- **No melt model.** With `module_fluid = "none"` a melt above the solid has no weight and no tide. The Love number of the solid then counts as if its surface, at ``a``, were the surface of the planet, at ``R``. It is too large by ``(R/a)^{2n+1}``, a factor of 3.1 for degree 2 at ``a = 0.8\,R``.
 
 ### A mush between the melt and the solid
 
@@ -74,7 +79,8 @@ With `module_mushy = "interp"` or `"none"` the mush has no tidal model.
 It then moves with the solid, and its stiffness and its own flow are left out.
 With `"none"` it has no heat, and `"interp"` adds a heat that it interpolates from the layers below and above.
 This is a rough rule, and Obliqua gives a warning.
-In the 6 planets of the [comparison with the whole column](../validation/melt_on_solid.md#Layered-mantle-on-a-liquid-core), the tidal heat with `"none"` is between 0.02 and 0.97 of the heat with a model of the mush.
+A [table on the validation page](../validation/melt_on_solid.md#Layered-mantle-on-a-liquid-core) holds 6 planets with a mush.
+Their tidal heat with `"none"` is between 0.02 and 0.97 of the heat of the whole column, which has a model of the mush.
 
 ### Limits
 

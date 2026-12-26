@@ -97,9 +97,9 @@ $$H = \int H(\sigma) d\sigma$$
 (note the integral is actually just a
 sum, given the discrete finite set of forcing frequencies.) The
 resulting heating profile and global heating rates can be (and should
-be!) compared through integration of the radial heating profile. They
-should match: the heating of each segment has the volume integral of the
-tidal work of its part of the Love number. With `enforce_ec = true`, `run_tides` stops if the two rates
+be!) compared through integration of the radial heating profile. The two
+should match. The heating of each segment, integrated over its volume,
+is the tidal work of that segment's part of the Love number. With `enforce_ec = true`, `run_tides` stops if the two rates
 differ by more than a fraction of $10^{-10}$. With `enforce_ec = false`,
 a difference from the numerical error of the tidal models can remain.
 For coupling to orbital dynamics we also return

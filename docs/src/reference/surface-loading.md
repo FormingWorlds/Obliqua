@@ -3,8 +3,6 @@
 
 # Surface Loading
 
-### Boundary conditions and the melt above a solid
-
 A Love number is the response of a planet to one forcing at its surface. This page gives the boundary conditions at the surface ($r = R$) for an external gravity potential, a mass load, a tangential traction and a surface pressure, and the Love numbers that follow. The last part gives the equations for a melt above a solid. They set how the two share the tidal heat.
 
 ### General Boundary Conditions
@@ -98,24 +96,26 @@ Every solid has ``k' = k - h``, so the work on the solid is
 ```
 
 Obliqua uses this form and never the ``k'`` of the solver.
-The numerical error in its real part can be far larger than the heat of a stiff solid, and here no real part enters.
+The numerical error in the real part of ``k'`` can be far larger than the heat of a stiff solid, and this form holds no real part of a Love number.
 
 The sum of the two heats is ``-\mathrm{Im}\,k_n``.
-The parts of the segments in ``k_n`` (`knms_T` in the output file) have these values as imaginary parts.
+The imaginary part of each segment's part of ``k_n`` (`knms_T` in the output file) is minus its value above.
 The real part of ``k_n`` belongs to the two together, and the file holds it in the part of the melt.
 Below a lid, the parts and heats have the factor ``(b/R)^{2n+1}``, since the tide at ``b`` is weaker than at ``R``.
 
 #### Checks
-The run stops in four cases:
+Four checks of the solid and of the result can stop the run:
 
 - A number of the solid is not finite.
-- The ``k'`` of the solver is not ``k - h``. It may change the potential at the floor by 10⁻³ of ``|E| + |L|``, and the heat by 10⁻² of the sum of the two heats. An error of ``k'`` is an error of the load solution, from which ``h'`` comes too.
+- The ``k'`` of the solver is too far from ``k - h``. The difference would change the potential at the floor by more than 10⁻³ of ``|E| + |L|``, or the heat by more than 10⁻² of the sum of the two heats. An error of ``k'`` is an error of the load solution, from which ``h'`` comes too.
 - The solid gives energy to the tide.
 - The two heats do not add up to ``-\mathrm{Im}\,k_n`` within 10⁻⁶ of it.
 
 A share of 10⁻⁶ of the work of the forces counts as round-off in the second and the third check.
+A tidal heat of about 10⁻⁶ or less in ``-\mathrm{Im}\,k_n`` can thus be wrong without an error.
 The friction integral has 16 points per layer.
-It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.01\,R``; a much smaller solid or a higher degree can stop the run in the last check.
+It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.02\,R``.
+For a smaller solid or a higher degree the round-off of the potential at the surface grows, and the last check can stop the run.
 
 #### Segments outside the pair
 Every other segment adds its Love number, for example a solid lid above a melt.

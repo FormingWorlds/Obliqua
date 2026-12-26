@@ -1,5 +1,5 @@
 # Troubleshooting
-This page may be useful if you are having problems.
+This page lists common problems with Obliqua and how to fix each one. Find the heading that matches what you see.
 
 ### Julia version is incompatible / Errors about OpenSSL library
 Julia 1.12 shipped an OpenSSL library that was incompatible with Python, which previously required pinning Obliqua to Julia 1.11. Obliqua now targets Julia 1.13 by default; whether the same OpenSSL/Python conflict resurfaces under 1.13 has not been separately verified here, since it depends on how your Python environment is set up. If you see OpenSSL-related errors when running Obliqua alongside Python on 1.13, fall back to Julia 1.11 using the `juliaup` command:
@@ -33,6 +33,7 @@ The shooting solvers `solid1d` and `solid1d-mush` can break this rule in soft or
 See [Melt above a solid](../explanation/melt_on_solid.md).
 
 ### The heat of the solid and of the melt is not the tidal work
-The friction integral of the melt is too coarse for its lowest layer.
-This happens only for a high degree or for a solid much smaller than 1 % of the planet radius.
-Use thinner layers at the bottom of the melt, or leave out the highest degrees of `n`.
+The error says that the heat of the solid and of the melt "is not the tidal work -Im k".
+The friction integral of the melt is too coarse for its lowest layer, or the round-off of the potential at the surface is too large.
+This happens only for a degree above 5 or for a solid smaller than 2 % of the planet radius.
+Use thinner layers at the bottom of the melt. If the error stays, leave out the highest degrees of `n`.
