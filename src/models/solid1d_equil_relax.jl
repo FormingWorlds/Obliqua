@@ -101,7 +101,7 @@ module solid1d_equil_relax
     - `g::prec`                          : Gravity at the core boundary.
     - `μ::precc`                         : Shear modulus of the core.
     - `K::precc`                         : Bulk modulus of the core.
-    - `type::String`                     : Type of core, either "liquid", "inertial", or "solid".
+    - `type::String`                     : Type of core, "liquid" or "inertial-liquid" (equal at zero frequency).
     - `n::Int`                           : Tidal degree.
 
     # Keyword Arguments
@@ -117,11 +117,11 @@ module solid1d_equil_relax
         N = Int(M / 2)
         Ic = zeros(precc, M, N)
 
-        if type=="liquid"
+        if type in ("liquid", "inertial-liquid")        # equal at zero frequency
             Ic[Y[1],1] = r^n
             Ic[Y[2],1] = 2(n-1)*r^(n-1)
         else
-            throw(ArgumentError("Invalid type for get_Ic: $type. Must be 'liquid'."))
+            throw(ArgumentError("Invalid type for get_Ic: $type. Must be 'liquid' or 'inertial-liquid'."))
         end
 
         return Ic
