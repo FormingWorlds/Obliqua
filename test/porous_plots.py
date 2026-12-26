@@ -34,7 +34,7 @@ def love(data):
 
     The columns of `data` are those of `test/data/lntools.csv` (Biot coefficient, melt modulus in GPa, porosity,
     log10 mobility, melt density in kg/m³, Re k and Im k of LNTools), then Re k and Im k of solid1d-mush-relax and
-    of fluid1d-relax. The top panels show the 12 cases with alpha = 0.99 and a melt modulus of 1 GPa; the bottom
+    of fluid1d-relax. The top panels show the 24 cases with alpha = 0.99 and a melt modulus of 1 GPa; the bottom
     panels take the largest error over all cases. The limits (%) are the tolerances
     in `test_two_phase.jl`.
     """

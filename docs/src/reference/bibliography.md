@@ -22,6 +22,12 @@ McKenzie, D. (1984).
 [*The Generation and Compaction of Partially Molten Rock*](https://doi.org/10.1093/petrology/25.3.713).
 Journal of Petrology, 25(3), 713-765.
 
+### Viscoelastic laws
+
+Sundberg, M. and Cooper, R. F. (2010).
+[*A composite viscoelastic model for incorporating grain boundary sliding and transient diffusion creep; correlating creep and attenuation responses for materials with a fine grain size*](https://doi.org/10.1080/14786431003746656).
+Philosophical Magazine, 90(20), 2817-2840.
+
 ### Fluid tides
 
 Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T. and Laskar, J. (2025).
