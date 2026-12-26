@@ -86,8 +86,8 @@ y_{6}(a)
 \end{aligned}$$ 
 
 where $g_e$ is the norm of surface gravity. No $y_5$ term appears in the
-third row because $y_6$ is already Takeuchi & Saito's (1972) combined
-"potential stress" variable: its own radial equation, $dy_6/dr =
+third row because $y_6$ is already the combined
+"potential stress" variable of [Takeuchi & Saito (1972)](bibliography.md#Viscoelastic-tides): its own radial equation, $dy_6/dr =
 (n-1)y_6/r + \ldots$, has no coupling to $y_5$ (unlike the raw
 potential-gradient definition used in some other conventions). The
 surface mass load can also be written as an external potential $U'$ such
@@ -126,7 +126,7 @@ with surface gravity $g$, bulk density $\rho_b$, surface density of the
 mass load $\mathcal{S}_n$, and surface pressure $\mathcal{Q_n}$. In
 principle, we can account for the stacking of different layers with
 there own Lovenumbers by manipulating this expression. For example,
-Farhat et al. (2025) provides the forms for $U_n^L$ for a magma ocean
+[Farhat et al. (2025)](bibliography.md#Fluid-tides) provides the forms for $U_n^L$ for a magma ocean
 and $\mathcal{Q_n}$ for a uniform lithosphere/crust for the Andrade
 rheology. [Beuthe (2016)](bibliography.md#Fluid-tides) provides its explicit form for a crust
 characterized by a Maxwell rheology, allowing for radial variations in
@@ -298,7 +298,7 @@ $\pmb{C}$ we implicitly fix also the core solution!
 
 We can now introduce the exact elementary solutions at the CMB.
 Equations (95) for toroidal modes and (98) and (100) for spheroidal
-modes of Takeuchi & Saito (1972) are adopted for the inner boundary
+modes of [Takeuchi & Saito (1972)](bibliography.md#Viscoelastic-tides) are adopted for the inner boundary
 conditions. We express the spheroidal vector solution at the bottom of
 the solid mantle as 
 
@@ -351,7 +351,7 @@ are two static (frequency-independent) limits and two dynamic
   This is the case derived below. It reduces to `"liquid"` as $\omega \to 0$:
   a slowly oscillating fluid approaches hydrostatic equilibrium.
 * **`"inertial"`**: the general, oscillating, compressible, finite-$\mu,K$
-  solid core (Takeuchi & Saito 1972; Kervazo et al. 2021). It reduces to
+  solid core (Takeuchi & Saito 1972; [Kervazo et al. 2021](bibliography.md#Viscoelastic-tides)). It reduces to
   `"inertial-liquid"` as $\mu \to 0$ (an oscillating solid without shear
   rigidity is an oscillating fluid), and to `"solid"` as $\omega \to 0$ and
   $K \to \infty$ (the static, incompressible limit of the general oscillating

@@ -69,7 +69,7 @@ y_6(a^-)
 \end{pmatrix} = 
 \pmb P_1 \left( \pmb\Pi_n (a^-, r_C^+) \pmb I_C \pmb C \right) = \pmb b$$
 
-where $\pmb b$ is the 3-vector composed of the RHS of the surface boundary conditions. No explicit $y_5$ term is needed in the third row because $y_6$ is already the combined "potential stress" variable of Takeuchi & Saito (1972) — its own radial equation, $dy_6/dr = (n-1)y_6/r + \ldots$, carries no coupling to $y_5$, unlike the raw potential-gradient definition. For unit-amplitude forcing, $\pmb b$ takes the classical free-surface values
+where $\pmb b$ is the 3-vector composed of the RHS of the surface boundary conditions. No explicit $y_5$ term is needed in the third row because $y_6$ is already the combined "potential stress" variable of [Takeuchi & Saito (1972)](../bibliography.md#Viscoelastic-tides): its own radial equation, $dy_6/dr = (n-1)y_6/r + \ldots$, carries no coupling to $y_5$, unlike the raw potential-gradient definition. For unit-amplitude forcing, $\pmb b$ takes the classical free-surface values
 
 $$\pmb b_{\text{tidal}} = \begin{pmatrix} 0 \\ 0 \\ \dfrac{2n+1}{a} \end{pmatrix}, \qquad \pmb b_{\text{load}} = \begin{pmatrix} -\dfrac{(2n+1)g(a)}{4\pi G a} \\ 0 \\ \dfrac{2n+1}{a} \end{pmatrix}$$
 
