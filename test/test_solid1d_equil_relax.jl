@@ -90,10 +90,8 @@ end
         @test y2_l ≈ -(2n+1)*g_surface/(4π*Gnorm*R_planet)
         @test y6_l ≈ (2n+1)/R_planet
 
-        # Exact algebraic identity: the y6- and y2- contributions to the y7
-        # target cancel completely for the load case, independent of g, ρ, R, n:
-        #   y6 + (4πG/g) y2 = (2n+1)/R - (2n+1)/R = 0
-        # This is what ultimately forces k_L = -1 below.
+        # Exact identity: the y6- and y2- contributions to the y7 target cancel for the load case, whatever g, ρ, R, n:
+        # y6 + (4πG/g) y2 = (2n+1)/R - (2n+1)/R = 0. This gives k_L = -1 below.
         @test isapprox(b_l[2], 0.0; atol=1e-12)
     end
 

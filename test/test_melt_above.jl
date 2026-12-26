@@ -374,10 +374,15 @@ end
     k, h, k_L, h_L = good
     melt = melt_on(4500., [0.8RP, RP], [4000.])
     solve(N; n=2) = MA.couple(ComplexF64.(N), melt, 1e-5, 1e-4, n; advice="do this")
-    @test solve(good).melt ≈ solve((k, h, 1.001k_L, h_L)).melt rtol=1e-2
-    @test_throws "break k' = k - h at 1.0e-5 rad/s: do this" solve((k, h, 1.1k_L, h_L))
+    @test collect(heats(solve(good))) ≈ collect(heats(solve((k, h, k_L * (1 + 1e-4), h_L)))) rtol=1e-2
+    @test_throws "break k' = k - h at 1.0e-5 rad/s: do this" solve((k, h, 1.02k_L, h_L))
+    # an error of k' that the potential hardly shows, and the heat does
+    @test_throws "break k' = k - h at 1.0e-5 rad/s: do this" solve((k, h, k_L + 1e-3im, h_L))
     @test_throws "are not finite at 1.0e-5 rad/s: do this" solve((k, h, NaN, h_L))
     @test_throws "give energy to the tide at 1.0e-5 rad/s: do this" solve(conj.(good))
+    @test_throws "give energy to the tide" solve((conj(k), 1e6 * conj(h), conj(k) - 1e6 * conj(h), 1e6 * conj(h_L)))
+    # a melt of one layer from near the centre to the surface is too thick for the friction integral of a high degree
+    @test_throws "is not the tidal work" MA.couple(sphere(12, 0.01RP, 4500., 6e10), melt_on(4500., [0.01RP, RP], [4000.]), 1e-5, 1e-4, 12)
     @test_throws "n >= 2" solve(good; n=1)
     for σR in (-1e-4, NaN, Inf)
         @test_throws "friction rate" MA.couple(good, melt, 1e-5, σR, 2)
@@ -605,6 +610,7 @@ end
     partners(labels, models) = Obliqua.melt_pairs(labels, segment(labels), models,
                                                   (r = r[1:length(labels)+1], ρ = fill(4000., length(labels))), b, 1)
     linked(labels, models) = partners(labels, models) .!== nothing
+    @test_logs partners(["solid+mush", "fluid"], ["solid1d-mush-relax", "fluid0d"])
     @test linked(["solid", "fluid"], ["solid0d", "fluid0d"]) == [true, true]
     @test linked(["solid", "fluid"], ["none", "fluid0d"]) == [false, false]
     @test linked(["solid", "fluid"], ["solid0d", "none"]) == [false, false]
@@ -617,7 +623,8 @@ end
     x = partners(["solid", "fluid", "solid", "fluid"], ["solid0d", "fluid0d", "solid0d", "fluid0d"])
     @test x[1] === x[2] && x[3] === x[4] && x[1] !== x[3]
     @test x[1].melt.r == r[2:3] && x[3].melt.r == r[4:5]
-    x = partners(["solid", "mush", "fluid"], ["solid0d", "none", "fluid0d"])
+    x = @test_logs (:warn, r"mush between the melt and the solid has no tidal model \(none\)") partners(
+        ["solid", "mush", "fluid"], ["solid0d", "none", "fluid0d"])
     @test x[1] === x[3] && x[1].melt.frozen == [true, false] && x[1].melt.r == r[2:4]
     @test Obliqua.stack_segments([1im 2im 3im; 0 1 2]) == [6im, 3]
     # the error names the solid also when the melt finds it, and there are no numbers before the solid has run
