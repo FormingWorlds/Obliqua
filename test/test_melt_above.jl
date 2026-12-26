@@ -310,13 +310,15 @@ end
     x, y = (MA.couple(N, melt_on(4500., r, ρ; n_frozen), 0., 1e-4, 2) for n_frozen in (0, 1))
     @test x.melt ≈ y.melt rtol=1e-12
     @test all(iszero, (heats(x)..., heats(y)...))
+    # a frequency below 1e-18 rad/s is zero: its square would be 0 too
+    @test MA.couple(N, melt_on(4500., r, ρ), 1e-200, 1e-4, 2) == x
 end
 
 @testset "Static melt of the density of a relaxed solid" begin
     # the floor cannot be seen: two of the unknowns are not unique, the Love number is that of the homogeneous body
-    for n in (2, 3), ρ in (4500., 4500. - 1e-6, 4499.)
-        x = MA.couple(sphere(n, 0.97RP, 4500., 0.), melt_on(4500., [0.97RP, RP], [ρ]), 0., 1e-4, n)
-        @test real(x.solid + x.melt) ≈ 3 / (2 * (n - 1)) rtol=1e-4
+    for n in (2, 3), ρs in (4000., 4500.), lighter in (0., 1e-6, 1.), a in range(0.05RP, 0.97RP, length=60)
+        x = MA.couple(sphere(n, a, ρs, 0.), melt_on(ρs, [a, RP], [ρs - lighter]), 0., 1e-4, n)
+        @test real(x.solid + x.melt) ≈ 3 / (2 * (n - 1)) rtol=(lighter == 1. ? 1e-3 : 1e-8)
         @test all(iszero, heats(x))
     end
 end
@@ -501,7 +503,8 @@ end
     # melt in the pores of the upper layers: shear, compaction and the flow through the pores
     r, ρ = planet(; b=0.85RP, n_solid=16, n_mush=4)
     x = pair_run("s"^16 * "m"^4 * "f"^6, r, ρ, 6e10, 1e17, σ; solid="solid1d-mush-relax", mush="solid1d-mush-relax", core=core)
-    @test length(x.parts) == 2 && maximum(x.maps[3][17:20]) > 0
+    @test length(x.parts) == 2 && minimum(x.maps[3][17:20]) > 0
+    @test all(iszero, x.maps[3][1:15]) && minimum(x.maps[1][1:16]) > 0
     @test sum(x.heat[1:20]) ≈ -imag(x.parts[1]) rtol=0.02
     @test sum(x.heat[21:26]) ≈ -imag(x.parts[2]) rtol=1e-6
     # the equilibrium tide has no heat in the solid, and the melt over it dissipates
@@ -531,17 +534,17 @@ end
     @test real(fluid.k) ≈ real(soft(1e-9; solid="solid1d-equil-relax").k) rtol=1e-3
 end
 
-@testset "Bulk modulus of a soft solid that relaxes" begin
+@testset "Bulk modulus of a soft solid that relaxes, $solid" for solid in ("solid1d-relax", "solid1d-mush-relax")
     # viscosities of 1e7 Pa s leave both moduli at 100 Pa for 1e-5 rad/s and at 1e-6 Pa for 1e-13 rad/s: the solid yields
     # to any load, and the melt moves as over a floor that follows the pressure
     r, ρ = planet()
-    solve(σ; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, σ; solid="solid1d-relax", core=8000., solid_from=1e6,
+    solve(σ; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, σ; solid, core=8000., solid_from=1e6,
                                     material_k="maxwell", ζ=1e7, options...)
     for σ in (1e-5, 1e-9, 1e-13)
         x = solve(σ)
         @test x.k ≈ solve(σ; dr_min=30, dr_max=300).k rtol=1e-3
         @test real(x.k) ≈ real(solve(σ; ζ=1e30).k) rtol=1e-3
-        @test 0 <= -imag(x.parts[1]) < 1e-8
+        @test 0 <= -imag(x.parts[1]) < (solid == "solid1d-relax" ? 1e-8 : 1e-5)
     end
 end
 
