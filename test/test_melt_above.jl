@@ -418,6 +418,14 @@ end
         @test_throws "break k' = k - h" solve(wrong_load(soft, 1.1δ))
     end
 
+    @testset "heat of a stiff solid without friction, below the round-off of the work" begin
+        stiff = sphere(2, 0.8RP, 4500., maxwell(6e10, 1e24, σ))
+        z = solve(stiff; σR=0.)
+        δ = 1e-6im * work(stiff, z) / (0.8 * abs(real(conj(z.E + z.L) * z.L)))
+        @test sum(heats(solve(wrong_load(stiff, 0.9δ); σR=0.))) == sum(heats(z)) < 1e-8
+        @test_throws "break k' = k - h" solve(wrong_load(stiff, 1.1δ); σR=0.)
+    end
+
     @testset "elastic solid with k' off by $δ, as with coarse cells" for δ in (-1e-4, 1e-4)
         z = solve(wrong_load(elastic, δ))
         @test iszero(heats(z)[1])
@@ -433,12 +441,20 @@ end
     end
 
     @testset "sum of the heats" begin
-        # the friction integral of degree 5 in one layer from 0.001 R to the surface is off by 1.4e-5
-        ball(a) = MA.couple(sphere(5, a * RP, 4500., 6e10), melt_on(4500., [a * RP, RP], [4000.]), 1e-4, 1e-5, 5)
-        @test_throws "use thinner layers at the bottom of the melt or a lower degree" ball(0.001)
-        # 0.02 R is the smallest solid of the reference page
-        for η in 10. .^ (6:24), σ in (1e-8, 1e-6, 1e-4), σR in (1e-6, 1e-2)
-            @test sum(heats(MA.couple(sphere(5, 0.02RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., [0.02RP, RP], [4000.]), σ, σR, 5))) > 0
+        # the friction integral of degree 5 in one layer is off by 1.5e-6 above 0.003 R and by 0.7e-6 above 0.004 R
+        ball(a, layers=1) = MA.couple(sphere(5, a * RP, 4500., 6e10),
+                                      melt_on(4500., exp.(range(log(a * RP), log(RP), length=layers+1)), fill(4000., layers)), 1e-4, 1e-5, 5)
+        @test_throws "use thinner layers at the bottom of the melt or a lower degree" ball(0.003)
+        @test heats(ball(0.004))[2] ≈ heats(ball(0.004, 2))[2] rtol=1e-6
+        @test heats(ball(0.003, 2))[2] > 0
+    end
+
+    @testset "smallest solid of the reference page, 0.1 R, with $frozen frozen layers" for frozen in (0, 2)
+        # for a smaller solid of degree 5 the round-off of k can be above 1e-6 of the tidal work
+        r = collect(range(0.1RP, RP, length=5))
+        for η in 10. .^ (6:2:24), σ in 10. .^ (-12:2:-4), σR in (0., 1e-6, 1e-2)
+            x = MA.couple(sphere(5, 0.1RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., r, [4000., 3900., 3800., 3700.]; n_frozen=frozen), σ, σR, 5)
+            @test all(>=(0), heats(x))
         end
     end
 end
@@ -536,9 +552,11 @@ end
     @test real(fluid.k) ≈ real(soft(1e-9; solid="solid1d-equil-relax").k) rtol=1e-3
 end
 
-@testset "Bulk modulus of a soft solid that relaxes, $solid" for solid in ("solid1d-relax", "solid1d-mush-relax")
-    # viscosities of 1e7 Pa s leave both moduli at 100 Pa for 1e-5 rad/s and at 1e-6 Pa for 1e-13 rad/s: the solid yields
-    # to any load, and the melt moves as over a floor that follows the pressure
+@testset "Soft solid with $bulk, $solid" for (solid, bulk) in (("solid1d-relax", "a bulk modulus that relaxes"),
+                                                                 ("solid1d-mush-relax", "elastic grains"))
+    # viscosities of 1e7 Pa s leave the moduli at 100 Pa for 1e-5 rad/s and at 1e-6 Pa for 1e-13 rad/s: the solid yields
+    # to any load, and the melt moves as over a floor that follows the pressure. Without pores the two-phase solver has
+    # the bulk modulus of its grains, which stays elastic, and the shear heat is then larger.
     r, ρ = planet()
     solve(σ; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, σ; solid, core=8000., solid_from=1e6,
                                     material_k="maxwell", ζ=1e7, options...)
@@ -688,6 +706,9 @@ end
     below(N) = (x.numbers[1] = N; Obliqua.pair_links(x, 1, 1e-5, 1e-4, 2)[2](1e-4))
     @test all(isnan, x.numbers[1])
     @test_throws "use solid1d-relax instead of solid1d" below((0.5, 0.8, 0.3, -1))
+    advice(model) = pairs_for(["solid", "fluid"], [model, "fluid0d"])[1].advice
+    @test occursin("smaller cells (dr_min, dr_max)", advice("solid1d-relax"))
+    @test occursin("profiles of the solid", advice("solid0d")) && !occursin("cells", advice("solid0d"))
 end
 
 @testset "Unstable solid below a melt" begin
