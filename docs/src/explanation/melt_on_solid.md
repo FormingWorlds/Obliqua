@@ -89,7 +89,7 @@ Their tidal heat with `"none"` is between 0.02 and 0.97 of the heat of the whole
 - **No viscosity.** The melt slips freely on the solid.
 - **Closed floor.** No melt flows through the surface of a porous solid.
 - **Inertia of the solid.** `solid0d` has none. The 1D solids have it with `inertial_terms = true`.
-- **Inertia of the core.** At a tidal period of 7 h, the equilibrium core (`core = "liquid"`) gives 7 % more heat in the melt than the [whole column](../validation/melt_on_solid.md#Layered-mantle-on-a-liquid-core) in one layered planet. Use `core = "inertial-liquid"` to include core inertia.
+- **Inertia of the core.** At a tidal period of 7 h (a day of 14 h), the equilibrium core (`core = "liquid"`) gives 7 % more heat in the melt than the [whole column](../validation/melt_on_solid.md#Layered-mantle-on-a-liquid-core) in one layered planet. Use `core = "inertial-liquid"` to include core inertia.
 - **Degree.** A melt above a solid needs a degree ``n`` of 2 or higher. A lower degree stops the run with an error.
 - **Zero frequency.** The melt is in equilibrium with the tide and has no heat. A mush without a tidal model is then part of the melt.
 

@@ -124,7 +124,7 @@ end
     @testset "Inertia of the liquid core at short tidal periods" begin
         c = layered_planet("uni", 0.773, 0.773, 1e20, 0., 0.1)
         models = ("solid1d-relax", "none", "fluid0d")
-        for (frequency, excess) in ((2.5e-4, 0.07), (5e-4, 0.28))
+        for (frequency, excess) in ((1e-5, 0.), (2.5e-4, 0.07), (5e-4, 0.28))
             tide(m; core="liquid") = column_tide(c, m; frequency, drag=1e-2, core, inertia=true)
             column = tide(ntuple(_ -> "fluid1d-relax", 3))
             pair = tide(models; core="inertial-liquid")

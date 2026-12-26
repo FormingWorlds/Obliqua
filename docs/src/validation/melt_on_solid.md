@@ -212,9 +212,17 @@ The mantle has a viscosity of 10²⁰ Pa s, the melt is 5 % lighter than the man
 With `solid1d-mush-relax` for the mantle and the mush the same 6 ratios are 0.98 to 1.00.
 The test holds two of these planets, with the ratios 0.92 and 0.17.
 
-**Short tidal periods.** For a uniform melt above ``0.773 R``, `core = "liquid"` gives 7 % more heat in the melt than the whole column at 2.5 × 10⁻⁴ rad/s and 28 % more at 5 × 10⁻⁴ rad/s.
-With `core = "inertial-liquid"`, the difference is below 3 % in both cases.
-These tidal periods, 7 and 3.5 h, correspond to rotation periods of about 14 and 7 h for a semidiurnal tide when the orbital period is much longer than the day.
+**Short tidal periods.** `core = "liquid"` has no inertia of the core, and `core = "inertial-liquid"` has it. The whole column always has it.
+The table gives the heat in a uniform melt above ``0.773 R``, compared with the whole column.
+The day is the rotation period that gives this tide when the orbital period is much longer than the day: twice the period of the tide.
+
+| Tidal frequency (rad/s) | Period of the tide (h) | Day (h) | Melt heat, `"liquid"` | Melt heat, `"inertial-liquid"` |
+| :--- | :--- | :--- | :--- | :--- |
+| 10⁻⁵ | 175 | 349 | -0.2 % | -0.1 % |
+| 2.5 × 10⁻⁴ | 7.0 | 14.0 | +7 % | +0.3 % |
+| 5 × 10⁻⁴ | 3.5 | 7.0 | +28 % | +0.4 % |
+
+With `"liquid"` the gap grows with about the square of the frequency. Use `core = "inertial-liquid"` when the day is shorter than about 14 h.
 
 ```@raw html
 <details><summary>Test details</summary>
