@@ -337,7 +337,7 @@ are two static (frequency-independent) limits and two dynamic
 (frequency-dependent, $\omega \neq 0$) generalizations of them:
 
 * **`"liquid"`**: the static ($\omega = 0$) fluid core matrix $\pmb{I}_C$ given
-  above (Takeuchi & Saito 1972). Two columns carry the physical degrees of
+  above ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides)). Two columns carry the physical degrees of
   freedom; the third is a pure tangential-slip vector ($y_2 = 1$, else $0$),
   representing the discontinuity in horizontal displacement that a fluid core
   permits at the fluid-solid interface.
