@@ -94,18 +94,10 @@ surface mass load can also be written as an external potential $U'$ such
 that $\zeta_n = [(2n + 1)/4 \pi G a] U'_n$. 
 
 $$\begin{aligned}
-y_{3}(R)   &= - \frac{(2n + 1)g_e}{4 \pi G R} \left[\frac{G}{R} U'_n \right] - P_n \\
+y_{3}(R)   &= - \frac{(2n + 1)g_e}{4 \pi G R}\, U'_n - P_n \\
 y_{4}(R)   &= \tau_n \\
-y_{6}(R)   &= \frac{2n+1}{R} \left(U_n + \left[\frac{G}{R} U'_n \right] \right)
+y_{6}(R)   &= \frac{2n+1}{R} \left(U_n + U'_n \right)
 \end{aligned}$$ 
-
-Note that `get_surface_bc!` in `src/common.jl` does not literally apply
-this $\zeta_n \leftrightarrow U'_n$ conversion; it instead sets
-$(U,U',\tau,P)$ directly as dimensionless $0$/$1$ selector flags (see
-below), which for the load case numerically works out to $y_3(a) =
--(2n+1)g(a)/(4\pi a^2)$ and $y_6(a) = (2n+1)G/a^2$ — see
-[Solid-Phase - solid1d](@ref) for the concrete tidal/load values the
-code actually produces.
 
 For now we only use the following: the tidal Love number
 corresponding to the case of an external potential perturbation $U$ and
@@ -136,7 +128,7 @@ principle, we can account for the stacking of different layers with
 there own Lovenumbers by manipulating this expression. For example,
 Farhat et al. (2025) provides the forms for $U_n^L$ for a magma ocean
 and $\mathcal{Q_n}$ for a uniform lithosphere/crust for the Andrade
-rheology. M. Beuthe (2016) provides its explicit form for a crust
+rheology. [Beuthe (2016)](bibliography.md#Fluid-tides) provides its explicit form for a crust
 characterized by a Maxwell rheology, allowing for radial variations in
 the physical properties. I don't know the exact form we should use for
 atmospheric pressure, but it can probably be found. Nevertheless, we
@@ -144,13 +136,9 @@ should note that each of these terms is effectively just a correction to
 the global Lovenumber (and as shown by Farhat et al., 2025 for the
 crust, often has only a small effect). As such, we may consider
 implementing these corrections in the future, but they should not alter
-the results drastically. Given this, we currently combine the
-Lovenumbers of the solid and fluid using the simple form
-
-$$k_n = k^T_n + (1 + k^L_n) k_n^{T, \text{(fluid)}}$$ 
-
-to get the global
-Lovenumber $k_n$. For this, the determination of tidal and load
+the results drastically. Obliqua solves a melt together with the
+solid below it ([Melt above a solid](surface-loading.md#Melt-above-a-solid));
+all other segments add their Lovenumbers. For this, the determination of tidal and load
 lovenumber $k_n$ has been implemented in Obliqua. The other terms are
 currently set to zero, but can easily also be determined, allowing us to
 further expand on this in the future. Finally, note that the loading

@@ -1585,7 +1585,7 @@ module common
     - `g::prec`                          : Gravity at the surface, used for surface boundary conditions.
     - `n::Int`                           : Tidal degree.
     - `U::Int`                           : Tidal potential at the surface.
-    - `U_prime::Int`                     : Radial derivative of the tidal potential at the surface.
+    - `U_prime::Int`                     : Potential at the surface of a thin load on it.
     - `tau::Int`                         : Tangential tidal stress at the surface.
     - `P::Int`                           : Surface mass load at the surface.
 
@@ -1605,9 +1605,10 @@ module common
         # b vector (Right Hand Side of the B*y = b system)
         b = zeros(precc, M) 
         
-        y2 = -(2 * n + 1) * g / (4 * pi * R^2) * U_prime - P
+        # U_prime is the potential of the load at the surface: a layer with the mass per area (2n + 1) / (4πG R)
+        y2 = -(2 * n + 1) * g / (4 * pi * G/G0 * R) * U_prime - P
         y4 = tau
-        y6 = ((2 * n + 1) / R) * (U + G/G0 / R * U_prime)
+        y6 = ((2 * n + 1) / R) * (U + U_prime)
         y8 = 0                    # closed (impermeable) surface: radial melt flux W = 0
 
         if M == 8
