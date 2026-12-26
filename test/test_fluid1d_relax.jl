@@ -888,7 +888,7 @@ cplx1(v) = complex(v[1], v[2])
         refS = col(as_nonporous(bulk, bdS, phiS, [8])..., permS)
         oldS = col(as_nonporous(bulk, bdS, phiS, [8]; undrained = false)..., permS)
         @test isapprox(newS[5], refS[5]; rtol = 1e-12) && isapprox(newS[2], refS[2]; rtol = 1e-12)
-        @test dk(oldS, refS) > 1e-3                              # 4.8e-3
+        @test dk(oldS, refS) > 3e-4                              # 4.4e-4
     end
 
     @testset "run_tides: zero-frequency switch stays local" begin

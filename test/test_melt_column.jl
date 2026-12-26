@@ -3,7 +3,7 @@
 
 using Test
 using Obliqua
-using DelimitedFiles: readdlm
+using DelimitedFiles: readdlm, writedlm
 
 const COLUMN_R = 6.371e6                                        # planet radius [m]
 mantle_density(x) = 4960. - 2200. * ((x - 0.55) / 0.45)^2       # [kg/m3] at the radius x R
@@ -70,11 +70,16 @@ end
     agrees(x, y, limit) = isapprox(x[1], y[1], rtol=limit.re) && isapprox(sum(x[2:4]), sum(y[2:4]), rtol=limit.im) &&
                           isapprox(x[2] + x[3], y[2] + y[3], rtol=limit.heat) && isapprox(x[4], y[4], rtol=limit.heat)
 
+    pairs_of = Vector{Float64}[]                    # Re k2 and the three heats of the pair, in the order of the file
     @testset "$kind melt, mush as a part of the solid" for kind in ("uni", "neu", "mush")
         for x in filter(x -> x.kind == kind, rows)
             pair = column_tide(layered_planet(kind, x.planet...), ("solid1d-relax", "none", "fluid0d"))
             @test agrees(pair, x.column, limit)
+            push!(pairs_of, pair)
         end
+    end
+    if haskey(ENV, "OBLIQUA_PLOT_DIR")
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "columns.csv"), pairs_of, ',')
     end
 
     @testset "mush of 1e15 Pa s without a model" begin
