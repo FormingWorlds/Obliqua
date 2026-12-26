@@ -165,6 +165,15 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
     relerr(a, b) = abs(a - b) / abs(imag(b))
     σ_of(out) = out[4][findfirst(==((2, 2, 1)), out[3])]
 
+    @testset "drag rates per layer" begin
+        # the uniform law: sigma_R on the tangential motion of every layer at every frequency, none on the radial
+        p = (η = [1e21, 1e5, 1e2],)
+        D = Obliqua.layer_drag([1e-6, 2e-5], p, (drag_law = "uniform", sigma_R = 3e-5))
+        @test size(D.σt) == (3, 2) && size(D.σr) == (3, 2)
+        @test all(==(3e-5), D.σt) && all(iszero, D.σr)
+        @test_throws ArgumentError Obliqua.layer_drag([1e-6], p, (drag_law = "exp", sigma_R = 3e-5))
+    end
+
     @testset "Kelvin-Voigt keys through run_tides: solid1d" begin
         cfg = kv_cfg("solid1d")
         out = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, ζ, shear, bulk, copy(bulk),

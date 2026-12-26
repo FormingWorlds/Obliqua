@@ -346,7 +346,7 @@ spectrum_path(model, c, spec) = model == "veitchii" || tables_on(model, c, spec)
 """
     solve_spectrum_segment!(out, s, spec, p, b, mod, c)
 
-Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc) in one call (`solve_spectrum!`), with
+Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc, axial) in one call (`solve_spectrum!`), with
 frequency tables when `tables_on`: Love numbers into `out.kT` (no load Love number), heating per unit forcing into
 `out.prf`, and the channels (shear, bulk, Darcy, drag) into the one-cell maps `out.mμ`, `out.mκ`, `out.ml`, `out.md`.
 The cap on the Love numbers (cap_LN) and the energy rescaling (enforce_ec) are applied per mode inside `solve_spectrum!`.
@@ -360,7 +360,8 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     Nσ, Nl = length(σ_range), s.i_end - s.i_start + 1
 
     # response function for this model
-    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range) :
+    rot = s.model == "veitchii" && c.veitchii.coriolis !== :none && get(spec, :axial, 0.0) != 0
+    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0) :
            s.model == "fluid1d-relax" ? fluid1d_relax_response(s, p, b, mod, c) :
            throw(ArgumentError("solve_spectrum_segment!: no table response for $(s.model)"))
     
@@ -371,9 +372,17 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     i0, i1 = s.i_start, s.i_end
     # solve the spectrum
     so = (tables = tables_on(s.model, c, spec), rtol_k = c.table_rtol_k, rtol_h = c.table_rtol_h, dx0 = c.table_dx0,
-          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model)
+          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model,
+          rot = rot)
+    # chain length per frequency class: the slow edge at the weakest drag of any layer
+    if rot && c.veitchii.auto_length
+        σt = filter(>(0), vec(layer_drag([0.0], p, c).σt))
+        σR = isempty(σt) ? 0.0 : minimum(σt)
+        so = merge(so, (classify = σ -> Veitchii.degree_class(σ, spec.axial, σR),))
+    end
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
+    s.model == "veitchii" && Veitchii.free_work!()
 
     # store the results in the output arrays
     iseg = s.iseg
@@ -389,34 +398,38 @@ end
 
 
 """
-    veitchii_response(p, b, mod, c, σ_range) -> resp(n, σ)
+    veitchii_response(p, b, mod, c, σ_range; axial=0.0) -> resp(n, σ; m, g)
 
 Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the grid adapted for this call (from the
-previous call's grid).
+previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
+rotating chain of (n, m) up to degree L (default `c.veitchii.n_max`), spinning at g * axial (`solve_spectrum!` passes
+g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`).
 """
-function veitchii_response(p, b, mod, c, σ_range)
-    function moduli(ω)
-        m = moduli_at(ω, p, c, mod)
-        return m.μc, m.κc, m.κdc, m.μ_core, m.κ_core
-    end
+function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
+    moduli(ω) = moduli_at(ω, p, c, mod)
     # parameters for the column solver
     pv = (r = p.r, ρ = p.ρ, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core, R = b.R,
           dv = b.dv)
     # Veitchii specific config for the column solver
     v = c.veitchii
+    full = v.coriolis === :full
     # optional parameters for the column solver
     ov = (moduli = moduli, visc_l = Float64(c.visc_l), cell_rule = :slaved, grid_tol = v.grid_tol,
-          grid_edges = v.grid_edges, outpath = c.outpath,
-          kw = (σ_R = Float64(c.sigma_R), dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
+          grid_edges = v.grid_edges, grid_chains = Veitchii.grid_chains(axial, v.n_max; full = full), outpath = c.outpath,
+          kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
-                fluid_criterion = c.fluid_criterion, profile = v.profile))
+                fluid_criterion = c.fluid_criterion, profile = v.profile, fluid_class = v.fluid_class,
+                buried_class = v.buried_class, seed = v.seed, coriolis_off = v.coriolis_off))
     
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)
 
+    # Coriolis coupling: the chain of degrees of one forced mode
+    chain(n, m, g, L) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, L; Ω = g * axial, full = full)
+
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call
-    return (n, σ) -> Veitchii.forced_response(σ, pv, ov, n, radii)
+    return (n, σ; m = -1, g = 1, L = v.n_max) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g, L))
 end
 
 

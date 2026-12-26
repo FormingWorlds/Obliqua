@@ -135,23 +135,29 @@ using Obliqua
     end
 
     @testset "experimental options are blocked, with the message of each key" begin
+        # a test list, as EXPERIMENTAL is empty while no option is blocked: two values of module keys, one whole key
+        msg = "blocked for this test"
+        list = [Obliqua.ExperimentalOption(Obliqua.SEC_OB, "module_solid", ("veitchii",), msg),
+                Obliqua.ExperimentalOption(Obliqua.SEC_OB, "module_fluid", ("veitchii",), msg),
+                Obliqua.ExperimentalOption(Obliqua.SEC_VE, "grid_tol", nothing, msg)]
         # every entry names a registered key and, for single values, allowed ones (else it would never fire)
-        for e in Obliqua.EXPERIMENTAL
+        for e in vcat(Obliqua.EXPERIMENTAL, list)
             k = Obliqua.CONFIG_INDEX[(e.section, e.name)]
             @test e.values === nothing || all(in(k.allowed), e.values)
             @test !isempty(e.message)
         end
-        # the example configurations set none of them
+        # the example configurations set none of the blocked options
         @test Obliqua.check_experimental(all_opts) === nothing && Obliqua.check_experimental(test_cfg) === nothing
+        @test Obliqua.check_experimental(test_cfg, list) === nothing
 
-        config_error(cfg) = try Obliqua.read_config(cfg); nothing catch err; err end
-        # each entry on its own is rejected by read_config, with its key and its message
-        for e in Obliqua.EXPERIMENTAL
+        check_error(cfg) = try Obliqua.check_experimental(cfg, list); nothing catch err; err end
+        # each entry on its own is rejected, with its key and its message
+        for e in list
             cfg = deepcopy(test_cfg)
             t = cfg
             for p in split(e.section, "."); t = get!(t, p, Dict{String,Any}()); end
             t[e.name] = e.values === nothing ? Obliqua.CONFIG_INDEX[(e.section, e.name)].default : first(e.values)
-            err = config_error(cfg)
+            err = check_error(cfg)
             @test err isa ArgumentError
             @test occursin("`$(e.section).$(e.name)`", err.msg) && occursin(e.message, err.msg)
             @test count("\n", err.msg) == 1                          # no other key is reported
@@ -160,10 +166,64 @@ using Obliqua
         cfg = deepcopy(test_cfg)
         o = cfg["orbit"]["obliqua"]
         o["module_solid"] = "veitchii"; o["module_fluid"] = "veitchii"
-        err = config_error(cfg)
+        err = check_error(cfg)
         @test err isa ArgumentError && occursin("module_solid", err.msg) && occursin("module_fluid", err.msg)
         @test !occursin("module_mushy", err.msg)
         o["module_solid"] = "solid1d"; o["module_fluid"] = "fluid0d"
-        @test config_error(cfg) === nothing
+        @test check_error(cfg) === nothing
+        # Veitchii and its keys pass read_config
+        o["module_solid"] = o["module_mushy"] = o["module_fluid"] = "veitchii"
+        o["veitchii"] = Dict{String,Any}("grid_tol" => 1e-3, "profile" => "layers")
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.grid_tol ≈ 1e-3 && c.veitchii.profile === :layers
+        # Coriolis keys: off by default (n_max then unused), on with n_max at least every forcing degree
+        @test c.veitchii.coriolis === :none && c.veitchii.n_max == 0
+        o["veitchii"]["coriolis"] = "traditional"; o["veitchii"]["n_max"] = 6
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6 && !c.veitchii.auto_length
+        for bad in (1, 6.5, "6", "Auto")
+            o["veitchii"]["n_max"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        # "auto": chain length per frequency class, n_max the longest rung; unused without the Coriolis force
+        o["veitchii"]["n_max"] = "auto"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.auto_length && c.veitchii.n_max == 60 == last(Obliqua.Veitchii.RUNGS)
+        o["veitchii"]["coriolis"] = "none"
+        c = Obliqua.read_config(cfg)
+        @test !c.veitchii.auto_length && c.veitchii.n_max == 0
+        o["veitchii"]["coriolis"] = "traditional"
+        o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
+        @test_throws ArgumentError Obliqua.read_config(cfg)
+        # fluid classes: viscous surface fluid and no buried fluid by default
+        o["veitchii"]["coriolis"] = "none"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.fluid_class === :fluid && c.veitchii.buried_class === :off
+        o["veitchii"]["fluid_class"] = "inviscid"; o["veitchii"]["buried_class"] = "inviscid"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.fluid_class === :inviscid && c.veitchii.buried_class === :inviscid
+        for (key, bad) in (("fluid_class", "off"), ("fluid_class", "mush"), ("buried_class", "solid"))
+            o["veitchii"][key] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+            o["veitchii"][key] = "inviscid"
+        end
+        # seed sphere: off by default, a boolean
+        @test c.veitchii.seed === false
+        o["veitchii"]["seed"] = true
+        @test Obliqua.read_config(cfg).veitchii.seed === true
+        for bad in ("yes", 2)                     # (1 == true in Julia, so 1 passes as true)
+            o["veitchii"]["seed"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        delete!(o["veitchii"], "seed")
+        # Coriolis per region: region labels, none by default
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == Symbol[]
+        o["veitchii"]["coriolis_off"] = ["buried_fluid", "solid", "buried_fluid"]
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == [:buried_fluid, :solid]
+        for bad in (["core"], ["fluid"], [[1.221e6, 3.48e6]], "buried_fluid", [1])
+            o["veitchii"]["coriolis_off"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        delete!(o["veitchii"], "coriolis_off")
     end
 end
