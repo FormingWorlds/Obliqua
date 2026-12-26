@@ -514,7 +514,7 @@ function melt_pairs(segments, is_seg, models, p, b, N_σ)
         end
         melt = (r = r, ρ = ρ, frozen = frozen, g = b.g[is_seg[below][2]], R = b.R)
         relax = models[below] * "-relax"
-        advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $(models[below])" : "use smaller cells (dr_min, dr_max)"
+        advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $(models[below])" : "check the profiles of the solid, then use smaller cells (dr_min, dr_max)"
         numbers = fill(ntuple(_ -> complex(NaN), 4), N_σ)
         pairs_of[below] = pairs_of[i] = (melt = melt, numbers = numbers, advice = advice)
     end
@@ -533,7 +533,7 @@ function pair_links(pair, i, σ, σ_R, n)
     pair === nothing && return nothing, nothing
     solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, Float64(σ), Float64(rate), n; advice=pair.advice)
     function above(N)
-        pair.numbers[i] = ComplexF64.(N)
+        pair.numbers[i] = N
         x = solution(σ_R)
         return x.E, x.L, x.solid
     end

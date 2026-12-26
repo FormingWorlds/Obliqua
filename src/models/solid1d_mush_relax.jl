@@ -973,9 +973,7 @@ module solid1d_mush_relax
         y_l = y_l[Y8, :]
         
         # scale the solution back to physical units
-        for y in (y_t, y_l), i in axes(y, 2)
-            y[:, i] = S * y[:, i]
-        end
+        y_t, y_l = S * y_t, S * y_l
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)

@@ -31,10 +31,10 @@ module melt_above
     - `ρ::Vector{Float64}`              : Density of the layers [kg m^-3].
     """
     function with_floor(r::Vector{Float64}, ρ::Vector{Float64})
-        slope(i) = 2 * (ρ[i] - ρ[i+1]) / (r[i+2] - r[i])
-        lowest = minimum(slope, 1:min(2, length(ρ) - 1); init=Inf)
-        0 < lowest < Inf || return r, ρ
-        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ[1] + lowest * (r[2] - r[1]) / 2; ρ]
+        fall(i) = 2 * (ρ[i] - ρ[i+1]) / (r[i+2] - r[i])         # density lost per metre of height [kg m^-4]
+        smaller = minimum(fall, 1:min(2, length(ρ) - 1); init=Inf)
+        0 < smaller < Inf || return r, ρ
+        return [r[1]; r[1] + 1e-6 * (r[2] - r[1]); r[2:end]], [ρ[1] + smaller * (r[2] - r[1]) / 2; ρ]
     end
 
 
@@ -126,13 +126,16 @@ module melt_above
     ρ (ξ - z) are continuous there. A frozen layer (a mush without a model of its own) has ν = 0, and the upper boundary
     of a frozen part moves with the matter, z = ξ. At zero frequency χ = 0 in all layers.
 
-    The heat of the solid is the work of the two forces on it, -(a/b) Im[(E + L)* (k E + k' L) - L* S], the heat of the
-    melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
+    Every solid has k' = k - h. The solution uses this rule and not the k' of the solver, whose error in the real part can be
+    far larger than the heat of a stiff solid. The heat of the solid is the work of the two forces on it,
 
-    Two properties of `N` are checked on the solution, because an unstable solver breaks them: k' = k - h, which holds for
-    every solid, and a heat that is not negative. An error of k' may change the potential at the floor by 1e-3 of the tide
-    and the load on the solid, and the heat by 1e-2. Of the work of the forces, 1e-6 is round-off: a negative heat below it
-    counts as 0. The sum of the two heats must be the tidal work to 1e-6.
+        -(a/b) Im[(E + L)* (k E + k' L) - L* S] = -(a/b) [|E + L|² Im k - (|E + L|² - |E|²) Im h - |L|² Im h'],
+
+    the heat of the melt is its friction. Their sum is the tidal work, which is computed on its own and compared to 1e-6.
+
+    The k' of the solver shows the error of its load solution, from which h' comes too. It may change the potential at the
+    floor by 1e-3 of the tide and the load on the solid, and the heat by 1e-2 of that of the two parts. Of the work of the
+    forces, 1e-6 is round-off: a negative heat of the solid below it counts as 0, a larger one stops the run.
 
     Derivation: docs/src/reference/surface-loading.md, "Melt above a solid".
 
@@ -159,7 +162,8 @@ module melt_above
         wrong(what) = throw(DomainError(N, "the Love numbers (k, h, k', h') of the solid below the melt $what at $σ rad/s: $advice"))
         all(isfinite, N) || wrong("are not finite")
         abs(σ) < 1e-18 && (σ = 0.0)
-        rows, P, friction = melt_equations(N, melt, σ, σ_R, n)
+        k, h, k_L, h_L = N
+        rows, P, friction = melt_equations((k, h, k - h, h_L), melt, σ, σ_R, n)     # k' = k - h, checked below
         largest = maximum.(abs, rows)
         M = Matrix(transpose(reduce(hcat, rows ./ largest)))
         rhs = [0, 0, (2n + 1) / largest[3]]
@@ -168,25 +172,26 @@ module melt_above
         value(form) = transpose(form) * x
         k_total = value(P) - 1
 
-        k, h, k_L, h_L = N
         a, b = melt.r[1], melt.r[end]
         E, L = x[1], x[2]
-        heat_solid = iszero(σ) || all(isreal, N) ? 0.0 :
-                     -a / b * imag(conj(E + L) * (k * E + k_L * L) - conj(L) * (h * E + h_L * L))
+        # work of the two forces with k' = k - h: the weights of the numbers are real, so real numbers give no heat
+        weights = a / b .* (abs2(E + L), abs2(E) - abs2(E + L), -abs2(L))
+        heat_solid = -sum(weights .* imag.((k, h, h_L)))
         heat_melt = isempty(friction) ? 0.0 :
                     4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
 
-        # an error of k' changes the potential at the floor and the heat of the solid
-        load_error = L * (k_L - k + h)
-        heat_error = a / b * abs(imag(conj(E + L) * load_error))
-        work_scale = a / b * (abs(E + L) * abs(k * E + k_L * L) + abs(L) * abs(h * E + h_L * L))
-        heat_limit = 1e-2 * (abs(heat_solid) + abs(heat_melt)) + 1e-6 * work_scale
-        abs(load_error) <= 1e-3 * (abs(E) + abs(L)) && heat_error <= heat_limit || wrong("break k' = k - h")
+        # what the error of the solver in k' would change: the potential at the floor and the heat of the solid
+        k_error = k_L - k + h
+        heat_error = a / b * abs(real(conj(E + L) * L) * imag(k_error))
+        work_scale = sum(abs, weights .* (k, h, h_L))
+        abs(L * k_error) <= 1e-3 * (abs(E) + abs(L)) &&
+            heat_error <= 1e-2 * (abs(heat_solid) + abs(heat_melt)) + 1e-6 * work_scale || wrong("break k' = k - h")
         sign(σ) * heat_solid >= -1e-6 * work_scale || wrong("give energy to the tide")
 
         round_off = 1e-12 * (a / b * (abs(E) + abs(L))^2 * sum(abs, N) + abs(k_total + 1))
         abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + round_off ||
-            throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k at $σ rad/s"))
+            throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k " *
+                                       "at $σ rad/s: use thinner layers at the bottom of the melt or a lower degree"))
         sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
 
         # the tide at b is weaker than at R by (b/R)^n

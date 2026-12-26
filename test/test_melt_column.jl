@@ -37,9 +37,9 @@ end
 
 """
 Re k2 and the heat of the solid, the mush and the melt in units of -Im k2, for `models` = (solid, mush, melt). `porous` is
-the porosity of the mush, the bulk modulus of its drained frame [Pa] and its permeability [m2].
+the porosity `ϕ` of the mush, the bulk modulus `Kd` of its drained frame [Pa] and its permeability `perm` [m2].
 """
-function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(0., 1e11, 0.))
+function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(ϕ=0., Kd=1e11, perm=0.))
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     ob["module_solid"], ob["module_mushy"], ob["module_fluid"] = models
@@ -54,11 +54,11 @@ function column_tide(c, models; mush_is_solid=true, dr=(300, 3000), porous=(0., 
     merge!(ob["fluid"], Dict("sigma_R" => 1e-4, "sigma_R_inf" => 1e-4, "efficiency" => 1., "sigma_R_prf" => "uniform",
                              "visc_fluid" => 1e10, "slip" => "freeslip", "pores" => "closed"))
     N, mush = length(c.ρ), c.part .== 2
-    ϕ, Kd = porous[1] .* mush .+ (porous[1] > 0) .* (c.part .== 3), ifelse.(mush, porous[2], c.K)
+    ϕ, Kd = porous.ϕ .* mush .+ (porous.ϕ > 0) .* (c.part .== 3), ifelse.(mush, porous.Kd, c.K)
     return mktempdir() do dir
         cfg["params"]["out"]["path"] = dir
         H, _, _, _, k = Obliqua.run_tides(1e-5, 1e-5, 0.1, 1.5e10, 1.99e30, c.ρ, c.ρ, c.r, c.η, fill(1e30, N), c.μ, c.K, Kd,
-                                          fill(1e10, N), ϕ, porous[3] .* mush, cfg)
+                                          fill(1e10, N), ϕ, porous.perm .* mush, cfg)
         heat = H .* c.ρ .* diff(c.r .^ 3)
         share(p) = -imag(only(k)) * sum(heat[c.part.==p]; init=0.) / sum(heat)
         return [real(only(k)), share(1), share(2), share(3)]
@@ -109,7 +109,7 @@ end
 
     @testset "porous mush below the melt" begin
         # the solid solver with melt in the pores of the mush, and no flow through the floor of the melt
-        for porous in ((0.2, 8e10, 1e-5), (0.1, 7e10, 1e-5))
+        for porous in ((ϕ=0.2, Kd=8e10, perm=1e-5), (ϕ=0.1, Kd=7e10, perm=1e-5))
             c = layered_planet("uni", 0.8, 0.9, 1e19, 1e15, 0.1)
             pair = column_tide(c, ("solid1d-mush-relax", "solid1d-mush-relax", "fluid0d"); mush_is_solid=false, porous)
             column = column_tide(c, ntuple(_ -> "fluid1d-relax", 3); porous)

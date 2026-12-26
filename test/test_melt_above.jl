@@ -401,7 +401,7 @@ end
     elastic, soft = sphere(2, 0.8RP, 4500., 6e10), sphere(2, 0.8RP, 4500., maxwell(6e10, 1e16, σ))
     wrong_load(N, δ) = (N[1], N[2], N[3] + δ, N[4])
     solve(N; σR=1e-4) = MA.couple(ComplexF64.(N), melt, σ, σR, 2)
-    work(N, x) = 0.8 * (abs(x.E + x.L) * abs(N[1] * x.E + N[3] * x.L) + abs(x.L) * abs(N[2] * x.E + N[4] * x.L))
+    work(N, x) = 0.8 * sum(abs, (abs2(x.E + x.L), abs2(x.E + x.L) - abs2(x.E), abs2(x.L)) .* (N[1], N[2], N[4]))
     x, y = solve(elastic), solve(soft)
 
     @testset "potential at the floor, no friction and no heat that shows the error" begin
@@ -658,10 +658,10 @@ end
     segment(labels) = [(i, i) for i in eachindex(labels)]
     r = collect(range(3e6, 6e6, length=7))
     b = (g = fill(9., 6), R = 6e6)
-    partners(labels, models) = Obliqua.melt_pairs(labels, segment(labels), models,
-                                                  (r = r[1:length(labels)+1], ρ = fill(4000., length(labels))), b, 1)
-    linked(labels, models) = partners(labels, models) .!== nothing
-    @test_logs partners(["solid+mush", "fluid"], ["solid1d-mush-relax", "fluid0d"])
+    pairs_for(labels, models) = Obliqua.melt_pairs(labels, segment(labels), models,
+                                                   (r = r[1:length(labels)+1], ρ = fill(4000., length(labels))), b, 1)
+    linked(labels, models) = pairs_for(labels, models) .!== nothing
+    @test_logs pairs_for(["solid+mush", "fluid"], ["solid1d-mush-relax", "fluid0d"])
     @test linked(["solid", "fluid"], ["solid0d", "fluid0d"]) == [true, true]
     @test linked(["solid", "fluid"], ["none", "fluid0d"]) == [false, false]
     @test linked(["solid", "fluid"], ["solid0d", "none"]) == [false, false]
@@ -671,18 +671,18 @@ end
     @test linked(["mush", "fluid"], ["interp", "fluid0d"]) == [false, false]
     @test linked(["solid", "mush", "fluid"], ["solid0d", "interp", "fluid0d"]) == [true, false, true]
     @test linked(["solid", "mush", "fluid"], ["none", "none", "fluid0d"]) == [false, false, false]
-    x = partners(["solid", "fluid", "solid", "fluid"], ["solid0d", "fluid0d", "solid0d", "fluid0d"])
+    x = pairs_for(["solid", "fluid", "solid", "fluid"], ["solid0d", "fluid0d", "solid0d", "fluid0d"])
     @test x[1] === x[2] && x[3] === x[4] && x[1] !== x[3]
     @test x[1].melt.r == r[2:3] && x[3].melt.r == r[4:5]
-    x = @test_logs (:warn, r"mush between the melt and the solid has no tidal model \(none\)") partners(
+    x = @test_logs (:warn, r"mush between the melt and the solid has no tidal model \(none\)") pairs_for(
         ["solid", "mush", "fluid"], ["solid0d", "none", "fluid0d"])
     @test x[1] === x[3] && x[1].melt.frozen == [true, false] && x[1].melt.r == r[2:4]
     @test Obliqua.stack_segments([1im 2im 3im; 0 1 2]) == [6im, 3]
     # the error names the solid also when the melt finds it, and there are no numbers before the solid has run
-    x = partners(["solid", "fluid"], ["solid1d", "fluid1d"])[2]
+    x = pairs_for(["solid", "fluid"], ["solid1d", "fluid1d"])[2]
     below(N) = (x.numbers[1] = N; Obliqua.pair_links(x, 1, 1e-5, 1e-4, 2)[2](1e-4))
     @test all(isnan, x.numbers[1])
-    @test_throws "use solid1d-relax instead of solid1d" below(ComplexF64.((0.5, 0.8, 0.3, -1)))
+    @test_throws "use solid1d-relax instead of solid1d" below((0.5, 0.8, 0.3, -1))
 end
 
 @testset "Unstable solid below a melt" begin

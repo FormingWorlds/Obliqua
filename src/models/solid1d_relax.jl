@@ -398,9 +398,7 @@ module solid1d_relax
         end
 
         # scale the solution back to physical units
-        for y in (y_t, y_l), i in axes(y, 2)
-            y[:, i] = S * y[:, i]
-        end
+        y_t, y_l = S * y_t, S * y_l
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)
