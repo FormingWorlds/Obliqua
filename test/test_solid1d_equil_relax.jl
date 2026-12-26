@@ -54,6 +54,9 @@ end
         @test Ic[2,1] ≈ 2*(n-1)*r^(n-1)
 
         @test_throws ArgumentError solid1d_equil_relax.get_Ic(0.0, r, 3000.0, 1.0, complex(0.0), complex(0.0), "solid", n)
+
+        # a liquid core has no inertia at zero frequency
+        @test solid1d_equil_relax.get_Ic(0.0, r, 3000.0, 1.0, complex(0.0), complex(0.0), "inertial-liquid", n) == Ic
     end
     
     @testset "Boundary Conditions: get_core_bc!" begin
