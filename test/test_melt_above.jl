@@ -356,23 +356,17 @@ end
 @testset "Wrong Love numbers of the solid" begin
     good = sphere(2, 0.8RP, 4500., maxwell(6e10, 1e18, 1e-5))
     k, h, k_L, h_L = good
-    @test Obliqua.check_reciprocity(good, "solid1d", "elastic") === nothing
-    @test Obliqua.check_reciprocity((k, h, 1.009k_L, h_L), "solid1d", "elastic") === nothing
-    for (model, bulk, advice) in (("solid1d", "elastic", "use solid1d-relax instead of solid1d."),
-                                  ("solid1d-mush", "andrade", "use solid1d-mush-relax instead of solid1d-mush."),
-                                  ("solid1d", "andrade", "use solid1d-relax instead of solid1d and set material_k = \"elastic\"."),
-                                  ("solid1d-relax", "maxwell", "layers: set material_k = \"elastic\"."),
-                                  ("solid1d-relax", "elastic", "use smaller cells"), ("solid1d-mush-relax", "andrade", "use smaller cells"))
-        err = try Obliqua.check_reciprocity((k, h, 1.02k_L, h_L), model, bulk); nothing catch e; e end
-        @test err isa DomainError && occursin(advice, err.msg) && startswith(err.msg, model * ":")
-    end
-    @test_throws "not finite" Obliqua.check_reciprocity((k, h, complex(NaN), h_L), "solid1d", "elastic")
     melt = melt_on(4500., [0.8RP, RP], [4000.])
-    # a solid that gives energy to the tide, and the degree 1
-    @test_throws "gives energy to the tide" MA.couple(conj.(good), melt, 1e-5, 1e-4, 2)
-    @test_throws "n >= 2" MA.couple(good, melt, 1e-5, 1e-4, 1)
+    solve(N; n=2) = MA.couple(ComplexF64.(N), melt, 1e-5, 1e-4, n; advice="do this")
+    @test solve(good).melt ≈ solve((k, h, 1.001k_L, h_L)).melt rtol=1e-2
+    @test_throws "break k' = k - h at 1.0e-5 rad/s: do this" solve((k, h, 1.1k_L, h_L))
+    @test_throws "are not finite at 1.0e-5 rad/s: do this" solve((k, h, NaN, h_L))
+    @test_throws "give energy to the tide at 1.0e-5 rad/s: do this" solve(conj.(good))
+    @test_throws "n >= 2" solve(good; n=1)
+    # a floor that yields to any load carries none: k' has no effect
+    @test solve((k, h, 1.1k_L, 1e6 * h_L)).solid ≈ solve((k, h, k_L, 1e6 * h_L)).solid rtol=1e-2
     # a negative heat below the error of a 1D solver is zero
-    x = MA.couple(complex.(real.(good), -1e-8 .* imag.(good)), melt, 1e-5, 1e-4, 2)
+    x = solve(complex.(real.(good), -1e-3 .* imag.(good)))
     @test iszero(heats(x)[1]) && heats(x)[2] > 0
 end
 
@@ -449,22 +443,28 @@ end
     @test real(fluid.k) ≈ real(soft(1e-9; solid="solid1d-equil-relax").k) rtol=1e-3
 end
 
-@testset "Bulk modulus of the solid that relaxes" begin
-    # viscosities of 1e7 Pa s leave both moduli at 100 Pa for 1e-5 rad/s: no grid resolves the compression under gravity
+@testset "Bulk modulus of a soft solid that relaxes" begin
+    # viscosities of 1e7 Pa s leave both moduli at 100 Pa for 1e-5 rad/s and at 1e-6 Pa for 1e-13 rad/s: the solid yields
+    # to any load, and the melt moves as over a floor that follows the pressure
     r, ρ = planet()
-    solve(; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, 1e-5; solid="solid1d-relax", core=8000., solid_from=1e6, options...)
-    @test_throws "set material_k = \"elastic\"" solve(; ζ=1e7, material_k="maxwell")
-    @test solve(; ζ=1e30, material_k="maxwell").k ≈ solve(; ζ=1e7).k rtol=1e-9
+    solve(σ; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, σ; solid="solid1d-relax", core=8000., solid_from=1e6,
+                                    material_k="maxwell", ζ=1e7, options...)
+    for σ in (1e-5, 1e-9, 1e-13)
+        x = solve(σ)
+        @test x.k ≈ solve(σ; dr_min=30, dr_max=300).k rtol=1e-3
+        @test real(x.k) ≈ real(solve(σ; ζ=1e30).k) rtol=1e-3
+        @test 0 <= -imag(x.parts[1]) < 1e-8
+    end
 end
 
-@testset "Earth tutorial, periods from 1e-5 to 1e7 years" begin
+@testset "Earth tutorial, periods from 1e-5 to 1e7 years, $bulk bulk modulus" for bulk in ("elastic", "andrade")
     # mantle of 1e22 to 5e6 Pa s with a mush and a melt on top (res/interior_data/1d_test_earth.json)
     ω, axial, ecc, sma, mass, ρ, r, η, μ, K, ϕ, _ = Obliqua.load.load_interior_mush_full(
         joinpath(@__DIR__, "..", "res", "interior_data", "1d_test_earth.json"), false)
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     merge!(ob, Dict("module_solid" => "solid1d-relax", "module_mushy" => "interp", "module_fluid" => "fluid1d", "spectrum" => "full",
-                    "n" => [2], "m" => [0, 2], "N_sigma" => 12, "p_min" => -8, "p_max" => 4, "material_k" => "elastic"))
+                    "n" => [2], "m" => [0, 2], "N_sigma" => 12, "p_min" => -8, "p_max" => 4, "material_k" => bulk))
     ob["interfaces"][1]["value"], ob["interfaces"][2]["value"] = 5e6, 5e4
     cfg["struct"]["core_density"] = 10738.33
     N = length(ρ)

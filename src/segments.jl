@@ -35,8 +35,8 @@ const MODEL_INFO = Dict(
 Profiles of `run_tides` that each model reads when it is the only model configured. Every model reads `rho` (the
 heating profile is returned per unit mass) and `radius`. A model ignores the other profiles, so they may hold zeros,
 unless an interface of the configuration sorts the layers by them (viscosity, porosity or permeability). `fluid1d`
-takes the melt viscosity from `visc_l` in the configuration, and `interp` spreads the heating of its neighbouring
-segments. The table of inputs in the documentation is rendered from this list, and `test_model_inputs.jl` checks every
+takes the melt viscosity from `visc_l` in the configuration. `interp` spreads the heating of its neighbouring
+segments, and below a melt its density loads the solid. The table of inputs in the documentation is rendered from this list, and `test_model_inputs.jl` checks every
 entry.
 """
 const MODEL_INPUTS = Dict(
@@ -517,34 +517,19 @@ end
 
 
 """
-    check_reciprocity(N, model; tol=1e-2)
-
-Throw an error if the Love numbers `N` = (k, h, k', h') of a solid break the reciprocity k' = k - h by more than `tol` of
-k'. An unstable solution of `model` does.
-"""
-function check_reciprocity(N, model; tol=1e-2)
-    k, h, k_L, _ = N
-    all(isfinite, N) || throw(DomainError(N, "$model: a Love number (k, h, k', h') of the solid below the melt is not finite"))
-    abs(k_L - k + h) <= tol * abs(k_L) && return
-    relax = model * "-relax"
-    remedy = haskey(MODEL_INFO, relax) ? "use $relax instead of $model" : "use smaller cells (dr_min, dr_max)"
-    throw(DomainError(N, "$model: the Love numbers (k, h, k', h') of the solid below the melt break k' = k - h, its " *
-                         "solution is unstable for soft or porous layers: $remedy."))
-end
-
-
-"""
     pair_links(pair, i, model, σ, σ_R, n) -> (above, below)
 
 Functions that link the two solutions of a `pair` (`melt_pairs`) at the frequency index `i`. The solid calls `above` with
 its Love numbers (k, h, k', h') and gets the tide and the load on it and its part of the total; the melt calls `below` with
-its friction rate and gets its part. Both are `nothing` without a pair.
+its friction rate and gets its part. Both are `nothing` without a pair. Wrong Love numbers of the solid stop the run with
+the advice to use the relaxation version of `model`, or smaller cells.
 """
 function pair_links(pair, i, model, σ, σ_R, n)
     pair === nothing && return nothing, nothing
-    solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, σ, Float64(rate), n)
+    relax = model * "-relax"
+    advice = haskey(MODEL_INFO, relax) ? "use $relax instead of $model" : "use smaller cells (dr_min, dr_max)"
+    solution(rate) = melt_above.couple(pair.numbers[i], pair.melt, σ, Float64(rate), n; advice)
     function above(N)
-        check_reciprocity(N, model)
         pair.numbers[i] = N
         x = solution(σ_R)
         return x.E, x.L, x.solid

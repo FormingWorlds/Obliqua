@@ -105,7 +105,7 @@ module melt_above
 
 
     """
-        couple(N, melt, σ, σ_R, n) -> (solid, melt, E, L)
+        couple(N, melt, σ, σ_R, n; advice="") -> (solid, melt, E, L)
 
     Tide of a solid of radius a below a melt with its surface at b, for a unit tidal potential of degree `n` and
     frequency `σ` at the radius R of the planet.
@@ -127,6 +127,9 @@ module melt_above
     The heat of the solid is the work of the two forces on it, -(a/b) Im[(E + L)* (k E + k' L) - L* S], the heat of the
     melt is its friction. Their sum is the tidal work, which is computed on its own and compared.
 
+    Two properties of `N` are checked on the solution, because an unstable solver breaks them: k' = k - h, which holds for
+    every solid, and a heat that is not negative. An error in k' has no effect where the load is small.
+
     # Arguments
     - `N::NTuple{4,ComplexF64}`         : Love numbers (k, h, k', h') of the solid at its own radius.
     - `melt::NamedTuple`                : `r` boundaries of the layers from a to b [m], `ρ` densities [kg m^-3], `frozen`
@@ -135,14 +138,19 @@ module melt_above
     - `σ_R::Float64`                    : Rayleigh friction rate of the melt [s^-1].
     - `n::Int`                          : Degree, 2 or higher.
 
+    # Keyword Arguments
+    - `advice::String`                  : What to do about wrong Love numbers of the solid, for the error text.
+
     # Returns
     - `solid`, `melt`                   : Parts of the solid and of the melt in the tidal Love number of the planet. The
                                           imaginary part of each is minus its heat, in units of (2n+1) R σ / (8πG). The
                                           real part belongs to the two together and stands with the melt.
     - `E`, `L`                          : Amplitudes of the tide and of the load on the solid.
     """
-    function couple(N::NTuple{4,ComplexF64}, melt::NamedTuple, σ::Float64, σ_R::Float64, n::Int)
+    function couple(N::NTuple{4,ComplexF64}, melt::NamedTuple, σ::Float64, σ_R::Float64, n::Int; advice::String="")
         n >= 2 || throw(DomainError(n, "a melt above a solid needs the degree n >= 2"))
+        wrong(what) = throw(DomainError(N, "the Love numbers (k, h, k', h') of the solid below the melt $what at $σ rad/s: $advice"))
+        all(isfinite, N) || wrong("are not finite")
         abs(σ) < 1e-18 && (σ = 0.0)
         rows, P, friction = melt_equations(N, melt, σ, σ_R, n)
         largest = maximum.(abs, rows)
@@ -161,13 +169,16 @@ module melt_above
         heat_melt = isempty(friction) ? 0.0 :
                     4π * G * n * (n + 1) / ((2n + 1) * b * σ^2) * sum(w * abs2(value(f)) for (w, f) in friction)
 
-        # the heat of the solid can miss the sign of σ only by the error of its Love numbers and by round-off
-        slack = a / b * (abs(E * L) * abs(k_L - k + h) + 1e-12 * (abs(E) + abs(L)) * sum(abs, N) * (abs(E) + abs(L)))
-        sign(σ) * heat_solid >= -slack ||
-            throw(DomainError(heat_solid, "the solid below the melt gives energy to the tide at $σ rad/s"))
-        sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
-        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + slack + 1e-12 * abs(k_total + 1) ||
+        # error of the potential at the floor from k', and of the work from it and from round-off
+        broken = abs(L * (k_L - k + h))
+        broken <= 1e-2 * (abs(E) + abs(L)) || wrong("break k' = k - h")
+        size = a / b * (abs(E) + abs(L))^2 * sum(abs, N)
+        slack = a / b * abs(E) * broken + 1e-12 * (size + abs(k_total + 1))
+        abs(imag(k_total) + heat_solid + heat_melt) <= 1e-6 * abs(imag(k_total)) + slack ||
             throw(DomainError(k_total, "the heat of the solid, $heat_solid, and of the melt, $heat_melt, is not the tidal work -Im k at $σ rad/s"))
+        # the 1D solvers leave a heat of either sign of about 1e-8 of the Love numbers
+        sign(σ) * heat_solid >= -slack - 1e-6 * size || wrong("give energy to the tide")
+        sign(σ) * heat_solid < 0 && (heat_solid = 0.0)
 
         # the tide at b is weaker than at R by (b/R)^n
         q = b / melt.R

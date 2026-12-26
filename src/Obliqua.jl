@@ -683,7 +683,8 @@ module Obliqua
         SphericalGrid = solid1d_relax.define_spherical_grid(res, n, m)
 
         # solve y functions across grid
-        y_t, y_l = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing)
+        y_t, y_l = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing,
+            svd_floor=above === nothing ? 1e-8 : 0.0)      # a floor makes h, k', h' of a soft surface layer too small
 
         # Love numbers
         kn_T = y_t[5, end] - 1
@@ -1011,7 +1012,8 @@ module Obliqua
         SphericalGrid = solid1d_mush_relax.define_spherical_grid(res, n, m)
         
         # solve y functions across grid
-        y_t, y_l = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing)
+        y_t, y_l = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, full_load=above !== nothing,
+            svd_floor=above === nothing ? 1e-8 : 0.0)      # a floor makes h, k', h' of a soft surface layer too small
 
         # Love numbers
         kn_T = y_t[5, end] - 1
