@@ -27,12 +27,8 @@ function inp_config(model)
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     cfg["params"]["out"]["path"] = mktempdir()
     o = cfg["orbit"]["obliqua"]
-    for (key, p) in (("module_solid", "solid"), ("module_mushy", "mush"), ("module_fluid", "fluid"))
-        o[key] = (p == phase || model == "fluid1d-relax") ? model : "none"
-    end
-    if model == "interp"
-        o["module_solid"], o["module_fluid"] = "solid0d", "fluid0d"
-    end
+    o["module_solid"], o["module_mushy"], o["module_fluid"] = model == "interp" ? ("solid0d", model, "fluid0d") :
+        map(p -> p == phase || model == "fluid1d-relax" ? model : "none", ("solid", "mush", "fluid"))
     o["material_mu"] = o["material_k"] = "maxwell"
     top_solid, top_mush = phase == "solid" ? (1e9, 2e9) : phase == "fluid" ? (-1.0, 0.0) : (1100e3, 1500e3)
     o["interfaces"] = [Dict{String,Any}("lower" => "solid", "upper" => "mush", "variable" => "radius", "value" => top_solid),
@@ -63,9 +59,18 @@ end
         @test all(>(0), y0[1][layers]) || model == "solid1d-equil-relax"     # heating to compare
         # a listed profile changes the output (10 % less melt density and drained modulus keeps both valid; 10 % larger
         # radii scale the whole planet, and for interp move the boundary between its 2 layers)
-        for x in reads
+        for x in setdiff(reads, model == "interp" ? (:rho,) : ())
             at = x == :radius ? radii : layers
             @test !isequal(inp_run(inp_scale(a, (x,), x in (:rho_liq, :bulkd) ? 0.9 : 1.1, at), cfg), y0)
+        end
+        # interp reads the density for the heating per unit mass: with mass moved between its 2 layers, the planet below
+        # fluid0d has the same mass, so the Love numbers and the heating per unit volume stay
+        if model == "interp"
+            mass = a.rho .* diff(a.radius .^ 3)
+            rho = a.rho .* [1.0, 1.1, 1 - 0.1 * mass[2] / mass[3], 1.0]
+            y = inp_run(merge(a, (rho = rho,)), cfg)
+            @test y[3] ≈ y0[3] rtol = 1e-12
+            @test y[1] .* rho ≈ y0[1] .* a.rho rtol = 1e-12
         end
         # the other profiles are not read: NaN in all of them leaves the output bit-identical
         unread = setdiff(INP_PROFILES, reads)
