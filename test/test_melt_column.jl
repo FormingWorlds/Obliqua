@@ -95,6 +95,18 @@ end
         end
     end
 
+    @testset "heat that a mush without a model leaves out" begin
+        # total heat over that of the whole column, for a thin and a thick mush; the solid solver finds it all
+        total(x) = sum(x[2:4])
+        for (thick, η_mush, left) in ((0.02, 1e13, 0.92), (0.2, 1e15, 0.17))
+            c = layered_planet("uni", 0.9 - thick, 0.9, 1e20, η_mush, 0.05)
+            column = total(column_tide(c, ntuple(_ -> "fluid1d-relax", 3)))
+            pair(solid, mush) = total(column_tide(c, (solid, mush, "fluid0d"); mush_is_solid=false))
+            @test pair("solid1d-relax", "none") / column ≈ left atol=0.005
+            @test pair("solid1d-mush-relax", "solid1d-mush-relax") / column ≈ 1 atol=0.02
+        end
+    end
+
     @testset "porous mush below the melt" begin
         # the solid solver with melt in the pores of the mush, and no flow through the floor of the melt
         for porous in ((0.2, 8e10, 1e-5), (0.1, 7e10, 1e-5))

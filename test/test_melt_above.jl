@@ -56,7 +56,7 @@ One mode of degree `n` at the frequency `σ` through `run_tides`, for layers lab
 with the boundaries `r` [m], densities `ρ` [kg/m3], Maxwell solids of shear modulus `μ` [Pa] and viscosity `η` [Pa s]
 (above `solid_from`), and the bulk viscosity `ζ` [Pa s] for a bulk modulus that is not elastic.
 Returns the Love number `k`, the heat of each layer in units of -Im k, `heat`, the parts of the segments in k, `parts`,
-and the heating maps, `maps`.
+their own load Love numbers, `loads`, and the heating maps, `maps`.
 """
 function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mush="none", fluid="fluid0d", core=ρ[1],
                   enforce=false, ζ=1e30, material_k="elastic", solid_from=5e13, options...)
@@ -86,7 +86,8 @@ function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mus
         @assert only(freq) ≈ σ
         data = Obliqua.NCDataset(joinpath(dir, "0_obliqua.nc")) do ds
             part = ds["knms_T"][1, :, :]
-            (parts = complex.(part[:, 1], part[:, 2]),
+            load = ds["knms_L"][1, :, :]
+            (parts = complex.(part[:, 1], part[:, 2]), loads = complex.(load[:, 1], load[:, 2]),
              maps = [ds["P_T_s_glb_" * c][1, 1, 1, :] for c in ("μ", "κ", "l", "f", "d")])
         end
         (k = only(k), heat = H .* ρ .* diff(r .^ 3) .* (4π / 3) ./ P .* -imag(only(k)), data...)
@@ -394,6 +395,50 @@ end
     @test iszero(heats(x)[1]) && heats(x)[2] > 0
 end
 
+@testset "Limits of the checks of the solid" begin
+    # one input just inside each limit runs, one just outside stops
+    σ, melt = 1e-5, melt_on(4500., [0.8RP, RP], [4000.])
+    elastic, soft = sphere(2, 0.8RP, 4500., 6e10), sphere(2, 0.8RP, 4500., maxwell(6e10, 1e16, σ))
+    wrong_load(N, δ) = (N[1], N[2], N[3] + δ, N[4])
+    solve(N; σR=1e-4) = MA.couple(ComplexF64.(N), melt, σ, σR, 2)
+    work(N, x) = 0.8 * (abs(x.E + x.L) * abs(N[1] * x.E + N[3] * x.L) + abs(x.L) * abs(N[2] * x.E + N[4] * x.L))
+    x, y = solve(elastic), solve(soft)
+
+    @testset "potential at the floor, no friction and no heat that shows the error" begin
+        z = solve(elastic; σR=0.)
+        δ = 1e-3 * (abs(z.E) + abs(z.L)) / abs(z.L)
+        @test all(iszero, heats(solve(wrong_load(elastic, 0.9δ); σR=0.)))
+        @test_throws "break k' = k - h" solve(wrong_load(elastic, 1.1δ); σR=0.)
+    end
+
+    @testset "heat of the solid" begin
+        δ = im * (1e-2 * sum(heats(y)) + 1e-6 * work(soft, y)) / (0.8 * abs(real(conj(y.E + y.L) * y.L)))
+        @test sum(heats(solve(wrong_load(soft, 0.9δ)))) ≈ sum(heats(y)) rtol=0.02
+        @test_throws "break k' = k - h" solve(wrong_load(soft, 1.1δ))
+    end
+
+    @testset "elastic solid with k' off by $δ, as with coarse cells" for δ in (-1e-4, 1e-4)
+        z = solve(wrong_load(elastic, δ))
+        @test iszero(heats(z)[1])
+        @test heats(z)[2] ≈ heats(x)[2] rtol=1e-2
+        @test heats(solve(wrong_load(elastic .+ 1e-12im, δ)))[2] ≈ heats(x)[2] rtol=1e-2
+    end
+
+    @testset "negative heat" begin
+        gives(f) = complex.(real.(soft), -f .* imag.(soft))
+        limit = 1e-6 * work(soft, x) / heats(y)[1]
+        @test iszero(heats(solve(gives(0.8limit)))[1])
+        @test_throws "give energy to the tide" solve(gives(1.3limit))
+    end
+
+    @testset "sum of the heats" begin
+        # the friction integral of degree 5 in one layer from 0.001 R to the surface is off by 1.4e-5
+        ball(a) = MA.couple(sphere(5, a * RP, 4500., 6e10), melt_on(4500., [a * RP, RP], [4000.]), 1e-4, 1e-5, 5)
+        @test_throws "use thinner layers at the bottom of the melt or a lower degree" ball(0.001)
+        @test heats(ball(0.01))[2] > 0
+    end
+end
+
 # ---- whole runs ------------------------------------------------------------------------------------------------------
 
 const SOLIDS_1D = ("solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax")
@@ -429,6 +474,7 @@ end
     @test y.parts ≈ [x.solid, 0, x.melt] rtol=1e-10
     @test sum(y.heat[1:20]) ≈ heats(x)[1] rtol=1e-10
     @test all(iszero, y.heat[21:24])
+    @test y.loads ≈ [k_L, 0, 0] rtol=1e-10
     # interp spreads heat of its neighbours over the mush, on top of the coupled solution
     z = pair_run("s"^20 * "m"^4 * "f"^6, r, ρ, 6e10, 1e18, σ; σR=σR, core=core, mush="interp")
     @test z.parts[[1, 3]] ≈ [x.solid, x.melt] rtol=1e-10
@@ -446,6 +492,11 @@ end
         @test sum(x.heat[21:26]) ≈ -imag(x.parts[2]) rtol=1e-6
         @test x.parts[2] ≈ pair_run("s"^20 * "f"^6, r, ρ, 6e10, η, σ; solid="solid1d-relax", core=core).parts[2] rtol=1e-3
         @test -imag(x.parts[1]) > 0
+    end
+    # a stiff solid: its heat is below the numerical error of the real part of k', and falls with the viscosity
+    for η in (1e21, 1e23)
+        x = pair_run("s"^20 * "f"^6, r, ρ, 6e10, η, 3e-4; solid="solid1d-relax", core=core, σR=1e-3)
+        @test sum(x.heat[1:20]) ≈ -imag(x.parts[1]) rtol=0.02
     end
     # melt in the pores of the upper layers: shear, compaction and the flow through the pores
     r, ρ = planet(; b=0.85RP, n_solid=16, n_mush=4)

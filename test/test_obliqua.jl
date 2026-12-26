@@ -717,7 +717,8 @@ liq(x) = fill(1e9, length(x))
                             # The load Love number follows the solid0d reference, and a passive body has
                             # sign(sigma) * Im(k_load) >= 0, the opposite sign convention to the tidal Love number
                             # (the closed-form solid0d reference satisfies it too).
-                            @test all(isapprox.(real.(k_load), real.(k_load_ref); rtol=analytic_rtol))
+                            @test all(isapprox.(k_load, k_load_ref; rtol=analytic_rtol))
+                            @test all(isapprox.(imag.(k_load), imag.(k_load_ref); rtol=analytic_rtol))
                             @test all(sign.(sigma) .* imag.(k_load) .>= 0)
                         end
                     end
