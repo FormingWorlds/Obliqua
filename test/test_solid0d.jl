@@ -93,16 +93,17 @@ using Obliqua.solid0d
         @testset "one shell without shear modulus" begin
             heat, work, modes, _, k = tides([0.0, 6e10, 6e10])
             _, work_soft, _, _, k_soft = tides([1e-6, 6e10, 6e10])
-            @test k[findfirst(==((2, 2, 2)), modes)] ≈ k_soft[findfirst(==((2, 2, 2)), modes)] rtol=1e-10
+            i = findfirst(==((2, 2, 2)), modes)
+            @test k[i] ≈ k_soft[i] rtol=1e-10
             @test work ≈ work_soft rtol=1e-10
             @test work > 0
             @test dot(heat, mass) ≈ work rtol=1e-10
         end
 
-        @testset "one shell without creep" begin
-            shell(η; rheology="maxwell") = tides(fill(6e10, 3); η=[1e20, η, 1e20], rheology)
+        @testset "one shell without creep, $rheology" for rheology in ("maxwell", "andrade")
+            shell(η) = tides(fill(6e10, 3); η=[1e20, η, 1e20], rheology)
             heat, work, modes, _, k = shell(Inf)
-            heat_stiff, work_stiff, _, _, k_stiff = shell(1e40)
+            heat_stiff, work_stiff, _, _, k_stiff = shell(1e60)
             static = findfirst(==((2, 0, 0)), modes)
             moving = setdiff(eachindex(k), static)
             # At rest only the shell without creep keeps its modulus.
@@ -111,8 +112,12 @@ using Obliqua.solid0d
             @test work ≈ work_stiff rtol=1e-12
             @test heat ≈ heat_stiff rtol=1e-12
             @test work > 0
-            # Andrade has no elastic limit for an infinite viscosity.
-            @test_throws DomainError shell(Inf; rheology="andrade")
+        end
+
+        @testset "one rigid shell, $rheology" for rheology in ("voigt", "newton")
+            shell(m) = tides(fill(6e10, 3); η=[1e20, Inf, 1e20], m, ecc=0.0, rheology)
+            @test all(iszero, shell([2])[5])                # moving mode (2, 2, 2)
+            @test_throws DomainError shell([0])             # static mode (2, 0, 0)
         end
 
         @testset "NaN in the static mode alone" begin
