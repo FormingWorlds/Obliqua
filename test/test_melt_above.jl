@@ -4,6 +4,7 @@
 using Test
 using Obliqua
 using Test.Random: Xoshiro
+using DelimitedFiles: writedlm
 
 """
 Exact solution: homogeneous incompressible Maxwell solid (4500 kg/m3 in most rows) of radius a below a uniform melt up to
@@ -27,6 +28,10 @@ const MELT_CASES = [
 ]
 
 const MA = Obliqua.melt_above
+
+"""Write the rows for a validation plot (test/melt_plots.py) if the environment variable OBLIQUA_PLOT_DIR gives a folder."""
+plot_table(name, rows) = haskey(ENV, "OBLIQUA_PLOT_DIR") && writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], name), rows, ',')
+
 const RP = 6.4e6                                    # planet radius of these tests [m]
 
 maxwell(μ, η, σ) = μ * im * σ * η / (μ + im * σ * η)
@@ -48,16 +53,18 @@ heats(x) = (-imag(x.solid), -imag(x.melt))
     pair_run(labels, r, ρ, μ, η, σ; n, σR, solid, mush, fluid, core, kw...) -> NamedTuple
 
 One mode of degree `n` at the frequency `σ` through `run_tides`, for layers labelled s (solid), m (mush) and f (melt)
-with the boundaries `r` [m], densities `ρ` [kg/m3], Maxwell solids of shear modulus `μ` [Pa] and viscosity `η` [Pa s].
+with the boundaries `r` [m], densities `ρ` [kg/m3], Maxwell solids of shear modulus `μ` [Pa] and viscosity `η` [Pa s]
+(above `solid_from`), and the bulk viscosity `ζ` [Pa s] for a bulk modulus that is not elastic.
 Returns the Love number `k`, the heat of each layer in units of -Im k, `heat`, the parts of the segments in k, `parts`,
 and the heating maps, `maps`.
 """
 function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mush="none", fluid="fluid0d", core=ρ[1],
-                  enforce=false, ϕ=0.2, options...)
+                  enforce=false, ϕ=0.2, ζ=1e30, material_k="elastic", solid_from=5e13, options...)
     cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
     ob = cfg["orbit"]["obliqua"]
     ob["module_solid"], ob["module_mushy"], ob["module_fluid"] = solid, mush, fluid
     ob["material_mu"], ob["enforce_ec"], ob["min_frac"] = "maxwell", enforce, 1e-6
+    ob["material_k"], ob["interfaces"][1]["value"] = material_k, solid_from
     m = 2 + isodd(n)                                # n + m odd has no forcing without obliquity
     ob["n"], ob["m"] = [n], [m]
     ob["s_min"] = ob["s_max"] = m - Int(sign(σ))    # frequency (m - s) ω
@@ -74,7 +81,7 @@ function pair_run(labels, r, ρ, μ, η, σ; n=2, σR=1e-4, solid="solid0d", mus
     ρl = [p == 1 ? x : 0.95x for (p, x) in zip(porosity, ρ)]
     return mktempdir() do dir
         cfg["params"]["out"]["path"] = dir
-        H, P, _, freq, k = Obliqua.run_tides(ω, ω, 0.1, 1.5e10, 1.99e30, ρ, ρl, r, visc, fill(1e30, N), μ .* ones(N),
+        H, P, _, freq, k = Obliqua.run_tides(ω, ω, 0.1, 1.5e10, 1.99e30, ρ, ρl, r, visc, fill(ζ, N), μ .* ones(N),
             fill(1.5e11, N), [0 < p < 1 ? 1.2e11 : 1.5e11 for p in porosity], fill(1e10, N), porosity, 1e-9 .* mushy, cfg)
         @assert only(freq) ≈ σ
         data = Obliqua.NCDataset(joinpath(dir, "0_obliqua.nc")) do ds
@@ -238,6 +245,28 @@ end
     end
 end
 
+@testset "Uniform melt from a thin layer to a deep ocean" begin
+    # rows: 0 for run_tides or 1 for the closed form, friction rate, density ratio, a/R, Re k, heat of the solid and the melt
+    σ, rows = 1e-5, Vector{Float64}[]
+    for σR in (0., 1e-5, 1e-4, 1e-3), ratio in (0.7, 0.9, 0.98)
+        exact(a) = uniform_melt(2, a * RP, RP, sphere(2, a * RP, 4500., maxwell(6e10, 1e18, σ)), 4500., ratio * 4500., σ, σR)
+        for a in (0.6, 0.8, 0.9, 0.96, 0.99, 0.997, 0.999, 0.9999)
+            k, solid, melt = two_layers(2, a * RP, 4500., ratio * 4500., 6e10, 1e18, σ, σR)
+            x = exact(a)
+            @test k ≈ x.k rtol=1e-6
+            @test imag(k) ≈ imag(x.k) rtol=1e-5
+            @test solid ≈ x.solid rtol=1e-5
+            @test melt ≈ x.melt rtol=1e-5 atol=1e-6 * x.solid
+            push!(rows, [0, σR, ratio, a, real(k), solid, melt])
+        end
+        for a in 1 .- 10 .^ range(-4, log10(0.4), length=25)
+            x = exact(a)
+            push!(rows, [1, σR, ratio, a, real(x.k), x.solid, x.melt])
+        end
+    end
+    plot_table("depth.csv", rows)
+end
+
 @testset "Static tide of a body with a surface ocean (Beuthe 2015)" begin
     # Beuthe (2015, Icarus 248, 109), Eqs 118 to 121: incompressible mantle of radius y R below an ocean of ξ times the
     # mean density; h2 at the surface and the relief of the mantle h_m, for the rigidity m = μ / (ρ g R)
@@ -263,6 +292,8 @@ end
         @test real(h) ≈ expected[1] rtol=1e-9
         @test real(h_m) ≈ expected[2] rtol=1e-9
     end
+    rigidity = 10 .^ range(8.5, 11.5, length=61)
+    plot_table("beuthe.csv", [[μ, real.(solve(0.89, 0.33, μ))..., closed_form(0.89, 0.33, μ / (ρ_mean * g * R))...] for μ in rigidity])
     # printed in section 4.5 for 40 and 4 GPa: relief of the mantle over that of the surface, 2.6 and 21 per cent, and h2
     # above that of a rigid mantle, 1.2 and 10 per cent
     for (μ, relief, excess, digit) in ((4e10, 2.6, 1.2, 0.05), (4e9, 21., 10., 0.5))
@@ -325,18 +356,24 @@ end
 @testset "Wrong Love numbers of the solid" begin
     good = sphere(2, 0.8RP, 4500., maxwell(6e10, 1e18, 1e-5))
     k, h, k_L, h_L = good
-    @test Obliqua.check_reciprocity(good, "solid1d") === nothing
-    @test Obliqua.check_reciprocity((k, h, 1.009k_L, h_L), "solid1d") === nothing
-    for (model, advice) in (("solid1d", "use solid1d-relax instead"), ("solid1d-mush", "use solid1d-mush-relax instead"),
-                            ("solid1d-relax", "use smaller cells"))
-        err = try Obliqua.check_reciprocity((k, h, 1.02k_L, h_L), model); nothing catch e; e end
+    @test Obliqua.check_reciprocity(good, "solid1d", "elastic") === nothing
+    @test Obliqua.check_reciprocity((k, h, 1.009k_L, h_L), "solid1d", "elastic") === nothing
+    for (model, bulk, advice) in (("solid1d", "elastic", "use solid1d-relax instead of solid1d."),
+                                  ("solid1d-mush", "andrade", "use solid1d-mush-relax instead of solid1d-mush."),
+                                  ("solid1d", "andrade", "use solid1d-relax instead of solid1d and set material_k = \"elastic\"."),
+                                  ("solid1d-relax", "maxwell", "layers: set material_k = \"elastic\"."),
+                                  ("solid1d-relax", "elastic", "use smaller cells"), ("solid1d-mush-relax", "andrade", "use smaller cells"))
+        err = try Obliqua.check_reciprocity((k, h, 1.02k_L, h_L), model, bulk); nothing catch e; e end
         @test err isa DomainError && occursin(advice, err.msg) && startswith(err.msg, model * ":")
     end
-    @test_throws "not finite" Obliqua.check_reciprocity((k, h, complex(NaN), h_L), "solid1d")
+    @test_throws "not finite" Obliqua.check_reciprocity((k, h, complex(NaN), h_L), "solid1d", "elastic")
     melt = melt_on(4500., [0.8RP, RP], [4000.])
     # a solid that gives energy to the tide, and the degree 1
     @test_throws "gives energy to the tide" MA.couple(conj.(good), melt, 1e-5, 1e-4, 2)
     @test_throws "n >= 2" MA.couple(good, melt, 1e-5, 1e-4, 1)
+    # a negative heat below the error of a 1D solver is zero
+    x = MA.couple(complex.(real.(good), -1e-8 .* imag.(good)), melt, 1e-5, 1e-4, 2)
+    @test iszero(heats(x)[1]) && heats(x)[2] > 0
 end
 
 # ---- whole runs ------------------------------------------------------------------------------------------------------
@@ -396,6 +433,48 @@ end
     x = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e18, σ; solid="solid1d-equil-relax", core=core, enforce=true)
     @test all(iszero, x.heat[1:20]) && iszero(x.parts[1])
     @test sum(x.heat[21:26]) ≈ -imag(x.k) rtol=1e-10
+end
+
+@testset "Soft solid at a very low frequency" begin
+    # |μ| = σ η is below the round-off of the bulk modulus (1.5e11 Pa) for the lower frequencies: the solid is a liquid for
+    # these tides, and the planet has the Love number of the equilibrium tide of all its layers
+    r, ρ = planet()
+    soft(σ; solid="solid1d-relax") = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, σ; solid, core=8000., solid_from=1e6)
+    fluid = soft(1e-9)
+    for σ in (1e-12, 1e-14, 1e-16, -1e-14)
+        x = soft(σ)
+        @test real(x.k) ≈ real(fluid.k) rtol=1e-6
+        @test all(isfinite, x.heat) && 0 <= -imag(x.parts[1]) * sign(σ) < 1e-8
+    end
+    @test real(fluid.k) ≈ real(soft(1e-9; solid="solid1d-equil-relax").k) rtol=1e-3
+end
+
+@testset "Bulk modulus of the solid that relaxes" begin
+    # viscosities of 1e7 Pa s leave both moduli at 100 Pa for 1e-5 rad/s: no grid resolves the compression under gravity
+    r, ρ = planet()
+    solve(; options...) = pair_run("s"^20 * "f"^6, r, ρ, 6e10, 1e7, 1e-5; solid="solid1d-relax", core=8000., solid_from=1e6, options...)
+    @test_throws "set material_k = \"elastic\"" solve(; ζ=1e7, material_k="maxwell")
+    @test solve(; ζ=1e30, material_k="maxwell").k ≈ solve(; ζ=1e7).k rtol=1e-9
+end
+
+@testset "Earth tutorial, periods from 1e-5 to 1e7 years" begin
+    # mantle of 1e22 to 5e6 Pa s with a mush and a melt on top (res/interior_data/1d_test_earth.json)
+    ω, axial, ecc, sma, mass, ρ, r, η, μ, K, ϕ, _ = Obliqua.load.load_interior_mush_full(
+        joinpath(@__DIR__, "..", "res", "interior_data", "1d_test_earth.json"), false)
+    cfg = Obliqua.open_config(joinpath(@__DIR__, "test.toml"))
+    ob = cfg["orbit"]["obliqua"]
+    merge!(ob, Dict("module_solid" => "solid1d-relax", "module_mushy" => "interp", "module_fluid" => "fluid1d", "spectrum" => "full",
+                    "n" => [2], "m" => [0, 2], "N_sigma" => 12, "p_min" => -8, "p_max" => 4, "material_k" => "elastic"))
+    ob["interfaces"][1]["value"], ob["interfaces"][2]["value"] = 5e6, 5e4
+    cfg["struct"]["core_density"] = 10738.33
+    N = length(ρ)
+    k = mktempdir() do dir
+        cfg["params"]["out"]["path"] = dir
+        Obliqua.run_tides(ω, axial, ecc, sma, mass, ρ, zeros(N), r, η, zeros(N), μ, K, K, zeros(N), ϕ, zeros(N), cfg)[5]
+    end
+    @test length(k) == 12 && all(isfinite, k)
+    @test all(<=(0), imag.(k))
+    @test real(k[end]) ≈ 0.914 rtol=2e-3         # all layers but the stiffest relaxed
 end
 
 @testset "Tide and load of a 1D solid" begin
