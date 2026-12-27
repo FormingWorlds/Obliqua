@@ -134,6 +134,14 @@ end
         end
     end
 
+    @testset "Inertia of the liquid core below the tidal band, $frequency rad/s" for frequency in (0., 1e-13)
+        c = layered_planet("uni", 0.773, 0.773, 1e20, 0., 0.1)
+        inertial, static = (column_tide(c, ("solid1d-relax", "none", "fluid0d"); frequency, core, inertia=true)
+                            for core in ("inertial-liquid", "liquid"))
+        @test inertial[1] ≈ static[1] rtol=1e-4
+        iszero(frequency) || @test inertial[[2, 4]] ≈ static[[2, 4]] rtol=0.01
+    end
+
     @testset "column results" begin
         for i in (2, 24, 63, 67, 105, 133)
             x = rows[i]
