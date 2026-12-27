@@ -453,6 +453,12 @@ end
         @test (gap < 1e-14) == slow && gap < 1e-8
     end
 
+    @testset "Inertial liquid core with the rigidity and the gravity of the caller, frequency $ω" for ω in (0.0, 1e-9, 1e-4)
+        # it is a uniform fluid: its rigidity is 0 and its gravity 4π/3 Gρr, also for core_props = "mantle"
+        core(g, μ) = get_Ic(ω, 1.0, 1.0, g, complex(μ), complex(8.0), "inertial-liquid", 2; G0=G)
+        @test core(2.0, 3.0) == core(4π / 3, 0.0)
+    end
+
     @testset "Inertial liquid core without a value, frequency $ω, bulk modulus $K" for (ω, K) in ((NaN, 8.0), (1e-4, NaN), (1e-4, 0.0))
         # the static core has a value here, and would hide the wrong input
         @test !all(isfinite, get_Ic(ω, 1.0, 1.0, 4π / 3, complex(0.0), complex(K), "inertial-liquid", 2; G0=G))

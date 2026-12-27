@@ -457,11 +457,13 @@ end
         @test_throws "use thinner layers" ball(0.001; σR=2.5e-8)
     end
 
-    @testset "range of the reference page: a solid of 0.1 R, $frozen frozen layers" for (frozen, slowest) in ((0, -12), (3, -10))
-        # the round-off of the heat above a frozen mush is largest for a friction rate near the frequency
-        r = collect(range(0.1RP, RP, length=5))
-        for η in 10. .^ (6:2:24), σ in 10. .^ (slowest:2:-4), σR in (0., σ, 1e-6, 1e-2)
-            x = MA.couple(sphere(5, 0.1RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., r, [4400., 4300., 4200., 3000.]; n_frozen=frozen), σ, σR, 5)
+    @testset "range of the reference page: $frozen frozen layers" for (frozen, a, largest_k, slowest) in ((0, 0.1, 300, -12), (3, 0.3, 10, -9))
+        # the round-off is largest for a friction rate near the frequency and a solid with a large k
+        for η in 10. .^ (6:6:24), σ in 10. .^ (slowest:-4), σR in (0., σ, 1e-2), melt in (0.2, 0.01, 0.001), large in (false, true)
+            N = sphere(5, a * RP, 4500., maxwell(6e10, η, σ))
+            large && (N = largest_k / abs(N[1]) .* N)
+            r = RP .* [range(a, 1 - melt, length=4); 1]
+            x = MA.couple(N, melt_on(4500., r, [4400., 4300., 4200., 3000.]; n_frozen=frozen), σ, σR, 5)
             @test all(>=(0), heats(x))
         end
     end

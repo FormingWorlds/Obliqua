@@ -214,6 +214,9 @@ cplx1(v) = complex(v[1], v[2])
             @test a.core == b.core == "inertial-liquid"
             @test a.finite && b.finite
         end
+        # a fluid column has one static k: from the static core at 1e-13 rad/s and the inertial one at 1e-10 rad/s
+        k_fluid(ω) = real(F1R.column_solve(column1([(:fluid, 3000.0)]; ω)).k)
+        @test k_fluid(1e-13) ≈ k_fluid(1e-10) rtol = 1e-9
         # the inertial core tends to the static one as ω -> 0: at 1e-8 rad/s it reproduces k of the static core of
         # the previous implementation (interface route, 4x2 core solution), measured 1e-9 to 1.2e-7 (largest with the
         # ocean); at 1e-5 the core inertia already
