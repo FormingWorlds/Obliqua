@@ -259,12 +259,16 @@ out-of-phase part, where Im k lives: each cell adds about 0.1 ε|k| / |Im k| to 
 decays within a cell it is therefore slaved to (Φ, Ψ̃), as the compaction pair of a mush (`invslaved.jl`), by the rule
 of every slaved run (`slave_options`): a node is slaved when its map converges, each cell iterates its maps, with the
 density slope of its own quadratic, until its reduced matrix settles, and a cell whose reduced matrix still changes by
-more than 1e-4 over its last two steps splits the run there. A change of Im B of at most 100 ulp of Re B counts as
-rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known only to that level. At high frequency no
-node passes the test and the rows are those of the plain cells. On the molten column (`core_prem_molten.json`) the
-adapted grids take 159 to 963 nodes from 1e-9 to 1e-14 rad/s, and 179 to 1319 with the m = 2 chain to `n_max` 20. Moving
-every node by 1e-12 of its radius moves Im k by at most 2.5e-5 of itself (six jitters at 1e-14 rad/s with the chain);
-without the slaving the m = 2 chain of negative spin moved it by 0.12.
+more than 1e-4 over its last two steps splits the run there. The rows then take the maps of each slaved range as a
+whole: one map per node for both of its cells, solved together with a five-point derivative inside each knot interval,
+and one map per side at a knot, where the density slope jumps. The energy flux is a small out-of-phase part of products
+of the fast states, so with a map per cell the flux jumped at the shared nodes (by up to 4e-5 of the tidal power on a
+stratified shell at 1e-6 rad/s, where the two maps differed by 2e-6), and the grid estimate did not see it. A change of
+Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known
+only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
+column (`core_prem_molten.json`) the adapted grids take 159 to 963 nodes from 1e-9 to 1e-14 rad/s, and 179 to 1319 with
+the m = 2 chain to `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by at most 2.5e-5 of itself (six
+jitters at 1e-14 rad/s with the chain); without the slaving the m = 2 chain of negative spin moved it by 0.12.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
 decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =

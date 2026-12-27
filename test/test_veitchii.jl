@@ -746,11 +746,11 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         fs = stiff_stack(1e-4, 3000, 30000)
         rel(a, b) = abs(a - b) / abs(b)
         # trapezoid identical; Hermite-Simpson differs by rounding of the larger blocks amplified by the conditioning
-        # of the unfitted mush cells at 3 km; the slaved rule with fitted cells sits in between. The chains use the same block
-        # elimination as the single degrees (:henyey); the pivoted sweep of chains is compared on its own below.
+        # of the unfitted mush cells at 3 km; the slaved rule with fitted cells sits in between. Chains and single
+        # degrees both use the block elimination :henyey here; the pivoted sweep of chains is compared on its own below.
         for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-10), (FIT, 1e-11))
-            s2 = FC.face_solve_column(fs; n = 2, rule...)
-            s4 = FC.face_solve_column(fs; n = 4, rule...)
+            s2 = FC.face_solve_column(fs; n = 2, rule..., elimination = :henyey)
+            s4 = FC.face_solve_column(fs; n = 4, rule..., elimination = :henyey)
             c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4], elimination = :henyey)
             # the default (pivoted) sweep of the chain: same solution to rounding (measured 4e-10 in the heating)
             cp = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
@@ -1405,8 +1405,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test fp.c[1] < 1e-6 && fp.c[2] > 0.1
         @test FC.node_convergence!(FC.fstep(fp.p, fp.p.H0, fp.Hp), fp.p, fp.Hp, 3, 1e-4; c0 = fp.c[1]) > 1e-4
         # the run slaved with the four states, every inner node (79, two end cells): Im k within 2e-4 of the full run on
-        # 40 cells (measured 1.0e-4) and the heating closed within 1e-4 (4.8e-5); on 160 cells the full run's closure is
-        # 2.2e-3 off and the slaved one's 5.4e-5 (full: 5.5e-5, 5.3e-4, 2.2e-3 on 40, 80, 160 cells)
+        # 40 cells (measured 1.0e-4) and the heating closed within 1e-4 (4.8e-5); on 160 cells both close within 1e-4
+        # (full: 5.7e-5 on 40, 80 and 160 cells; the recursion without pivoting lost 5.3e-4 and 2.2e-3 on 80 and 160)
         full(f) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush,))
         slaved(f; kw...) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), kw...)
         u40 = full(cells(40)); c80 = slaved(fs)
@@ -1416,7 +1416,9 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test all(i -> sl.sconvs[i] <= 1e-4, findall(c -> c isa FC.EndCell, c80.sol.cellinfo))
         @test rel(imag(c80.k), imag(u40.k)) < 2e-4 && abs(c80.closure - 1) < 1e-4
         f160 = cells(160)
-        @test abs(slaved(f160).closure - 1) < 1e-4 && abs(full(f160).closure - 1) > 1e-3
+        @test abs(slaved(f160).closure - 1) < 1e-4 && abs(full(f160).closure - 1) < 1e-4
+        @test abs(FC.face_solve_column(f160; n = 2, cell_rule = :slaved, slave_classes = (:mush,),
+                                       elimination = :henyey).closure - 1) > 1e-3
         # every cell of a stretch converges: with six steps per cell the cells do not (measured 3e-3 to 1e-5 at the
         # sixth), and the run is the full one, bit for bit
         c6 = slaved(fs; slaving = FC.slave_options(cell_order = 6))
@@ -2237,7 +2239,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
 
     @testset "grid goal at the lowest forcing frequency: molten column at 1e-14 rad/s" begin
         # the boundary layers thin as σ falls, so a grid adapted at 1e-12 rad/s misses them at 1e-14 (measured: Im k
-        # 4.0e-2 off against cells cut in three, closure 3.2e-2 off) and one adapted at 1e-14 holds (4.8e-6, 5.7e-5)
+        # 4.3e-3 off against cells cut in three, closure 1.5e-2 off) and one adapted at 1e-14 holds (5.2e-5, 6.1e-5)
         d = core_data("prem_molten"); σ = 1e-14
         mk(ω) = core_face(d, ω)
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
@@ -2248,13 +2250,13 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             (imk = abs(imag(c1.k) / imag(c3.k) - 1), closure = abs(c1.closure - 1))
         end
         @test err[1].imk < 1e-4 && err[1].closure < 1e-3
-        @test err[2].imk > 1e-2 && err[2].closure > 1e-2
+        @test err[2].imk > 1e-3 && err[2].closure > 1e-2
     end
 
     @testset "resolved core: molten column tends to the equilibrium tide" begin
         # PREM with a molten mantle (inviscid magma ocean and outer core, viscous solid inner core): as σ -> 0 the face
-        # solve tends to the equilibrium tide of its own profile, about as σ^2 (measured -2.3e-5 and -2.5e-6 at 1e-6
-        # and 3e-7 rad/s; at 1e-7 rad/s below 6e-7, the grid error of Re k on grids adapted to Im k)
+        # solve tends to the equilibrium tide of its own profile, about as σ^2 (measured -2.0e-5 and -2.6e-7 at 1e-6
+        # and 1e-7 rad/s; the adapted grids keep the knots of the inviscid profile, where Re k errs most)
         d = core_data("prem_molten"); ρs = Float64(d["core_density"])
         ke = FC.equilibrium_k(core_face(d, 1e-6).material.p, ρs, 2)
         cs = map((1e-6, 1e-7)) do σ

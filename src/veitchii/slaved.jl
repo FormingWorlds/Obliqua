@@ -305,6 +305,94 @@ function stretch_converge(pts, Hs, h::Real, ss::SlaveSpec, opt; scr = nothing)
     return (Ha, Hm, Hb), Bn, conv
 end
 
+# weights of the derivative at x0 of the polynomial through the values at the points xs (Lagrange)
+function deriv_weights(xs::AbstractVector, x0::Real)
+    n = length(xs); w = zeros(n)
+    for k in 1:n, l in 1:n
+        l == k && continue
+        p = 1.0 / (xs[k] - xs[l])
+        for q in 1:n
+            (q == k || q == l) || (p *= (x0 - xs[q]) / (xs[k] - xs[q]))
+        end
+        w[k] += p
+    end
+    return w
+end
+
+# derivative stencils at the points X (increasing): the five nearest points of X, fewer where X has fewer. Three or four
+# points at the ends instead put Im k of a stratified shell at 1e-6 rad/s off by 1.5e-5 instead of 7.3e-6 (63 nodes)
+function stencil_weights(X::AbstractVector)
+    n = length(X); k = min(5, n)
+    return map(1:n) do p
+        a = clamp(p - k ÷ 2, 1, n - k + 1)
+        (a:a+k-1, deriv_weights(view(X, a:a+k-1), X[p]))
+    end
+end
+
+"""
+    stretch_maps(G, W, H, fixed, ss, opt) -> (H, B, conv)
+
+Slaving maps along a slaved range, one per point: the points `G` (`GPoint`; nodes and cell midpoints in order, the full
+nodes of its end cells included) with the derivative of the maps from their stencils `W`, from the maps `H`. Each round
+is the step of `fstep` at all points at once with the change of the derivative kept: (A22 - H A12) dH_p - sum_q w_pq
+dH_q = R_p (R the residual of `fstep`), one band solve (LAPACK gbtrf, a quarter of the time of a sparse LU on 5000
+points); points marked `fixed` keep their maps. Stepping each point with the derivative of the last round instead left
+the maps of a soft fluid at 1e-14 rad/s changing by 3e-4 after 16 rounds. Rounds until the reduced matrices `B` change
+by at most `opt.stop` in two rounds in a row (`reduced_change`, as `stretch_converge`), at most `opt.cell_order` rounds,
+and stops early when a round does not halve the change; `conv` is the larger change of the last two. With Im B 6e-12 of
+Re B (fluid shear ranges at 1e-12 rad/s), each round moved Im B by 5000 ulp of Re B: the change stalls there at 0.1 and
+the range keeps the maps of its cells.
+"""
+function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, fixed::AbstractVector{Bool},
+                      ss::SlaveSpec, opt)
+    n = length(G); nf, Mr = size(H[1])
+    free = findall(!, fixed); blk = zeros(Int, n); blk[free] = eachindex(free); nt = nf * length(free)
+    B = [greduced!(zeros(ComplexF64, Mr, Mr), G[p], ss, H[p]) for p in 1:n]; Bp = deepcopy(B)
+    isempty(free) && return H, B, 0.0
+    D = zeros(ComplexF64, nf, Mr); Rt = similar(D); R = zeros(ComplexF64, nt, Mr); HA = zeros(ComplexF64, nf, nf)
+    # band widths of the system: the furthest free point of a stencil, in unknowns
+    bw = maximum(p -> maximum(q -> fixed[q] ? 0 : abs(blk[q] - blk[p]), W[p][1]), free)
+    kl = ku = nf * bw + nf - 1; AB = zeros(ComplexF64, 2kl + ku + 1, nt)
+    at!(i, j, v) = (AB[kl+ku+1+i-j, j] += v)
+    prev = Inf; conv = Inf
+    for _ in 1:opt.cell_order
+        fill!(AB, 0)
+        for p in free
+            r, w = W[p]; fill!(D, 0)
+            for (k, q) in enumerate(r)
+                D .+= w[k] .* H[q]
+            end
+            g = G[p]; o = nf * (blk[p] - 1); Hq = H[p]
+            # the residual of `fstep` and its block A22 - H A12
+            mul!(HA, Hq, g.A12); mul!(Rt, Hq, g.A11s); Rt .+= D .- g.A21
+            mul!(Rt, HA, Hq, 1, 1); mul!(Rt, g.A22, Hq, -1, 1); R[o+1:o+nf, :] .= Rt
+            for b in 1:nf, a in 1:nf
+                at!(o + a, o + b, g.A22[a, b] - HA[a, b])
+            end
+            for (k, q) in enumerate(r)
+                fixed[q] && continue
+                oq = nf * (blk[q] - 1)
+                for a in 1:nf
+                    at!(o + a, oq + a, -w[k])
+                end
+            end
+        end
+        _, ipiv = LAPACK.gbtrf!(kl, ku, nt, AB)
+        dH = LAPACK.gbtrs!('N', kl, ku, nt, AB, ipiv, R)
+        c1 = 0.0
+        for p in free
+            o = nf * (blk[p] - 1)
+            H[p] .+= view(dH, o+1:o+nf, :)
+            copyto!(Bp[p], B[p]); greduced!(B[p], G[p], ss, H[p])
+            c1 = max(c1, reduced_change(B[p], Bp[p], opt.cfloor))
+        end
+        conv = isfinite(c1) ? max(prev, c1) : Inf
+        (conv <= opt.stop || !isfinite(c1) || c1 > prev / 2) && break
+        prev = c1
+    end
+    return H, B, conv
+end
+
 """
     end_layer(L, A12, B, H, M0, Mp, ss, side, h; end_decay) -> NamedTuple or nothing
 
@@ -396,12 +484,14 @@ degree (`SlaveSpec` set `:quartet`), then the shear pairs alone (`:pair`): a run
 need no split, else the one that slaves the most nodes.
 
 Cells between two slaved nodes are Hermite-Simpson cells of the reduced matrix; the cell between a slaved node and a
-full one is a decoupled cell (`decoupled_cell`). All other cells are Hermite-Simpson cells. With a finite `tau` (the
-tests' reference rule, test/veitchii_fitted.jl), a mush cell between two full nodes is instead a fitted group cell
-where its fast pressure layers allow one (`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such
-cells share their node data). `nfast[i]` is the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the
-embedding of a slaved node (or nothing); `diag` holds the slaving data per node, with `diag.slow[i]` the slow slots of
-node i's run (its reduced state when slaved).
+full one is a decoupled cell (`decoupled_cell`). Their maps are those of the slaved range as a whole (`stretch_maps`):
+one map per node for both of its cells, one per side at a knot of the profile, where the coefficients jump; the full
+node of an end cell keeps the end cell's own map. A range whose maps do not converge keeps the maps of its cells. All
+other cells are Hermite-Simpson cells. With a finite `tau` (the tests' reference rule, test/veitchii_fitted.jl), a mush
+cell between two full nodes is instead a fitted group cell where its fast pressure layers allow one
+(`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such cells share their node data). `nfast[i]` is
+the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a slaved node (or nothing); `diag`
+holds the slaving data per node, with `diag.slow[i]` the slow slots of node i's run (its reduced state when slaved).
 
 Inviscid cells use the cell variables with the density slope of their own quadratic. The zeros of N² inside
 knot intervals are bridged (turning.jl): a zero is treated when the anchor cells of its bridge converge, and the nodes
@@ -412,13 +502,16 @@ divergent in a soft fluid. Before the margins, a full node between slaved stretc
 off by 0.8 to 70 at 1e-14 rad/s (5e-5 with one stretch) and turned the sign of its Im k at 1e-12 rad/s; with them, a
 full node forced between two stretches of the soft fluid moved k by 2e-8. Without margins a rotating mush state at
 7.9e-12 rad/s (m = 2) left a 30 km fluid run full for an end cell of 45 m, under-resolved on 5 nodes, with Im k 1.2e-3
-off a reference on 8374 nodes; with them 2.6e-5 on the same grid. An inner core at 1e-12 rad/s slaved at one node,
-whose end cells did not converge (changes 7.2 and 1.8), had a heating closure off by 8.8. Next to a zero of N² that is
-not bridged (1e-9 rad/s) one stretch per run left an inviscid shell full, its Im k 0.83 apart on grids of 50 and 25 km;
+off a reference on 8374 nodes; with them 2.6e-5 on the same grid. An inner core at 1e-12 rad/s slaved at one node, whose
+end cells did not converge (changes 7.2 and 1.8), had a heating closure off by 8.8. Next to a zero of N² that is not
+bridged (1e-9 rad/s) one stretch per run left an inviscid shell full, its Im k 0.83 apart on grids of 50 and 25 km;
 split stretches slave both sides (1.0e-7 apart). The cell test is the change of B, not of the maps: in a soft solid at
 1e-14 rad/s, where Im B is 1e-13 of Re B, the maps changed by 6e-6 at the step cap while Im B still changed by 2e-3.
-Most cells of a fluid run take the node maps (7500 of 7660 in the grid of the mush column at 1e-4 rad/s); iterating
-them all took up to 42 % longer.
+Most cells of a fluid run take the node maps for their test (7500 of 7660 in the grid of the mush column at 1e-4 rad/s);
+iterating them all took up to 42 % longer. With a map per cell, the maps of a stratified inviscid shell at 1e-6 rad/s
+differed at the shared nodes by 6e-8 to 2e-6, and the energy flux jumped there by up to 4e-5 of the tidal power: the
+grid adapted to 1e-5 in Im k was 1.6e-5 off (8.8e-6 on 50 nodes with the maps of the range). At a knot one map for both
+cells put the heating closure of the molten column at 1e-7 rad/s off by 1.3e-4 (4.8e-6 with a map per side).
 """
 function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :inviscid), slaving = slave_options(),
                          end_decay::Real = 15.0, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
@@ -616,10 +709,90 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         end
     end
 
+    # ---- the slaving data of the rows: the maps of each slaved range with its two end cells (`stretch_maps`); bridged
+    # cells keep their own (pointwise) data
+    knots = fs.material.p.knots
+    rcache = Dict{Tuple{Int,Int},Any}(); mchange = 0.0; nkept = 0
+    # the slaved range lo:hi of the slaved node(s) of cell i (within one run, so lo - 1 and hi + 1 are its full nodes)
+    function slaved_range(i)
+        j = slaved[i] ? i : i + 1
+        lo = j; while slaved[lo-1] && !fg.link[lo-1]; lo -= 1; end
+        hi = j; while slaved[hi+1] && !fg.link[hi]; hi += 1; end
+        return lo, hi
+    end
+    # the cell data of a range: its cells' own maps (`scell`) when the maps of the range change by more than opt.tol in
+    # their last round
+    function range_cells(lo, hi)
+        cells = lo-1:hi; K = length(cells)
+        inv = t[lo] === :inviscid; ss = inv ? specs[:inviscid] : nspec[lo]; Mr = length(ss.slow)
+        iscut(i) = any(z -> abs(z - fg.r[i]) <= 1e-9 * sc.R0, knots)
+        nodept(i) = pts[i] !== nothing && nspec[i] === ss ? pts[i] : GPoint(A[i], ss; work = work)
+        # the points: nodes and midpoints in order; a node inside the range has one point for both of its cells, a
+        # knot (the profile's slope jumps) one for each side, and the knots split the range into segments
+        X = Float64[]; G = Any[]; H = Any[]; fixed = Bool[]; seg = Int[]; ia = zeros(Int, K); im = similar(ia)
+        ib = similar(ia)
+        function point!(xp, g, h0, sg)
+            push!(X, xp); push!(G, g); push!(H, copy(h0)); push!(fixed, false); push!(seg, sg)
+            return length(X)
+        end
+        sg = 1
+        for (q, i) in enumerate(cells)
+            ci = scell(i); rm = 0.5 * (fg.r[i] + fg.r[i+1])
+            if q > 1 && !iscut(i)
+                ia[q] = ib[q-1]
+                # inviscid: the shared node iterates with the mean of its two cells' matrices (their quadratic slopes)
+                inv && (G[ia[q]] = GPoint(0.5 .* (icell(i - 1).pb.A .+ icell(i).pa.A), ss))
+            else
+                q > 1 && (sg += 1)
+                ia[q] = point!(x[i], inv ? icell(i).pa : nodept(i), ci.Ha, sg)
+            end
+            P = fs.pieces[fg.piece[i+1]]
+            im[q] = point!(0.5 * (x[i] + x[i+1]), inv ? icell(i).pm :
+                           GPoint(node_matrix(material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...), ss), ci.Hm, sg)
+            ib[q] = point!(x[i+1], inv ? icell(i).pb : nodept(i + 1), ci.Hb, sg)
+        end
+        # bridged cells keep their pointwise maps, and the full nodes the maps of their end cells
+        for (q, i) in enumerate(cells)
+            inv && icell(i).pointwise || continue
+            ci = icell(i); H[ia[q]] = copy(ci.Ha); H[im[q]] = copy(ci.Hm); H[ib[q]] = copy(ci.Hb)
+            fixed[ia[q]] = fixed[im[q]] = fixed[ib[q]] = true
+        end
+        fixed[ia[1]] = fixed[ib[K]] = true
+        # the derivative stencils inside each segment
+        W = Vector{Tuple{UnitRange{Int},Vector{Float64}}}(undef, length(X))
+        for g in 1:sg
+            idx = findall(==(g), seg)
+            for (k, (r, w)) in enumerate(stencil_weights(X[idx]))
+                W[idx[k]] = (idx[first(r)]:idx[last(r)], w)
+            end
+        end
+        H, B, change = stretch_maps(identity.(G), W, Matrix{ComplexF64}.(H), fixed, ss, opt)
+        change <= opt.tol || (nkept += 1; return Dict{Int,Any}(i => scell(i) for i in cells))
+        mchange = max(mchange, change)
+        out = Dict{Int,Any}()
+        for (q, i) in enumerate(cells)
+            a, mi, b = ia[q], im[q], ib[q]
+            if inv && icell(i).pointwise
+                out[i] = icell(i)
+            elseif inv
+                ci = icell(i); rd(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
+                out[i] = (Ha = H[a], Ba = rd(ci.pa, H[a]), Hm = H[mi], Bm = rd(ci.pm, H[mi]), Hb = H[b],
+                          Bb = rd(ci.pb, H[b]), h = x[i+1] - x[i], pa = ci.pa, pm = ci.pm, pb = ci.pb, ss = ss,
+                          conv = change, c = ci.c, bridged = 0, pointwise = false)
+            else
+                out[i] = (Ha = H[a], Ba = B[a], Hm = H[mi], Bm = B[mi], Hb = H[b], Bb = B[b], h = x[i+1] - x[i],
+                          pa = G[a], pm = G[mi], pb = G[b], ss = ss, conv = change)
+            end
+        end
+        return out
+    end
+    rmaps(key) = get!(() -> range_cells(key...), rcache, key)
+    rcell(i) = rmaps(slaved_range(i))[i]
+
     # ---- 2. end cells (one slaved and one full node)
     # decoupled cell i -> i+1 with a full node at a and/or b; nothing when it cannot be written
     function dec_cell(i)
-        cd = scell(i)
+        cd = rcell(i)
         ss = cd.ss; Mr = length(ss.slow)
         r = decoupled_cell(cd, cd.pa, cd.pm, cd.pb, ss, cd.h, view(P1, 1:Mr, 1:Mr), view(P2, 1:Mr, 1:Mr);
                            full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay)
@@ -630,41 +803,33 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         slaved[i+1] || (cell_rows!(du, fs.mat[i+1], ch, sc); cell_rows!(dl, fs.mat[i+1], ch, sc))
         return cu, du, cl, dl, InvEndCell(info, cd.c)
     end
-    # end cells; a failure releases its slaved node and the end cells next to that node are redone
-    ends = Dict{Int,Any}()
+    # end cells; a failure releases its slaved node, and the end cells of a range that changed are redone (its maps
+    # change with it). Every slaved range has two end cells, so this also computes the maps of every range
+    ends = Dict{Int,Any}(); endkey = Dict{Int,Tuple{Int,Int}}()
     while true
         failed = 0
         for i in 1:N-1
-            (endcell(i) && !haskey(ends, i)) || continue
+            endcell(i) || continue
+            key = slaved_range(i)
+            haskey(ends, i) && endkey[i] == key && continue
             r = dec_cell(i)
             if r === nothing
                 failed = slaved[i+1] ? i + 1 : i
                 break
             end
-            ends[i] = r
+            ends[i] = r; endkey[i] = key
         end
         failed == 0 && break
         slaved[failed] = false
-        delete!(ends, failed - 1); delete!(ends, failed)
         release_short!()
         filter!(kv -> endcell(kv.first), ends)
     end
-    # embeddings of the slaved nodes from the node pass (inviscid: from the maps of their cells, below)
-    for i in 1:N
-        (slaved[i] && !isinv(i)) && (emb[i] = embedding(Hn[i], nspec[i].slow, nspec[i].fast; work = work))
-    end
+    # embeddings of the slaved nodes: the map of their range (inviscid: in the cell variables, below)
     embH = Vector{Any}(nothing, N)
-    # a slaved node next to an end cell takes the cell's map there (the one its rows were written with). A node between
-    # two end cells has two such maps, equal to the cells' truncation error; in gap order the cell above it wins. Only
-    # the reported node state uses emb: the heating of each cell embeds the reduced states with the cell's own maps.
-    for i in sort!(collect(keys(ends)))
-        r = ends[i]
-        s = slaved[i+1] ? i + 1 : i
-        if r[5] isa InvEndCell
-            embH[s] = s == i ? r[5].e.Ha : r[5].e.Hb
-        else
-            emb[s] = embedding(s == i ? r[5].Ha : r[5].Hb, r[5].slow, r[5].fast; work = work)
-        end
+    for i in 1:N
+        slaved[i] || continue
+        Ha = rcell(i).Ha
+        isinv(i) ? (embH[i] = Ha) : (emb[i] = embedding(Ha, nspec[i].slow, nspec[i].fast; work = work))
     end
     tick!(timer, :end_cells, t0); t0 = time_ns()
 
@@ -707,16 +872,13 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         if haskey(ends, i)
             Cu[i], Du[i], Cl[i], Dl[i], cellinfo[i] = ends[i]
         elseif slaved[i] && slaved[i+1]
-            cd = scell(i)
+            cd = rcell(i)
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr); work = work)
             sc_ = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb)
             if ss.cls === :inviscid
                 cellinfo[i] = InvSlavedCell(sc_, cd.c)
-                # a slaved node between two slaved cells reports with the map of the cell below it
-                embH[i] === nothing && (embH[i] = cd.Ha)
-                embH[i+1] === nothing && (embH[i+1] = cd.Hb)
             else
                 cellinfo[i] = sc_
             end
@@ -745,7 +907,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     tick!(timer, :cells, t0)
     return Cu, Du, Cl, Dl, nfast, cellinfo, emb,
            (slaved = slaved, ratio = ratio, slow = [s === nothing ? nothing : s.slow for s in nspec],
-            nends = length(ends), nforced = nforced,
+            nends = length(ends), nforced = nforced, map_change = mchange, cell_maps = nkept,
             ntreated = length(bridges), zeros = zall, convs = Dict(i => v.conv for (i, v) in icache),
             sconvs = Dict(i => v.conv for (i, v) in scache if v.ss.cls !== :inviscid),
             shear_runs = qruns[qsh], shear_sets = qsets[qsh], shear_spans = qspans[qsh],

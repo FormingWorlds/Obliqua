@@ -197,11 +197,8 @@ function column_grid(p, o, σs)
     # check if there is a previous grid
     prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
     mk(ω) = face_spec_at(ω, p, o)
-    # the layer edges stay nodes if the user asks; the profile knots inside inviscid pieces always do (N² jumps there),
-    # and so do the zeros of N² inside them (the turning points of the buoyancy pair, turning.jl)
-    fs1 = mk(band[1])
-    keep = sort(unique(vcat(o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[], inviscid_knots(fs1),
-                            [z.r0 for z in inviscid_zeros(fs1)])))
+    # the layer edges stay nodes if the user asks (the inviscid knots and zeros of N² always do, `adapt_nodes`)
+    keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
     # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
     # the rotating chains join on the last pass, when the grid is near its size; the result is checked (GRID_CHECKS)
     adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,

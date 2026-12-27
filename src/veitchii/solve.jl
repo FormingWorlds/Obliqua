@@ -347,7 +347,9 @@ With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to 
 `end_cells`, `fitted_cells`, `cells` (slaved rule) or `plain_cells` (plain rules), `boundary`, `elimination`,
 `states`. `elimination`: :henyey (`henyey_solve!`, pivoting within each block row,
 hand-written kernels for small blocks), :pivoted (`henyey_pivot!`, pivoting over every row that involves a node, as
-stable as a band LU of the whole system) or :auto (:pivoted when a node has more than 8 states, i.e. for chains).
+stable as a band LU of the whole system) or :auto (:pivoted). :henyey is not stable in a stiff piece: in a buried
+viscous fluid at 1e-10 rad/s (η = 0.01 Pa s, drag 1e-5 s^-1) its node states grew past 1e300 towards the centre and
+overflowed, while the pivoted sweep and a band LU of the same rows agreed on k to 1e-10.
 With a `work` (`ColumnWork`) the matrices of the solve come from it and stay valid until its `reset!`.
 
 # Returns
@@ -381,8 +383,8 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
-    # chains (blocks above 8 states) need pivoting across the blocks of a node
-    pivoted = elimination === :pivoted || (elimination === :auto && Mmax > SMALL_BLOCK)
+    # pivoting over every row of a node: without it the recursion overflows in a stiff piece (docstring)
+    pivoted = elimination !== :henyey
     ew = pivoted ? pivot_work(work, N, Mmax) : HenyeyWork(N, Mmax)
     z = pivoted ? henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt) : henyey_solve!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
     note_storage!(:solve, arrays_bytes(A) + rows_bytes(Cu, Du, Cl, Dl) + elim_bytes(ew, Cu, Du) + arrays_bytes(z) +

@@ -366,7 +366,8 @@ starting grid), `start` optionally gives starting radii. Each pass estimates the
 `nodes_from_sizes` over the pieces of the first frequency, whose breakpoints the other frequencies add again).
 `chains` are the chains of degrees every frequency is estimated with (`nothing`: the degree alone, without rotation).
 `keep` are radii that every grid contains (e.g. the edges of the interior layers, so that no cell straddles one and the
-heating of a layer is the sum of its cells). A cell across a kink of the profile has a lower order than the `p` assumed
+heating of a layer is the sum of its cells); the knots of the profile inside inviscid pieces and the zeros of N² inside
+them always are. A cell across a kink of the profile has a lower order than the `p` assumed
 in `target_sizes`; the next pass measures that, so tolerances below about 1e-4 need three or four passes. With `checks`
 > 0 the adapted grid is estimated again and, while `grid_error` is above `tol`, refined (never coarsened) from that
 estimate, at most `checks` times; the estimates and `err` are then those of the returned radii (otherwise of the grid
@@ -378,6 +379,9 @@ function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = no
                      keep::AbstractVector{<:Real} = Float64[], edges = nothing, layer_floor::Real = 1e-3,
                      layer_tol::Real = tol, chains = (nothing,), checks::Int = 0, kwargs...)
     fss = [make_fs(ω) for ω in ωs]
+    # the profile knots inside inviscid pieces are nodes (N² jumps there; the slaving maps are one-sided at them), and
+    # so are the zeros of N² inside them (the turning points of the buoyancy pair, turning.jl)
+    keep = vcat(Float64.(keep), inviscid_knots(fss[1]), [z.r0 for z in inviscid_zeros(fss[1])])
     radii = vcat(start === nothing ? copy(fss[1].grid.r) : collect(Float64, start), keep)
     rC = minimum(P.lo for P in fss[1].pieces); R = maximum(P.hi for P in fss[1].pieces)
     cuts = sort(unique(vcat(rC, filter(x -> rC < x < R, Float64.(keep)), R)))
