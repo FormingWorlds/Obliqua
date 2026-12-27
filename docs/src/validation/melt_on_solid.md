@@ -224,7 +224,7 @@ The day is for the semidiurnal tide of a planet that turns much faster than its 
 | 5 × 10⁻⁴ | 3.5 | 7.0 | +28 % | +0.4 % |
 
 The error of `"liquid"` depends on the planet and on the friction rate, and grows for a faster tide.
-`"inertial-liquid"` agrees with the whole column at each of these frequencies, and for a slow tide it becomes the static core. Use it for a liquid core.
+`"inertial-liquid"` agrees with the whole column at each of these frequencies, and for a slow tide it becomes the static core. Use it for a liquid core, with `solid1d-relax` or `solid1d-mush-relax`.
 Set `inertial_terms = true` as well: without the inertia of the mantle, the melt has 16 % too much heat for a day of 7.0 h.
 
 ```@raw html

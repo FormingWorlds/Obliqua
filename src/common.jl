@@ -1203,7 +1203,7 @@ module common
             k2 = (ω^2 + 4γ - n*(n+1)*γ^2 / ω^2) / α^2
             k = sqrt(Complex{BigFloat}(k2))
             x = k * r
-            # slow tide: the Bessel functions have no value there, and the static core differs by about 1 / |x|
+            # slow tide: the Bessel functions have no value there; the static core differs by less than γ r^2 ρ / (K |x|)
             abs(x) >= 1e8 && return get_Ic(ω, r, ρ, γ * r, μ, K, "liquid", n; G0=G0, Y=Y)
 
             # 3. Third Elementary Solution (Takeuchi & Saito 1972, Eq. 100 -- the
@@ -1212,8 +1212,6 @@ module common
             # case of the same formula; verified exactly against get_A!).
             Ic[Y[1],1] = n * r^(n-1)
             Ic[Y[2],1] = r^(n-1)
-            Ic[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
-            Ic[Y[4],1] = 2μ * (n-1) * r^(n-2)
             Ic[Y[5],1] = (n*γ - ω^2) * r^n
             Ic[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
 
