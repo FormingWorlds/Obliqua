@@ -62,7 +62,7 @@ $$(\pmb L \pmb C_n)\,\pmb y_n + (\pmb G \pmb D_{n+1})\,\pmb y_{n+1} = \pmb 0 .$$
 | mush $\leftrightarrow$ fluid | open pores: $U_f = U_s + W$, $P + X_f = 0$ |
 | all other faces | all states continuous |
 
-`slip = :noslip` and `pores = :closed` switch the fluid faces to the alternatives. The core enters through the left null space of its solutions $\pmb I_C$ (`get_Ic`); a liquid core's $\pmb I_C$ carries the tangential slip as its own column (free slip). A liquid core is solved as inertial-liquid, and as the static liquid core where the inertial solution is not finite (forcing frequencies below about $10^{-11}$ rad s$^{-1}$, where the two agree). A zero-frequency mode is the equilibrium tide (`solid1d-equil-relax`).
+`slip = :noslip` and `pores = :closed` switch the fluid faces to the alternatives. The core enters through the left null space of its solutions $\pmb I_C$ (`get_Ic`); a liquid core's $\pmb I_C$ carries the tangential slip as its own column (free slip). A liquid core is solved as inertial-liquid, which is the static liquid core at very low frequencies (see [Solid-Phase](@ref)). A zero-frequency mode is the equilibrium tide (`solid1d-equil-relax`).
 
 ---
 

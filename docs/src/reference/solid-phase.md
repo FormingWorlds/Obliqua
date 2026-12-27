@@ -348,7 +348,9 @@ are two static (frequency-independent) limits and two dynamic
 * **`"inertial-liquid"`**: the general, oscillating ($\omega \neq 0$),
   compressible fluid ($\mu = 0$) core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); Korenaga 2025).
   This is the case derived below. It reduces to `"liquid"` as $\omega \to 0$:
-  a slowly oscillating fluid approaches hydrostatic equilibrium.
+  a slowly oscillating fluid approaches hydrostatic equilibrium. At zero
+  frequency, and below about 3 × 10⁻¹¹ rad/s for degree 2 and the core of the
+  Earth, it is the static solution.
 * **`"inertial"`**: the general, oscillating, compressible, finite-$\mu,K$
   solid core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); [Kervazo et al. 2021](bibliography.md#Viscoelastic-tides)). It reduces to
   `"inertial-liquid"` as $\mu \to 0$ (an oscillating solid without shear

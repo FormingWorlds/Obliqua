@@ -140,16 +140,11 @@ module fluid1d_relax
     pore pressure column e_P is added (the core columns have W = 0: no melt flux through the CMB, P free). This covers
     the free-slip interface of a liquid core, whose I_C carries the tangential slip as its own column. A liquid core
     is solved as "inertial-liquid", the dynamic solution that tends to the static one as ω -> 0 (agreement to 1e-9 at
-    1e-10 to 1e-6 rad/s on the test interior); where that is not finite (|ω| below about 1e-11 rad/s) the static
-    "liquid" core is used. Returns the rows and the core type used.
+    1e-10 to 1e-6 rad/s on the test interior). Returns the rows and the core type used.
     """
     function core_rows(core::String, t1::Symbol, ω, r, ρ, g, μ, K, n::Int; G0)
-        Ic = nothing; used = core
-        if core == "liquid"
-            Ic = try get_Ic(ω, r, ρ, g, μ, K, "inertial-liquid", n; G0 = G0, Y = Y6) catch; nothing end
-            Ic !== nothing && all(isfinite, Ic) ? (used = "inertial-liquid") : (Ic = nothing)
-        end
-        Ic === nothing && (Ic = get_Ic(ω, r, ρ, g, μ, K, core, n; G0 = G0, Y = Y6))
+        used = core == "liquid" ? "inertial-liquid" : core
+        Ic = get_Ic(ω, r, ρ, g, μ, K, used, n; G0 = G0, Y = Y6)
         if t1 === :mush
             # embed the 6-slot I_C in the 8 slots and add the free pore pressure column
             Ic8 = zeros(ComplexF64, 8, 4); Ic8[node_slots(:solid), 1:3] .= Ic; Ic8[SP, 4] = 1

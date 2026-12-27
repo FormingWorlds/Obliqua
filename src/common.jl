@@ -1012,7 +1012,9 @@ module common
     - `"solid"` (μ -> 0) reduces to `"liquid"` (ω = 0): incompressible, static
       elasticity without shear rigidity is a hydrostatic fluid.
     - `"inertial-liquid"` reduces to `"liquid"` as ω -> 0: a slowly
-      oscillating fluid approaches hydrostatic equilibrium.
+      oscillating fluid approaches hydrostatic equilibrium. At zero and
+      below about 3e-11 rad/s (degree 2, core of the Earth) it is the
+      static solution.
     - `"inertial"` reduces to `"inertial-liquid"` as μ -> 0: an oscillating
       solid without shear rigidity is an oscillating fluid.
     - `"inertial"` reduces to `"solid"` as ω -> 0 and K -> infinity: the
@@ -1201,6 +1203,8 @@ module common
             k2 = (ω^2 + 4γ - n*(n+1)*γ^2 / ω^2) / α^2
             k = sqrt(Complex{BigFloat}(k2))
             x = k * r
+            # slow tide: the Bessel functions have no value there, and the static core differs by about 1 / |x|
+            0 < abs(x) < 1e8 || return get_Ic(ω, r, ρ, γ * r, μ, K, "liquid", n; G0=G0, Y=Y)
 
             # 3. Third Elementary Solution (Takeuchi & Saito 1972, Eq. 100 -- the
             # k^2->0 degenerate/regular solution). Y[3],Y[4] vanish here because

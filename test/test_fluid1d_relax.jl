@@ -205,13 +205,13 @@ cplx1(v) = complex(v[1], v[2])
     # =========================================================================
     # 3.-4. paper stacks: residuals, closure, passivity
     # =========================================================================
-    @testset "liquid core: inertial where finite, static below" begin
-        # a liquid core is solved as inertial-liquid; far below the tidal band (|ω| ~ 1e-13 rad/s) its solution is not
-        # finite and the static core is used. Both cover the free slip of the mantle with their tangential-slip column.
+    @testset "liquid core: inertial, static far below the tidal band" begin
+        # a liquid core is solved as inertial-liquid; far below the tidal band (|ω| ~ 1e-13 rad/s) its solution is the
+        # static one. Both cover the free slip of the mantle with their tangential-slip column.
         for layers in ([(:solid, 3000.0)], [(:mush, 3000.0)], [(:fluid, 3000.0)])
             a = F1R.column_solve(column1(layers; ω = 1e-5))
             b = F1R.column_solve(column1(layers; ω = 1e-13))
-            @test a.core == "inertial-liquid" && b.core == "liquid"
+            @test a.core == b.core == "inertial-liquid"
             @test a.finite && b.finite
         end
         # the inertial core tends to the static one as ω -> 0: at 1e-8 rad/s it reproduces k of the static core of
