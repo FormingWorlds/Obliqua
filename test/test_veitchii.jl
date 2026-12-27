@@ -2240,7 +2240,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         d = core_data("prem_molten"); σ = 1e-14
         mk(ω) = core_face(d, ω)
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
-        keep = sort(vcat(FC.inviscid_knots(mk(σ)), [z.r0 for z in FC.inviscid_zeros(mk(σ))]))
+        keep = sort(FC.singular_points(mk(σ)))
         err = map((FC.goal_frequencies([σ]), [1e-12])) do band
             r, _ = FC.adapt_nodes(mk, band; tol = 1e-3, passes = 3, keep = keep, cell_rule = :slaved)
             c1, c3 = (FC.face_solve_column(FC.with_nodes(mk(σ), g); n = 2, cell_rule = :slaved) for g in (r, cut3(r)))

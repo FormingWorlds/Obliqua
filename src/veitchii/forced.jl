@@ -173,13 +173,23 @@ inviscid_knots(fs) = Float64[x for x in fs.material.p.knots
                              if any(P -> P.cls === :inviscid && P.lo < x < P.hi, fs.pieces)]
 
 """
+    singular_points(fs) -> Vector{Float64}
+
+Radii [m] inside the pieces of `fs` that every grid keeps as nodes: where the coefficients of the motion jump (the
+profile knots inside inviscid pieces, whose buoyancy frequency is in the matrix) and where a fast scale vanishes (the
+zeros of N² inside them, `inviscid_zeros`). The class boundaries and steps are piece ends already. A new class adds
+its own here.
+"""
+singular_points(fs) = vcat(inviscid_knots(fs), [z.r0 for z in inviscid_zeros(fs)])
+
+"""
     column_grid(p, o, σs) -> Vector{Float64}
 
 Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals |k|, Im k and
-the total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs| and
-the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
+the total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs|
+and the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
 stay nodes; without, a cell across an edge is split by its heating densities (`layer_heating`). The profile knots inside
-inviscid pieces are always nodes (`inviscid_knots`), and so are the zeros of N² inside them (`inviscid_zeros`). The
+inviscid pieces are always nodes, and so are the zeros of N² inside them (`singular_points`). The
 first call of an output folder runs three passes from the dr_min / dr_max grid, the first two without rotation; later
 calls one pass from the previous grid (the interior changes little between steps). The grid of the last pass is
 estimated again and refined while its error is above the tolerance, at most `GRID_CHECKS` times; the log gives the
