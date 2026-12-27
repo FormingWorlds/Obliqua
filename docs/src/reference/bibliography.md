@@ -16,6 +16,10 @@ Kervazo, M., Tobie, G., Choblet, G., Dumoulin, C. and Běhounková, M. (2021).
 [*Solid tides in Io's partially molten interior: Contribution of bulk dissipation*](https://doi.org/10.1051/0004-6361/202039433).
 Astronomy & Astrophysics, 650, A72.
 
+Korenaga, J. (2025).
+[*Tidal dissipation within Earth's solidifying magma ocean: I. Effects of inertia and lunar orbital eccentricity*](https://doi.org/10.1016/j.icarus.2025.116756).
+Icarus, 442, 116756.
+
 Melini, D., Saliby, C. and Spada, G. (2022).
 [*On computing viscoelastic Love numbers for general planetary models: the ALMA3 code*](https://doi.org/10.1093/gji/ggac263).
 Geophysical Journal International, 231, 1502-1517.

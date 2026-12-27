@@ -346,7 +346,7 @@ are two static (frequency-independent) limits and two dynamic
   the formula. There is no fluid-solid interface, so no column is a slip
   vector.
 * **`"inertial-liquid"`**: the general, oscillating ($\omega \neq 0$),
-  compressible fluid ($\mu = 0$) core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); Korenaga 2025).
+  compressible fluid ($\mu = 0$) core ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); [Korenaga 2025](bibliography.md#Viscoelastic-tides), Eqs. B.4 to B.12).
   This is the case derived below. It reduces to `"liquid"` as $\omega \to 0$:
   a slowly oscillating fluid approaches hydrostatic equilibrium. At zero
   frequency, and below about 3 × 10⁻¹¹ rad/s for degree 2 and the core of the
@@ -398,12 +398,12 @@ since it is easy to conflate them.
   $\pmb{C}$.
 
 The `"inertial-liquid"` and `"inertial"` core options are implemented
-exactly this way in `get_Ic` ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); Korenaga 2025;
+exactly this way in `get_Ic` ([Takeuchi & Saito 1972](bibliography.md#Viscoelastic-tides); [Korenaga 2025](bibliography.md#Viscoelastic-tides);
 Kervazo et al. 2021 — see the citations above), using the full,
 frequency-dependent Bessel-function solution rather than any low-frequency
 approximation. In the low-forcing-frequency limit relevant to most solid
-cores ($k^2 \ll -1$, i.e. roughly $\omega \ll 10^{-3}\,\text{s}^{-1}$ for
-Earth's core), that general solution admits a considerably simpler,
+cores ($x^2 = k^2 r^2 \ll -1$; for a uniform core with the radius of Earth's core,
+$\omega \lesssim 1.5 \times 10^{-4}\,\text{s}^{-1}$ at $n = 2$), that general solution admits a considerably simpler,
 purely algebraic closed form (no Bessel functions or their recursion
 relations required):
 
@@ -412,12 +412,13 @@ $$\begin{aligned}
     \bar{y}_2 (r) &= -r^{n+1} [-z_n(x) - h] \\
     \bar{y}_3 (r) &= -\lambda f r^n x^2 \\
     \bar{y}_4 (r) &= 0 \\
-    \bar{y}_5 (r) &= -3\gamma f r^{n+2} \\
-    \bar{y}_6 (r) &= -3\gamma [(2n+1)f - nh] r^{n+1}
+    \bar{y}_5 (r) &= 3\gamma f r^{n+2} \\
+    \bar{y}_6 (r) &= 3\gamma [(2n+1)f - nh] r^{n+1}
 \end{aligned}$$
 
 with $\gamma = 4\pi G\rho/3$, $f = -\omega^2/\gamma$, $h = f-(n+1)$, and
-$z_n(x)$ the Bessel ratio $x\,j_{n+1}(x)/j_n(x)$. This low-frequency
+$z_n(x)$ the Bessel ratio $x\,j_{n+1}(x)/j_n(x)$. The signs of $\bar{y}_5$ and
+$\bar{y}_6$ follow $\pmb{I}_C$ above and are opposite to those of [Korenaga (2025)](bibliography.md#Viscoelastic-tides). This low-frequency
 simplification is **not currently implemented** — `get_Ic` always
 evaluates the general form — and is left as a possible future
 optimization rather than derived in full here.
