@@ -226,9 +226,9 @@ end
 
 Heating channels of a cell of an inviscid piece. The total is the energy flux through its faces (`inviscid_flux`),
 which needs only the node states: Simpson's rule on the rebuilt tangential motion fails at low frequency, where that
-rebuild multiplies the solve error by about 1/(σ σ_R). Nothing flows into the seed below the first node (the inertial
-liquid is lossless and no class counts a solid seed's dissipation; at high degree the flux there carries the solve
-error of the seed rows). The Coriolis force does no work. The bulk channel is the trapezoidal rule on the volume change
+rebuild multiplies the solve error by about 1/(σ σ_R). Nothing flows into a liquid seed or core below the first node
+(it is lossless; at high degree the flux there carries the solve error of its rows); a solid one heats by
+`sphere_heating`. The Coriolis force does no work. The bulk channel is the trapezoidal rule on the volume change
 X / K; the drag channel is the rest.
 """
 function inviscid_cell_heating(fs, sol, i::Int, n, ω::Real)

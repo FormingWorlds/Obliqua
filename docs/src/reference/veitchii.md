@@ -94,8 +94,11 @@ radius of a seed sphere, the profile continued to the centre as a uniform sphere
 - **Rotating chains**: every degree of a chain gets its own seed rows. A solid seed takes the regular toroidal
   solution, W = j_l(k r) with k^2 = ρ σ (σ − i σ_R) / μ; a liquid seed takes no traction (T = 0). The Coriolis force
   inside the seed is left out.
-- **Heating**: the dissipation inside the seed is not counted; the energy closure falls short by its share (about
-  3.5e-6 in a homogeneous Maxwell sphere with r0 = 0.01 R).
+- **Heating**: a seed (or core) with a lossy shear or bulk modulus dissipates the work flowing into it through r0,
+  which its exact solution conserves. That work is counted (`seed` of the heating, in the first layer), in the channel
+  of its lossy modulus. On a uniform Maxwell sphere the seed of 3000 km holds 31 % of the heating and equals the cells
+  of a column seeded at 1500 km plus that seed to 1.1e-11; the closure is 1.5e-10. Left out, it would put the closure
+  off by its share (5.7e-4 on the molten PREM column at 1e-8 rad/s). A liquid or elastic seed is lossless.
 
 r0 must be positive, and the regular solutions (r0/R)^(l+2) must stay above 1e-290 for every degree l of the column
 (r0 = 1e-6 R reaches degree 46). Against the core start at the same mass, a layered body (solid or liquid inner core,

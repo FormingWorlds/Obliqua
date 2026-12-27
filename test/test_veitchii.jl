@@ -2319,6 +2319,32 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         end
     end
 
+    @testset "seed sphere: its heating is the work flowing into it" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # a uniform Maxwell solid (ωτ = 0.2) to 6000 km on a seed of radius r0; the seed dissipates the flux through r0
+        function uni(r0; dr = 25000)
+            ω = 1e-5; μ = ComplexF64(maxwellf(5e10, 1e15, ω)); K = 1e11; ρ = 4000.0
+            return FC.face_spec(ω, [r0, 6.0e6], [ρ], [1e15], [μ], ComplexF64[K], ComplexF64[K], [K], 1.0, zeros(1),
+                                zeros(1), 4π / 3 * r0^3 * ρ, ρ, ComplexF64(0.1), ComplexF64(K); σ_R = 1e-5,
+                                dr_min = dr, dr_max = dr + 1, porosity_thresh = 1.0, visc_fluid = 1e8,
+                                profile = :layers, seed = true)
+        end
+        fa = uni(1.5e6); fa = FC.with_nodes(fa, sort(unique(vcat(fa.grid.r, 3.0e6))))
+        a, b = (FC.face_solve_column(f; n = 2, cell_rule = :slaved) for f in (fa, uni(3.0e6)))
+        # the seeds hold 4.6 % and 31 % of the tidal work (measured): without them the closure is that far off
+        @test sum(a.heating.seed) > 0.04 * a.P_tide && sum(b.heating.seed) > 0.3 * b.P_tide
+        @test abs(a.closure - 1) < 1e-9 && abs(b.closure - 1) < 1e-9          # measured 1.5e-10
+        # elastic bulk modulus: all of it shear; the first layer holds it
+        @test b.heating.seed[2:4] == zeros(3)
+        @test isapprox(sum(FC.layer_heating(b.heating, [3.0e6, 6.0e6])), b.heating.P_total; rtol = 1e-12)
+        # the seed of 3000 km is the cells of the other column from 1500 to 3000 km plus its seed (measured 1.1e-11,
+        # 6.9e-13 on cells of 12.5 km), and the two columns have one k
+        Ha = a.heating; rm = 0.5 .* (Ha.r_cells[1:end-1] .+ Ha.r_cells[2:end])
+        E = (Ha.shear .+ Ha.bulk) .* (4π / 3) .* (Ha.r_cells[2:end] .^ 3 .- Ha.r_cells[1:end-1] .^ 3)
+        @test rel(sum(E[rm .< 3.0e6]) + sum(Ha.seed), sum(b.heating.seed)) < 1e-9
+        @test rel(a.k, b.k) < 1e-9
+    end
+
     @testset "resolved core: against a uniform core and a viscous liquid" begin
         rel(a, b) = abs(a - b) / abs(b)
         for name in ("azd_lid", "prem_solid")

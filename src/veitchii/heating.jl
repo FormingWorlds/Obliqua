@@ -191,8 +191,10 @@ end
 
 Heating of the face-node solution `sol` (face_solve) per cell: fields `r_cells` (cell boundaries without the links,
 for `cell_average`), `shear`, `bulk`, `darcy`, `drag` (shell-mean densities, W m^-3 per |U_T|^2), `P_total` (W per
-|U_T|^2) and `T` (4 x 5 x cells, the densities of each cell for `layer_heating`). The quadrature follows the kind of
-each cell (`cell_heating`). For a chain of degrees (the `chain` of `sol`) the channels are summed over the degrees.
+|U_T|^2), `T` (4 x 5 x cells, the densities of each cell for `layer_heating`) and `seed` (the channels of the sphere
+below the first node, W per |U_T|^2, `sphere_heating`; in `P_total`, and in the first layer of `layer_heating`). The
+quadrature follows the kind of each cell (`cell_heating`). For a chain of degrees (the `chain` of `sol`) the channels
+are summed over the degrees.
 """
 function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
     fg = fs.grid
@@ -207,10 +209,39 @@ function face_heating(fs, sol, n; layer_tol::Real = 1e-12)
         Eμ[c], Eκ[c], El[c], Ed[c] = cell_heating(sol.cellinfo[i], fs, sol, i, ch, ω; layer_tol = layer_tol,
                                                   T = view(T, :, :, c))
     end
-    P_total = sum(Eμ) + sum(Eκ) + sum(El) + sum(Ed)
+    seed = sphere_heating(fs, sol, ch, ω, (Eμ[1], Eκ[1], 0.0, Ed[1]))
+    P_total = sum(Eμ) + sum(Eκ) + sum(El) + sum(Ed) + sum(seed)
     dvol = 4π / 3 .* (r_cells[2:end] .^ 3 .- r_cells[1:end-1] .^ 3)
     return (r_cells = r_cells, shear = Eμ ./ dvol, bulk = Eκ ./ dvol, darcy = El ./ dvol, drag = Ed ./ dvol,
-            P_total = P_total, T = T)
+            P_total = P_total, T = T, seed = seed)
+end
+
+"""
+    sphere_heating(fs, sol, ch, ω, E1) -> 4 channels
+
+Heating (W per |U_T|^2) of the uniform sphere below the first node, a seed or a solid core: the work flowing into it
+through r[1], (σ/2) r^2 Σ Im[y3 conj(U) + L y4 conj(V) + conj(Φ) Ψ / 4πG] over the spheroidal degrees and
+(σ/2) r^2 Σ L Im[T conj(W)] over the toroidal ones, which its analytic solution dissipates. A liquid core, or one whose
+shear and bulk moduli are both real, is lossless: zeros (the flux into it carries only the solve error of its rows).
+The work goes to the channels of its lossy moduli, in the proportions of the first cell's channels `E1` (whose
+material a seed continues): exact where one modulus is lossy, as in the solid seeds of the test columns.
+"""
+function sphere_heating(fs, sol, ch, ω::Real, E1)
+    out = zeros(4)
+    lμ, lκ = !iszero(imag(fs.μ_core)), !iszero(imag(fs.κ_core))
+    (fs.core == "liquid" || !(lμ || lκ)) && return out
+    F = 0.0
+    for (b, l) in enumerate(ch.degrees)
+        y = view(sol.ys[b], :, 1)
+        F += imag(y[3] * conj(y[1])) + l * (l + 1) * imag(y[4] * conj(y[2])) + imag(conj(y[5]) * y[6]) / (4π * G)
+    end
+    for (t, l) in enumerate(ch.tdeg)
+        F += l * (l + 1) * imag(sol.ts[t][2, 1] * conj(sol.ts[t][1, 1]))
+    end
+    F *= 0.5 * ω * fs.grid.r[1]^2
+    w = (lμ ? E1[1] : 0.0, lκ ? E1[2] : 0.0, 0.0, E1[4]); s = sum(w)
+    s > 0 ? (out .= F .* w ./ s) : (out[lμ ? 1 : 2] = F)
+    return out
 end
 
 """
@@ -285,13 +316,14 @@ Heating of every interior layer [edges[l], edges[l+1]] (W per |U_T|^2) from the 
 channels or of one `channel` (1 to 4: shear, bulk, Darcy, drag): the cell integrals. A cell across an edge is split by
 integrating the quadratic through its Simpson densities `H.T` up to the edge (an end layer goes to the side of its
 node), and by volume where the cell has none or where they go negative. The parts of a cell add up to its integral and
-none is negative.
+none is negative. The sphere below the first node (`H.seed`, where given) heats the first layer.
 """
 function layer_heating(H, edges::AbstractVector{<:Real}; channel::Int = 0)
     rc = H.r_cells
     E = channel == 0 ? H.shear .+ H.bulk .+ H.darcy .+ H.drag : (H.shear, H.bulk, H.darcy, H.drag)[channel]
     P = E .* (4π / 3) .* (rc[2:end] .^ 3 .- rc[1:end-1] .^ 3)
     out = zeros(length(edges) - 1)
+    haskey(H, :seed) && (out[1] += channel == 0 ? sum(H.seed) : H.seed[channel])
     l = 1
     for c in eachindex(P)
         a, b = rc[c], rc[c+1]
