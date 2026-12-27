@@ -276,7 +276,7 @@ negative spin moves it by 3.1e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
 decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =
-|dλ²/dr|^(−1/3) (λ² = −det A22), which grows as σ^(1/3). On grids of the molten column that resolve it, the layer added
+|dμ²/dr|^(−1/3) (μ² = tr²/4 − det A22, the squared eigenvalues about their mean), which grows as σ^(1/3). On grids of the molten column that resolve it, the layer added
 at most 1.3e-6 of the total heating. The zeros (`inviscid_zeros`) are nodes of the adapted grid (`turning.jl`). Within w
 = 10ℓ of a zero the reduced matrix B is the cubic Hermite interpolant between the slaving of two virtual cells just
 outside, and the map is linear; the nodes within 3w are slaved with their run without a node test, and their cells take
@@ -284,7 +284,8 @@ the map and B of each point from the bridge or from a virtual cell of width w. A
 side, by the quadratic of one virtual cell. A zero is bridged only where the reduced matrices of its virtual cells
 converge; otherwise the cells around it do not converge and the run splits there into two slaved stretches (at 1e-9
 rad/s on a shell of 50 km cells, nodes 38 to 63 around the zero stay full). For a chain det A22 has a K-fold zero, and ℓ
-is that of the widest of the K branches (the squared eigenvalues of A22). On the molten column the bridge changes Im k
+is that of the widest of the K branches (the squared eigenvalues of A22 about their mean): without rotation the width of
+the degree alone. On the molten column the bridge changes Im k
 by at most 1.5e-6 against fully resolved grids.
 
 ## Accuracy and cost

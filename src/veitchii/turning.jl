@@ -64,16 +64,15 @@ function inviscid_vcell(fs, ra::Real, rb::Real, P, sl::Real, ch::Chain, ss::Slav
     return (r = (ra, 0.5 * (ra + rb), rb), H = copy.(Hs), B = copy.(Bs), conv = conv)
 end
 
-# inner width ℓ [m] of the zero z: |dλ²/dr|^(-1/3) for one degree (λ² = -det A22); for a chain, whose det A22 has a
-# K-fold zero, the widest layer of the K branches μ_k² (eigenvalues of A22 squared, paired by modulus)
+# inner width ℓ [m] of the zero z: the widest layer |dμ²/dr|^(-1/3) of the K branches of A22, μ its eigenvalues about
+# their mean (squared and paired by modulus): one degree gives its discriminant, tr²/4 - det A22
 function zero_width(fs, z, ch::Chain, ss::SlaveSpec)
     R0 = fs.scales.R0; P = fs.pieces[z.piece]; δ = 1e-3
-    pt(r) = inviscid_point(fs, r, P, z.slope, ch, ss)
-    if length(ss.fast) == 2
-        lam(r) = -det(pt(r).A22)
-        return abs((lam(z.r0 + δ) - lam(z.r0 - δ)) / (2δ / R0))^(-1 / 3) * R0
+    function mu2(r)
+        A = inviscid_point(fs, r, P, z.slope, ch, ss).A22
+        e = sort((eigvals(A) .- tr(A) / size(A, 1)) .^ 2, by = abs)
+        return e[1:2:end]
     end
-    mu2(r) = (e = sort(eigvals(pt(r).A22) .^ 2, by = abs); e[1:2:end])
     return maximum(abs.((mu2(z.r0 + δ) .- mu2(z.r0 - δ)) ./ (2δ / R0)) .^ (-1 / 3)) * R0
 end
 

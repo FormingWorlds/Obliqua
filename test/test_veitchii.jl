@@ -1813,12 +1813,12 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         Q(r) = (mt = FC.material_at(fs.material, r, P);
                 z.slope + (mt.ρ / sc.ρ0)^2 * (mt.g / sc.g0) / real(mt.Ks / sc.μ0))
         @test Q(z.r0 - 1e3) * Q(z.r0 + 1e3) < 0 && abs(Q(z.r0)) < 1e-6 * abs(Q(z.r0 - 1e5))
-        # a chain's width should be that of its widest branch, without rotation the degree-2 one; the squared
-        # eigenvalues of A22 carry its trace, so the chain gives 1343 m against 1167 m from -det A22 (known defect)
+        # a chain's width is that of its widest branch, without rotation the degree-2 one (1167 m); squaring the
+        # eigenvalues without the shift by their mean would carry the trace into it (1343 m)
         ch = FC.rotating_chain(2, 2, 6; Ω = 1e-20); c2 = FC.Chain(2)
         wc = FC.zero_width(fs, z, ch, FC.SlaveSpec(:inviscid, ch))
         w2 = FC.zero_width(fs, z, c2, FC.SlaveSpec(:inviscid, c2))
-        @test_broken rel(wc, w2) < 1e-6
+        @test rel(wc, w2) < 1e-6 && rel(w2, 1167.0) < 1e-3
         # at 1e-9 rad/s the zero is not bridged and the cells near it do not converge: the run splits into two stretches
         # (nodes 2 to 37 and 64 to 80, the zero before node 49); at 1e-12 and 1e-14 the zero is bridged. Im k converges
         # with the grid, falls as σ^(1/2) and carries no rounding of the cancellation
