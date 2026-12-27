@@ -453,6 +453,11 @@ end
         @test (gap < 1e-14) == slow && gap < 1e-8
     end
 
+    @testset "Inertial liquid core without a value, frequency $ω, bulk modulus $K" for (ω, K) in ((NaN, 8.0), (1e-4, NaN), (1e-4, 0.0))
+        # the static core has a value here, and would hide the wrong input
+        @test !all(isfinite, get_Ic(ω, 1.0, 1.0, 4π / 3, complex(0.0), complex(K), "inertial-liquid", 2; G0=G))
+    end
+
     @testset "Compatibility: Core Basis Ic vs Motion Matrix A (inertial-liquid)" begin
         ρ0, K0, R0 = 5500.0, 2e11, 6.371e6
         physical_cols = (1, 2)   # column 3 is the tangential-slip boundary column
