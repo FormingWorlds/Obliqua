@@ -444,11 +444,13 @@ end
     end
 
     @testset "Inertial liquid core below the tidal band, degree $n, frequency $ω" for n in (2, 4, 8), ω in (0., 1e-15, 1e-9, 1e-7)
-        # units of G, the density and the radius of the core. Its limit for slow tides is the static core, and the difference
-        # is one over the argument of its Bessel functions: 4e-8 for degree 2 at 1e-7
+        # units of G, the density and the radius of the core. It is the static core where the argument x of its Bessel
+        # functions is above 1e8, and differs from it by about 0.04 / x before that: x is 7e7 for degree 4 at 1e-7
         core(type) = get_Ic(ω, 1.0, 1.0, 4π / 3, complex(0.0), complex(8.0), type, n; G0=G)
         inertial, static = core("inertial-liquid"), core("liquid")
-        @test static ≈ inertial * (inertial \ static) rtol=1e-7
+        gap = norm(static - inertial * (inertial \ static)) / norm(static)
+        slow = sqrt(n * (n + 1)) * 4π / 3 / sqrt(8) > 1e8ω
+        @test (gap < 1e-14) == slow && gap < 1e-8
     end
 
     @testset "Compatibility: Core Basis Ic vs Motion Matrix A (inertial-liquid)" begin

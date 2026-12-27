@@ -1204,7 +1204,7 @@ module common
             k = sqrt(Complex{BigFloat}(k2))
             x = k * r
             # slow tide: the Bessel functions have no value there, and the static core differs by about 1 / |x|
-            0 < abs(x) < 1e8 || return get_Ic(ω, r, ρ, γ * r, μ, K, "liquid", n; G0=G0, Y=Y)
+            abs(x) < 1e8 || return get_Ic(ω, r, ρ, γ * r, μ, K, "liquid", n; G0=G0, Y=Y)
 
             # 3. Third Elementary Solution (Takeuchi & Saito 1972, Eq. 100 -- the
             # k^2->0 degenerate/regular solution). Y[3],Y[4] vanish here because
