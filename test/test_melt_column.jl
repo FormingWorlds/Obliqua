@@ -121,17 +121,14 @@ end
         end
     end
 
-    @testset "Inertia of the liquid core at short tidal periods" begin
+    @testset "Inertia at short tidal periods, $frequency rad/s" for (frequency, excess) in ((1e-5, 0.), (1e-4, 0.015), (2.5e-4, 0.07), (5e-4, 0.28))
         c = layered_planet("uni", 0.773, 0.773, 1e20, 0., 0.1)
-        models = ("solid1d-relax", "none", "fluid0d")
-        for (frequency, excess) in ((1e-5, 0.), (2.5e-4, 0.07), (5e-4, 0.28))
-            tide(m; core="liquid") = column_tide(c, m; frequency, drag=1e-2, core, inertia=true)
-            column = tide(ntuple(_ -> "fluid1d-relax", 3))
-            pair = tide(models; core="inertial-liquid")
-            @test pair[1] ≈ column[1] rtol=limit.re
-            @test pair[4] ≈ column[4] rtol=limit.heat
-            @test tide(models)[4] / column[4] - 1 ≈ excess atol=0.01
-        end
+        tide(core; models=("solid1d-relax", "none", "fluid0d"), inertia=true) = column_tide(c, models; frequency, drag=1e-2, core, inertia)
+        column, pair = tide("liquid"; models=ntuple(_ -> "fluid1d-relax", 3)), tide("inertial-liquid")
+        @test pair[1] ≈ column[1] rtol=1e-3
+        @test all(isapprox.(pair[[2, 4]], column[[2, 4]]; rtol=0.01))
+        @test tide("liquid")[4] / column[4] - 1 ≈ excess atol=0.005
+        frequency == 5e-4 && @test tide("inertial-liquid"; inertia=false)[4] / column[4] - 1 ≈ 0.16 atol=0.005
     end
 
     @testset "Inertia of the liquid core below the tidal band, $frequency rad/s" for frequency in (0., 1e-13)
@@ -139,7 +136,7 @@ end
         inertial, static = (column_tide(c, ("solid1d-relax", "none", "fluid0d"); frequency, core, inertia=true)
                             for core in ("inertial-liquid", "liquid"))
         @test inertial[1] ≈ static[1] rtol=1e-4
-        iszero(frequency) || @test inertial[[2, 4]] ≈ static[[2, 4]] rtol=0.01
+        frequency == 0 || @test all(isapprox.(inertial[[2, 4]], static[[2, 4]]; rtol=0.01))
     end
 
     @testset "column results" begin

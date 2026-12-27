@@ -116,7 +116,8 @@ A tidal heat of about 10⁻⁶ or less in ``-\mathrm{Im}\,k_n`` can thus be wron
 The friction integral has 16 points per layer.
 It is exact to 10⁻⁶ for degrees up to 5 above a solid of at least ``0.01\,R``.
 The round-off of ``k_n`` is larger for a smaller solid and a higher degree.
-Above ``0.1\,R`` it stays below the limit of the last check for degrees up to 5 and frequencies of 10⁻¹² rad/s or more; outside of this range it can stop the run.
+Above ``0.1\,R`` it stays below the limit of the last check for degrees up to 5, a ``k_n`` of the solid up to 300 and frequencies of 10⁻¹² rad/s or more.
+With a frozen mush the lowest frequency is 10⁻¹⁰ rad/s. Outside of this range the round-off can stop the run.
 
 #### Segments outside the pair
 Every other segment adds its Love number, for example a solid lid above a melt.

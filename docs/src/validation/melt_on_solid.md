@@ -214,15 +214,18 @@ The test holds two of these planets, with the ratios 0.92 and 0.17.
 
 **Short tidal periods.** `core = "liquid"` has no inertia of the core, and `core = "inertial-liquid"` has it. The whole column always has it.
 The table gives the heat in a uniform melt above ``0.773 R``, compared with the whole column.
-The day is the rotation period that gives this tide when the orbital period is much longer than the day: twice the period of the tide.
+The day is for the semidiurnal tide of a planet that turns much faster than its moon moves around it. It is then twice the period of the tide.
 
 | Tidal frequency (rad/s) | Period of the tide (h) | Day (h) | Melt heat, `"liquid"` | Melt heat, `"inertial-liquid"` |
 | :--- | :--- | :--- | :--- | :--- |
 | 10⁻⁵ | 175 | 349 | -0.2 % | -0.1 % |
+| 10⁻⁴ | 17.5 | 34.9 | +1.5 % | +0.2 % |
 | 2.5 × 10⁻⁴ | 7.0 | 14.0 | +7 % | +0.3 % |
 | 5 × 10⁻⁴ | 3.5 | 7.0 | +28 % | +0.4 % |
 
-With `"liquid"` the gap grows with about the square of the frequency. Use `core = "inertial-liquid"` when the day is shorter than about 14 h.
+The error of `"liquid"` depends on the planet and on the friction rate, and grows for a faster tide.
+`"inertial-liquid"` agrees with the whole column at each of these frequencies, and for a slow tide it becomes the static core. Use it for a liquid core.
+Set `inertial_terms = true` as well: without the inertia of the mantle, the melt has 16 % too much heat for a day of 7.0 h.
 
 ```@raw html
 <details><summary>Test details</summary>
@@ -232,7 +235,7 @@ With `"liquid"` the gap grows with about the square of the frequency. Use `core 
 - Tolerance. 0.3 % for the real part, 3 % for the imaginary part and for each heat. For the 6 repeated columns, 10⁻⁴ for the 4 values together and 10⁻² for the heat of the solid. For a mush with melt in its pores, 0.1 % for the real part and 1 % for each heat. For the 10 planets with a mush of 10¹⁵ Pa s and `module_mushy = "none"`, 3 % for the real part, 5 % for the imaginary part and 25 % for each heat.
 - Frequency. 10⁻⁵ rad/s, with a friction rate of 10⁻⁴ s⁻¹.
 - Test id. `Layered planet with a melt`.
-- Short periods. In `Inertia of the liquid core at short tidal periods`, the mantle has inertia and a viscosity of 10²⁰ Pa s. At the floor, the melt is 10 % lighter than the mantle. The friction rate is 10⁻² s⁻¹. With core inertia, the tolerances are 0.3 % for the real part and 3 % for melt heat. Without it, the tolerance on each excess is 1 percentage point.
+- Short periods. In `Inertia at short tidal periods`, the mantle has inertia and a viscosity of 10²⁰ Pa s. At the floor, the melt is 10 % lighter than the mantle. The friction rate is 10⁻² s⁻¹. With the inertia of the core, the tolerances are 0.1 % for the real part and 1 % for each heat. Without it, the tolerance on each excess is 0.5 percentage points.
 - Command. `julia --project=. test/test_melt_column.jl`.
 - Plot. `python test/melt_plots.py`.
 

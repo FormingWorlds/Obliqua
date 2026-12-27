@@ -412,10 +412,13 @@ end
         @test_throws "break k' = k - h" solve(wrong_load(elastic, 1.1δ); σR=0.)
     end
 
-    @testset "heat of the solid" begin
-        δ = im * (1e-2 * sum(heats(y)) + 1e-6 * work(soft, y)) / (0.8 * abs(real(conj(y.E + y.L) * y.L)))
-        @test sum(heats(solve(wrong_load(soft, 0.9δ)))) ≈ sum(heats(y)) rtol=0.02
-        @test_throws "break k' = k - h" solve(wrong_load(soft, 1.1δ))
+    @testset "heat of the solid, viscosity $η Pa s" for η in (1e16, 3e14)
+        # at 3e14 Pa s the two forces are out of phase: the size of their product is 1.15 times its real part
+        N = sphere(2, 0.8RP, 4500., maxwell(6e10, η, σ))
+        z = solve(N)
+        δ = im * (1e-2 * sum(heats(z)) + 1e-6 * work(N, z)) / (0.8 * abs(real(conj(z.E + z.L) * z.L)))
+        @test sum(heats(solve(wrong_load(N, 0.95δ)))) ≈ sum(heats(z)) rtol=0.02
+        @test_throws "break k' = k - h" solve(wrong_load(N, 1.05δ))
     end
 
     @testset "heat of a stiff solid without friction, below the round-off of the work" begin
@@ -442,18 +445,21 @@ end
 
     @testset "sum of the heats" begin
         # the friction integral of degree 5 in one layer is off by 1.5e-6 above 0.003 R and by 0.7e-6 above 0.004 R
-        ball(a, layers=1) = MA.couple(sphere(5, a * RP, 4500., 6e10),
-                                      melt_on(4500., exp.(range(log(a * RP), log(RP), length=layers+1)), fill(4000., layers)), 1e-4, 1e-5, 5)
+        ball(a, layers=1; σR=1e-5) = MA.couple(sphere(5, a * RP, 4500., 6e10),
+                                               melt_on(4500., exp.(range(log(a * RP), log(RP), length=layers+1)), fill(4000., layers)), 1e-4, σR, 5)
         @test_throws "use thinner layers at the bottom of the melt or a lower degree" ball(0.003)
         @test heats(ball(0.004))[2] ≈ heats(ball(0.004, 2))[2] rtol=1e-6
         @test heats(ball(0.003, 2))[2] > 0
+        # a small heat may be off by 1e-12 of 1 + k: 1.4e-5 of the heat above 0.001 R, for a friction rate up to 2.0e-8 1/s
+        @test heats(ball(0.001; σR=1.6e-8))[2] ≈ heats(ball(0.001, 4; σR=1.6e-8))[2] rtol=2e-5
+        @test_throws "use thinner layers" ball(0.001; σR=2.5e-8)
     end
 
-    @testset "smallest solid of the reference page, 0.1 R, with $frozen frozen layers" for frozen in (0, 2)
-        # for a smaller solid of degree 5 the round-off of k can be above 1e-6 of the tidal work
+    @testset "range of the reference page: a solid of 0.1 R, $frozen frozen layers" for (frozen, slowest) in ((0, -12), (3, -10))
+        # the round-off of the heat above a frozen mush is largest for a friction rate near the frequency
         r = collect(range(0.1RP, RP, length=5))
-        for η in 10. .^ (6:2:24), σ in 10. .^ (-12:2:-4), σR in (0., 1e-6, 1e-2)
-            x = MA.couple(sphere(5, 0.1RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., r, [4000., 3900., 3800., 3700.]; n_frozen=frozen), σ, σR, 5)
+        for η in 10. .^ (6:2:24), σ in 10. .^ (slowest:2:-4), σR in (0., σ, 1e-6, 1e-2)
+            x = MA.couple(sphere(5, 0.1RP, 4500., maxwell(6e10, η, σ)), melt_on(4500., r, [4400., 4300., 4200., 3000.]; n_frozen=frozen), σ, σR, 5)
             @test all(>=(0), heats(x))
         end
     end
