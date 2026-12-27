@@ -338,12 +338,13 @@ Slaving maps along a slaved range, one per point: the points `G` (`GPoint`; node
 nodes of its end cells included) with the derivative of the maps from their stencils `W`, from the maps `H`. Each round
 is the step of `fstep` at all points at once with the change of the derivative kept: (A22 - H A12) dH_p - sum_q w_pq
 dH_q = R_p (R the residual of `fstep`), one band solve (LAPACK gbtrf, a quarter of the time of a sparse LU on 5000
-points); points marked `fixed` keep their maps. Stepping each point with the derivative of the last round instead left
-the maps of a soft fluid at 1e-14 rad/s changing by 3e-4 after 16 rounds. Rounds until the reduced matrices `B` change
-by at most `opt.stop` in two rounds in a row (`reduced_change`, as `stretch_converge`), at most `opt.cell_order` rounds,
-and stops early when a round does not halve the change; `conv` is the larger change of the last two. With Im B 6e-12 of
-Re B (fluid shear ranges at 1e-12 rad/s), each round moved Im B by 5000 ulp of Re B: the change stalls there at 0.1 and
-the range keeps the maps of its cells.
+points); the factors of the first round serve the later rounds (on a rotating fluid range 0.70 of the time, k within
+2e-9); points marked `fixed` keep their maps. Stepping each point with the derivative of the last round instead left the
+maps of a soft fluid at 1e-14 rad/s changing by 3e-4 after 16 rounds. Rounds until the reduced matrices `B` change by at
+most `opt.stop` in two rounds in a row (`reduced_change`, as `stretch_converge`), at most `opt.cell_order` rounds, and
+stops early when a round does not halve the change; `conv` is the larger change of the last two. With Im B 6e-12 of Re B
+(fluid shear ranges at 1e-12 rad/s), each round moved Im B by 5000 ulp of Re B: the change stalls there at 0.1 and the
+range keeps the maps of its cells.
 """
 function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, fixed::AbstractVector{Bool},
                       ss::SlaveSpec, opt)
@@ -356,9 +357,8 @@ function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, f
     bw = maximum(p -> maximum(q -> fixed[q] ? 0 : abs(blk[q] - blk[p]), W[p][1]), free)
     kl = ku = nf * bw + nf - 1; AB = zeros(ComplexF64, 2kl + ku + 1, nt)
     at!(i, j, v) = (AB[kl+ku+1+i-j, j] += v)
-    prev = Inf; conv = Inf
-    for _ in 1:opt.cell_order
-        fill!(AB, 0)
+    prev = Inf; conv = Inf; ipiv = Int[]
+    for it in 1:opt.cell_order
         for p in free
             r, w = W[p]; fill!(D, 0)
             for (k, q) in enumerate(r)
@@ -368,6 +368,7 @@ function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, f
             # the residual of `fstep` and its block A22 - H A12
             mul!(HA, Hq, g.A12); mul!(Rt, Hq, g.A11s); Rt .+= D .- g.A21
             mul!(Rt, HA, Hq, 1, 1); mul!(Rt, g.A22, Hq, -1, 1); R[o+1:o+nf, :] .= Rt
+            it == 1 || continue
             for b in 1:nf, a in 1:nf
                 at!(o + a, o + b, g.A22[a, b] - HA[a, b])
             end
@@ -381,12 +382,14 @@ function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, f
         end
         # a singular or non-finite system (a diverging round) counts as not converged
         all(isfinite, R) || (conv = Inf; break)
-        ipiv = try
+        # the system of the first round serves every round (the maps start from the cell maps, and later rounds
+        # change its block A22 - H A12 by about the first correction)
+        it == 1 && (ipiv = try
             LAPACK.gbtrf!(kl, ku, nt, AB)[2]
         catch err
             err isa Union{LinearAlgebra.LAPACKException,SingularException} || rethrow()
             conv = Inf; break
-        end
+        end)
         dH = LAPACK.gbtrs!('N', kl, ku, nt, AB, ipiv, R)
         c1 = 0.0
         for p in free

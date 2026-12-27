@@ -338,10 +338,10 @@ The first call in a Julia session includes about 45 s of compilation.
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
   see `slaved_gap_rows`), on stretches that split where a node or cell does not converge: this takes the grid of a mush
-  state at 1e-16 rad/s from 440 to 79 nodes (Im k within 5.6e-5 of the grid with its cells cut in three); at 1e-15 rad/s
-  its 78 nodes are 5.4e-4 off, an error the grid estimate misses (with the mush and inviscid runs slaved alone, 322
-  nodes and 1.5e-5). On a rotating chain the slaved maps depend on their radial derivative, and a cell across a kink of
-  the material profile puts k off by up to 9e-5 on the test stack (80 to 160 cells); a node on the kink removes it.
+  state at 1e-16 rad/s from 440 to 79 nodes at `grid_tol` 1e-3 (Im k within 5.6e-5 of the grid with its cells cut in
+  three). On a rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material
+  profile puts k off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map
+  per cell.
 - A rotating molten column with an m = 0 chain does not close its energy below about 1e-12 rad/s (closure off by 1.6e-3
   at 1e-12 and by more than 0.1 below), with or without the slaving; the cause is not known.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical

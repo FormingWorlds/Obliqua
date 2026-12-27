@@ -1433,6 +1433,16 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         cm = slaved(FC.with_nodes(fs0, sort(vcat(radii(80), rlo + 50.0))))
         @test cm.sol.slaving.shear_spans == [39:117]
         @test rel(imag(cm.k), imag(c80.k)) < 1e-5 && abs(cm.closure - 1) < 1e-4
+        # rotating chain, the profile knot at 5950 km inside a cell: the estimate gives the error against the cells cut
+        # in four (|k|: 1.35e-6 for 1.54e-6; Im k: 4.5e-5 for 4.8e-5); with one map per cell 1.5e-5 for 4.2e-5 in |k|
+        chr = FC.rotating_chain(2, 2, 6; Ω = 1e-4)
+        est = FC.face_error_estimate(fs, 2; chain = chr, cell_rule = :slaved, slave_classes = (:mush, :fluid))
+        xr = sort(unique(fs.grid.r))
+        x4 = sort(unique(vcat(xr, [xr[j] + (xr[j+1] - xr[j]) * f for j in 1:length(xr)-1 for f in (0.25, 0.5, 0.75)])))
+        ref = slaved(FC.with_nodes(fs0, x4); chain = chr).k
+        ek, ei = abs(est.k - ref) / abs(ref), rel(imag(est.k), imag(ref))
+        @test ek < 1e-5
+        @test 0.5 < abs(est.k - est.k2) / abs(est.k) / ek < 2 && 0.5 < rel(imag(est.k), imag(est.k2)) / ei < 2
     end
 
     @testset "slaved solid: the end cells of a stretch converge" begin
