@@ -100,7 +100,6 @@ note_storage!(kind::Symbol, bytes::Integer) = (Threads.atomic_max!(getfield(STOR
 arrays_bytes(xs) = sum(sizeof, xs; init = 0)
 elim_bytes(w::PivotWork, Cu, Du) =
     sizeof(ComplexF64) * pivot_layout!(Int[], Cu, Du) + sizeof(w.T) + sizeof(w.W) + sizeof(w.P)
-elim_bytes(w::HenyeyWork, Cu, Du) = sizeof(w.R) + sizeof(w.X) + sizeof(w.Q) + sizeof(w.P)
 cell_bytes(::GapCell) = 0
 cell_bytes(c::Union{SlavedCell,EndCell}) =
     sizeof(c.Ha) + sizeof(c.Hm) + sizeof(c.Hb) + sizeof(c.Ba) + sizeof(c.Bm) + sizeof(c.Bb)

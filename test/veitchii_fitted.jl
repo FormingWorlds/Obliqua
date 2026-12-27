@@ -296,6 +296,8 @@ function split_point(sp::SchurPoint, Ap::AbstractMatrix, nf::Int)
     return FastSplit(diag(T11), R, L, Π, F, G), Πp
 end
 
+const SMALL_BLOCK = 8
+
 # LU with partial pivoting of the leading M x M block of W in place (P W = L U, unit lower L below the diagonal, whole
 # rows swapped as in LAPACK), swaps in piv. Returns false on a zero or non-finite pivot. Up to 8 x 8 (`SMALL_BLOCK`)
 # hand-written loops that keep the reciprocal pivots on the diagonal; above, LAPACK getrf with its own factors. Use the

@@ -73,7 +73,7 @@ end
 """
     banded_system(B1, Cu, Du, Cl, Dl, Bt) -> (AB, kl, ku, offs, n)
 
-The block system of `henyey_solve!` as one banded matrix in LAPACK band storage (rows in block-row order: block row
+The block system of `henyey_pivot!` as one banded matrix in LAPACK band storage (rows in block-row order: block row
 i holds the lower rows of gap i-1 and the upper rows of gap i), with the node offsets `offs` (states of node i at
 offs[i]+1 : offs[i+1]).
 """

@@ -1,6 +1,5 @@
-# Column equations of Veitchii only (included in module Veitchii): the CMB of a static liquid core, the
-# small block solver of the recursion and the tangential Darcy displacement. The slots and face conditions shared with
-# fluid1d_relax are in ../column.jl.
+# Column equations of Veitchii only (included in module Veitchii): the CMB of a static liquid core and the tangential
+# Darcy displacement. The slots and face conditions shared with fluid1d_relax are in ../column.jl.
 
     """
         liquid_core_rows(Ic6, t1) -> (B, K, J, Yc)
@@ -38,66 +37,6 @@
         # rows of N span the left null space of J, so N (K y + J a) = N K y = 0 for every core state
         Nl = left_null_rows(J)
         return (B = Nl * K, K = K, J = J, Yc = Yc)
-    end
-
-
-    const SMALL_BLOCK = 8
-
-    """
-        solve_block!(X, Q, M)
-
-    In-place solution of X Y = Q for the leading M x M blocks (Gaussian elimination with partial pivoting); Q is
-    overwritten with Y and X is destroyed. Throws `SingularException` for a zero or non-finite pivot. Written out for
-    the small blocks of the recursion, where a LAPACK call costs more than the elimination itself.
-    """
-    function solve_block!(X::Matrix{ComplexF64}, Q::Matrix{ComplexF64}, M::Int, MQ::Int = M)
-        # blocks of chains (M > 8): LAPACK, 3x (M = 16) to 9x (M = 98) faster than the loops below
-        if M > SMALL_BLOCK
-            LAPACK.gesv!(view(X, 1:M, 1:M), view(Q, 1:M, 1:MQ))
-            return Q
-        end
-        @inbounds for c in 1:M
-            # pivot search in column c
-            p = c; best = abs2(X[c, c])
-            for a in c+1:M
-                v = abs2(X[a, c])
-                if v > best
-                    best = v; p = a
-                end
-            end
-            (best > 0 && isfinite(best)) || throw(LinearAlgebra.SingularException(c))
-            if p != c
-                for b in c:M
-                    X[c, b], X[p, b] = X[p, b], X[c, b]
-                end
-                for b in 1:MQ
-                    Q[c, b], Q[p, b] = Q[p, b], Q[c, b]
-                end
-            end
-            piv = inv(X[c, c])
-            X[c, c] = piv                                   # keep the reciprocal pivot for the back substitution
-            for a in c+1:M
-                f = X[a, c] * piv
-                iszero(f) && continue
-                for b in c+1:M
-                    X[a, b] -= f * X[c, b]
-                end
-                for b in 1:MQ
-                    Q[a, b] -= f * Q[c, b]
-                end
-            end
-        end
-        # back substitution with the reciprocal pivots on the diagonal
-        @inbounds for b in 1:MQ
-            for a in M:-1:1
-                acc = Q[a, b]
-                for c in a+1:M
-                    acc -= X[a, c] * Q[c, b]
-                end
-                Q[a, b] = acc * X[a, a]
-            end
-        end
-        return Q
     end
 
 

@@ -541,11 +541,6 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             Xr = hcat(x, conj.(x), x .* (1:M))                     # several right-hand sides at once
             @test norm(FC.lu_solve!(copy(Xr), W, piv, M) - A \ Xr) < 1e-12 * norm(A \ Xr)
             @test norm(FC.lu_solve_t!(copy(Xr), W, piv, M) - transpose(A) \ Xr) < 1e-12 * norm(A \ Xr)
-            # padded buffers as in the recursion workspace: only the leading M x M block is used
-            X = zeros(ComplexF64, M + 3, M + 3); X[1:M, 1:M] .= A
-            Q = zeros(ComplexF64, M + 3, M + 3); Q[1:M, 1:2] .= hcat(x, conj.(x))
-            FC.solve_block!(X, Q, M, 2)
-            @test norm(Q[1:M, 1:2] - A \ hcat(x, conj.(x))) < 1e-12 * norm(A \ x)
             # a singular matrix is refused
             Ws = copy(A); Ws[:, 2] .= 0
             @test !FC.lu_small!(Ws, piv, M)
@@ -745,23 +740,18 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test lay.M == 16 && lay.upper == [1, 2, 3, 4, 9, 10, 11, 12]
         fs = stiff_stack(1e-4, 3000, 30000)
         rel(a, b) = abs(a - b) / abs(b)
-        # trapezoid identical; Hermite-Simpson differs by rounding of the larger blocks amplified by the conditioning
-        # of the unfitted mush cells at 3 km; the slaved rule with fitted cells sits in between. Chains and single
-        # degrees both use the block elimination :henyey here; the pivoted sweep of chains is compared on its own below.
-        for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-10), (FIT, 1e-11))
-            s2 = FC.face_solve_column(fs; n = 2, rule..., elimination = :henyey)
-            s4 = FC.face_solve_column(fs; n = 4, rule..., elimination = :henyey)
-            c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4], elimination = :henyey)
-            # the default (pivoted) sweep of the chain: same solution to rounding (measured 4e-10 in the heating)
-            cp = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
-            @test rel(cp.sol.ks[1], c.sol.ks[1]) < 1e-9 && rel(cp.sol.ks[2], c.sol.ks[2]) < 1e-9
-            @test rel(cp.heating.P_total, c.heating.P_total) < 1e-8
+        # trapezoid identical; Hermite-Simpson differs by rounding amplified by the unfitted mush cells at 3 km (1.4e-10
+        # in k, 2.1e-9 in the heating; its floor: eliminations of one degree differ by 1.6e-9); fitted cells in between
+        for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-9), (FIT, 1e-11))
+            s2 = FC.face_solve_column(fs; n = 2, rule...)
+            s4 = FC.face_solve_column(fs; n = 4, rule...)
+            c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
             @test rel(c.sol.ks[1], s2.k) < tol
             @test rel(c.sol.ks[2], s4.k) < tol
             @test rel(c.heating.P_total, s2.heating.P_total + s4.heating.P_total) < 10tol
             @test count(>(0), c.sol.nfast) == count(>(0), s2.sol.nfast)
             # an unforced degree responds with exactly nothing, whatever the block order
-            c1 = FC.face_solve(fs, 2; rule..., degrees = [4, 2], forced = [2], elimination = :henyey)
+            c1 = FC.face_solve(fs, 2; rule..., degrees = [4, 2], forced = [2])
             @test rel(c1.k, s2.k) < tol
             @test abs(c1.ks[1]) < 1e-14
         end
@@ -1068,11 +1058,10 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         Cu, Du, Cl, Dl, _, _ = FC.face_gap_rows(fs, A, ch; cell_rule = :simpson)
         B1, _, Bt, bt = FC.face_boundary_rows(fs, ch)
         N = length(fs.grid.r)
-        z = FC.henyey_solve!(FC.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
+        z = FC.henyey_pivot!(FC.PivotWork(6), B1, Cu, Du, Cl, Dl, Bt, bt)
         @test z[N][FC.node_slots(fs.grid.types[N]) .== FC.SΨ][1] * fs.scales.Sd[6] ≈ 5 / fs.grid.r[N] rtol = 1e-10
-        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt,
-                                                        bt)
-        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 4), B1, Cu, Du, Cl, Dl, Bt, bt)
+        @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt, bt)
+        @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(4), B1, Cu, Du, Cl, Dl, Bt, bt)
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
     end
 
@@ -1406,7 +1395,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test FC.node_convergence!(FC.fstep(fp.p, fp.p.H0, fp.Hp), fp.p, fp.Hp, 3, 1e-4; c0 = fp.c[1]) > 1e-4
         # the run slaved with the four states, every inner node (79, two end cells): Im k within 2e-4 of the full run on
         # 40 cells (measured 1.0e-4) and the heating closed within 1e-4 (4.8e-5); on 160 cells both close within 1e-4
-        # (full: 5.7e-5 on 40, 80 and 160 cells; the recursion without pivoting lost 5.3e-4 and 2.2e-3 on 80 and 160)
+        # (full: 5.7e-5 on 40, 80 and 160 cells)
         full(f) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush,))
         slaved(f; kw...) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), kw...)
         u40 = full(cells(40)); c80 = slaved(fs)
@@ -1417,8 +1406,6 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test rel(imag(c80.k), imag(u40.k)) < 2e-4 && abs(c80.closure - 1) < 1e-4
         f160 = cells(160)
         @test abs(slaved(f160).closure - 1) < 1e-4 && abs(full(f160).closure - 1) < 1e-4
-        @test abs(FC.face_solve_column(f160; n = 2, cell_rule = :slaved, slave_classes = (:mush,),
-                                       elimination = :henyey).closure - 1) > 1e-3
         # every cell of a stretch converges: with six steps per cell the cells do not (measured 3e-3 to 1e-5 at the
         # sixth), and the run is the full one, bit for bit
         c6 = slaved(fs; slaving = FC.slave_options(cell_order = 6))

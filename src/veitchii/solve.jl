@@ -335,8 +335,8 @@ end
     face_solve(fs, n=2; cell_rule=:trapezoid, core_route=:auto, kwargs...)
 
 Response of the face-node column `fs` (face_spec) to a unit degree-n tidal potential, in five stages: node matrices
-(`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block recursion
-(`henyey_solve!`), physical states (`face_states`). `cell_rule`:
+(`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block elimination
+(`henyey_pivot!`), physical states (`face_states`). `cell_rule`:
   - `:trapezoid`, `:simpson` (Hermite-Simpson, midpoint material of the cell's piece): `face_gap_rows`;
   - `:slaved` (the production rule): `slaved_gap_rows`, whose keywords (`slave_classes`, `slaving`, `end_decay`,
     `tau`, `gap`, `sep`, ...) pass through `kwargs`. Slaved nodes carry only their slow state (the fast states slaved
@@ -345,11 +345,7 @@ Response of the face-node column `fs` (face_spec) to a unit degree-n tidal poten
     reference) where their pressure layers are too thin for Hermite-Simpson.
 With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to it: `node_matrices`, `slaving`,
 `end_cells`, `fitted_cells`, `cells` (slaved rule) or `plain_cells` (plain rules), `boundary`, `elimination`,
-`states`. `elimination`: :henyey (`henyey_solve!`, pivoting within each block row,
-hand-written kernels for small blocks), :pivoted (`henyey_pivot!`, pivoting over every row that involves a node, as
-stable as a band LU of the whole system) or :auto (:pivoted). :henyey is not stable in a stiff piece: in a buried
-viscous fluid at 1e-10 rad/s (η = 0.01 Pa s, drag 1e-5 s^-1) its node states grew past 1e300 towards the centre and
-overflowed, while the pivoted sweep and a band LU of the same rows agreed on k to 1e-10.
+`states`.
 With a `work` (`ColumnWork`) the matrices of the solve come from it and stay valid until its `reset!`.
 
 # Returns
@@ -362,10 +358,9 @@ for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, defaul
 `w` are those of degree n.
 """
 function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
-                    degrees = nothing, forced = nothing, chain = nothing, timer = nothing, elimination::Symbol = :auto,
+                    degrees = nothing, forced = nothing, chain = nothing, timer = nothing,
                     work = nothing, kwargs...)
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))
-    check_option("face_solve", "elimination", elimination, (:auto, :henyey, :pivoted))
     check_option("face_solve", "core_route", core_route, (:auto, :ic, :interface))
     ch = chain !== nothing ? chain : degrees === nothing ? Chain(n) : Chain(degrees, forced === nothing ? [n] : forced)
     fg = fs.grid; N = length(fg.r)
@@ -383,10 +378,8 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
-    # pivoting over every row of a node: without it the recursion overflows in a stiff piece (docstring)
-    pivoted = elimination !== :henyey
-    ew = pivoted ? pivot_work(work, N, Mmax) : HenyeyWork(N, Mmax)
-    z = pivoted ? henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt) : henyey_solve!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
+    ew = pivot_work(work, N, Mmax)
+    z = henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
     note_storage!(:solve, arrays_bytes(A) + rows_bytes(Cu, Du, Cl, Dl) + elim_bytes(ew, Cu, Du) + arrays_bytes(z) +
                           sum(cell_bytes, cellinfo; init = 0))
     tick!(timer, :elimination, t0); t0 = time_ns()
