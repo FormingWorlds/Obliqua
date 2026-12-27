@@ -46,7 +46,7 @@ module fluid1d_relax
     # Keyword Arguments
     - `σ_R=1e-4`             : Rayleigh drag rate in the fluid layers [s^-1], >= 0.
     - `dr_min, dr_max`       : Grid spacing at the surface and at the CMB [m] (Obliqua's exponential grid).
-    - `core="liquid"`        : Core type (`get_Ic`); a liquid core is solved as inertial where that is finite (`core_rows`).
+    - `core="liquid"`        : Core type (`get_Ic`); a liquid core is solved as inertial (`core_rows`).
     - `inertial_terms=true`  : Inertia in the motion matrices.
     - `porosity_thresh=0.0`  : Porosity below which a node is non-porous.
     - `slip=:freeslip`       : :freeslip or :noslip at solid/mush <-> fluid faces.
@@ -140,7 +140,7 @@ module fluid1d_relax
     pore pressure column e_P is added (the core columns have W = 0: no melt flux through the CMB, P free). This covers
     the free-slip interface of a liquid core, whose I_C carries the tangential slip as its own column. A liquid core
     is solved as "inertial-liquid", the dynamic solution that tends to the static one as ω -> 0 (agreement to 1e-9 at
-    1e-10 to 1e-6 rad/s on the test interior). Returns the rows and the core type used.
+    1e-10 to 1e-6 rad/s on the test interior). Returns the rows and the type given to `get_Ic`.
     """
     function core_rows(core::String, t1::Symbol, ω, r, ρ, g, μ, K, n::Int; G0)
         used = core == "liquid" ? "inertial-liquid" : core
@@ -170,7 +170,7 @@ module fluid1d_relax
     # Returns
     NamedTuple with `k`, `h` (Love numbers at r_top), `y` (8 x N physical profiles, standard order U, V, y3, y4,
     Phi, Psi, P, W), `z` (non-dimensional node states), `faces` (for face_residuals), `slots`, `types`, `finite`,
-    `r_top`, `scale`, `core` (the core type used, `core_rows`), `g_node`, `z_C`, `z_R`.
+    `r_top`, `scale`, `core` (the core type given to `get_Ic`, `core_rows`), `g_node`, `z_C`, `z_R`.
     """
     function column_solve(cs, n::Int = 2; bc_at::Symbol = :face, g_at::Symbol = :node)
         check_option("column_solve", "bc_at", bc_at, (:face, :node))
@@ -265,7 +265,7 @@ module fluid1d_relax
         # the interface is placed at the bottom of the first node, so the first node's motion matrix is extrapolated down to the CMB
         E1 = face ? Matrix{ComplexF64}(I, M[1], M[1]) - (rs[1] - rgs[1]) * Anode(1) : Matrix{ComplexF64}(I, M[1], M[1])
 
-        # core rows: left null space of the core solutions (a liquid core as inertial where finite)
+        # core rows: left null space of the core solutions (a liquid core as inertial)
         B, core_used = core_rows(cs.core, t[1], ωs, rC, ρc, gC, μc_, κc_, n; G0 = G0)
         B = B * E1
 

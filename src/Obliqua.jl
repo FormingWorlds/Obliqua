@@ -1494,7 +1494,7 @@ module Obliqua
     - `dr_max::Int=3000`                : Maximum layer thickness in m.
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
     - `m::Int=2`                        : Harmonic of the true anomaly. m=2 corresponds to the semidiurnal tide, m=1 diurnal tide.
-    - `core::String="liquid"`           : Core state; a "liquid" core is solved as "inertial-liquid" where that is finite.
+    - `core::String="liquid"`           : Core state; a "liquid" core is solved as "inertial-liquid".
     - `inertial_terms::Bool=true`       : Inertia in the motion matrices.
     - `visc_l::Float64=1e2`             : Melt viscosity in the Darcy terms of the mush [Pa s].
     - `porosity_thresh::Float64=1e-5`   : Porosity below which a layer is non-porous.
