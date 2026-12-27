@@ -247,17 +247,17 @@ function nodes_grid(pieces::Vector{ColumnPiece}, radii::AbstractVector{<:Real}; 
 end
 
 """
-    target_sizes(est; tol, p=4, hmin=10.0, hmax=Inf, goal=(:imk, :heat)) -> Vector{NTuple{3,Float64}}
+    target_sizes(est; tol, p=4, hmin=10.0, hmax=Inf, goal=(:k, :imk, :heat)) -> Vector{NTuple{3,Float64}}
 
 Cell sizes asked for by the error shares of `face_error_estimate`, as intervals (lo, hi, h) [m] of the grid of the
-estimate: cell c (share η_c of a goal relative to that goal, Im k and the total heating by default, `:k` for |k|;
-cost w_c) is replaced by n_c cells of equal size, n_c = (Λ η_c / w_c)^(1/(p+1)), with Λ such that the predicted error
-Σ η_c n_c^-p equals `tol` (equal error per unit cost, cells of order p); each goal meets `tol` on its own and a cell
+estimate: cell c (share η_c of a goal relative to that goal: |k|, Im k and the total heating by default; cost w_c)
+is replaced by n_c cells of equal size, n_c = (Λ η_c / w_c)^(1/(p+1)), with Λ such that the predicted error Σ η_c n_c^-p
+equals `tol` (equal error per unit cost, cells of order p); each goal meets `tol` on its own and a cell
 takes the smallest size of the goals, bounded by `hmin` and `hmax`. Goal `:layers` (needs the interior layer edges
 `edges`, which should be nodes) holds the heating of every interior layer to `layer_tol` of its own value (of
 `layer_floor` times the total for weaker layers), the cells of a layer sharing that tolerance.
 """
-function target_sizes(est; tol::Real, p::Real = 4, hmin::Real = 10.0, hmax::Real = Inf, goal = (:imk, :heat),
+function target_sizes(est; tol::Real, p::Real = 4, hmin::Real = 10.0, hmax::Real = Inf, goal = (:k, :imk, :heat),
                       edges = nothing, layer_floor::Real = 1e-3, layer_tol::Real = tol)
     goals = goal isa Symbol ? (goal,) : Tuple(goal)
     foreach(g -> check_option("target_sizes", "goal", g, (:k, :imk, :heat, :layers)), goals)
@@ -331,13 +331,13 @@ function nodes_from_sizes(lo::Real, hi::Real, sizes::AbstractVector; min_cells::
 end
 
 """
-    grid_error(ests; goal=(:imk, :heat), edges=nothing, layer_floor=1e-3) -> Float64
+    grid_error(ests; goal=(:k, :imk, :heat), edges=nothing, layer_floor=1e-3) -> Float64
 
 Largest estimated relative error of the goals over the estimates `ests` (`face_error_estimate` on one grid): the
 signed difference to the halved grid, |Im(k - k2)| / |Im k| for `:imk`, |k - k2| / |k| for `:k`, |P - P2| / |P| for
 `:heat`, and for `:layers` the heating of each interior layer against max(|its heating|, `layer_floor` |P|).
 """
-function grid_error(ests; goal = (:imk, :heat), edges = nothing, layer_floor::Real = 1e-3)
+function grid_error(ests; goal = (:k, :imk, :heat), edges = nothing, layer_floor::Real = 1e-3)
     goals = goal isa Symbol ? (goal,) : Tuple(goal)
     err = 0.0
     for e in ests, gl in goals
@@ -375,7 +375,7 @@ before the last pass, and `err` is NaN). Keyword arguments go to `target_sizes` 
 `face_error_estimate`.
 """
 function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = nothing, p::Real = 4,
-                     hmin::Real = 10.0, hmax::Real = Inf, goal = (:imk, :heat), min_cells::Int = 1,
+                     hmin::Real = 10.0, hmax::Real = Inf, goal = (:k, :imk, :heat), min_cells::Int = 1,
                      keep::AbstractVector{<:Real} = Float64[], edges = nothing, layer_floor::Real = 1e-3,
                      layer_tol::Real = tol, chains = (nothing,), checks::Int = 0, kwargs...)
     fss = [make_fs(ω) for ω in ωs]

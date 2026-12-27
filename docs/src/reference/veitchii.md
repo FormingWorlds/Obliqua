@@ -27,11 +27,11 @@ discretised and how the spectrum is evaluated:
   compaction boundary layer, the buoyancy layer of a stratified inviscid fluid, the drag shear) are eliminated per cell
   and the slow solution is followed on the cell scale, so the grid does not have to resolve boundary layers of a few
   metres.
-- **Adapted grid.** The node spacing follows a tolerance on Im k and on the total heating (`grid_tol`), estimated at up
-  to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and at the
-  frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a resonance,
-  where Im k is sensitive to the resonance frequency). The kinks of the profile (layer centres and faces) are not
-  nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
+- **Adapted grid.** The node spacing follows a tolerance on k, on Im k and on the total heating (`grid_tol`), estimated
+  at up to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and
+  at the frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a
+  resonance, where Im k is sensitive to the resonance frequency). The kinks of the profile (layer centres and faces) are
+  not nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
   density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
   grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
   gives that estimated error. The grid of one call is the start of the next call of the same output folder.
@@ -61,7 +61,7 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 
 | NAME | DEFAULT | DESCRIPTION |
 | :--- | :--- | :--- |
-| `grid_tol` | `1e-3` | Tolerance of the adapted grid on Im k and on the heating. |
+| `grid_tol` | `1e-3` | Tolerance of the adapted grid on k, on Im k and on the heating. |
 | `grid_edges` | `false` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |

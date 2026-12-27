@@ -175,8 +175,8 @@ inviscid_knots(fs) = Float64[x for x in fs.material.p.knots
 """
     column_grid(p, o, σs) -> Vector{Float64}
 
-Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals Im k and the
-total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs| and
+Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals |k|, Im k and
+the total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs| and
 the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
 stay nodes; without, a cell across an edge is split by its heating densities (`layer_heating`). The profile knots inside
 inviscid pieces are always nodes (`inviscid_knots`), and so are the zeros of N² inside them (`inviscid_zeros`). The
