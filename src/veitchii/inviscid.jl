@@ -210,8 +210,9 @@ end
 # energy flux into the sphere through node i (W per |U_T|^2, the units of the cell integrals of `face_heating`):
 # (σ/2) r^2 Σ Im[X conj(U) + conj(Φ) Ψ / (4πG)] over the spheroidal degrees (Y = 0: V carries no work), with
 # Im[X conj(U)] = -Im[(ρ Φ + D) conj(U)] (ρ g |U|^2 is real)
-function inviscid_flux(fs, sol, i::Int, ch::Chain)
-    Sd = fs.scales.Sd; z = sol.z[i]; ρ = fs.mat[i].ρ; F = 0.0
+inviscid_flux(fs, sol, i::Int, ch::Chain) = inviscid_flux(fs, i, sol.z[i], ch)
+function inviscid_flux(fs, i::Int, z::AbstractVector, ch::Chain)
+    Sd = fs.scales.Sd; ρ = fs.mat[i].ρ; F = 0.0
     for b in 1:nblocks(ch)
         o = 4(b - 1)
         U, Φ, D, Ψ = Sd[1] * z[o+1], Sd[5] * z[o+2], Sd[3] * z[o+3], Sd[6] * z[o+4]

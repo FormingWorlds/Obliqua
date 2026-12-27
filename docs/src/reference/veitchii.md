@@ -23,9 +23,10 @@ discretised and how the spectrum is evaluated:
   classes is a pair of nodes at one radius, joined by the interface conditions, and so is a step of the profile inside
   one class (all components continuous), so each cell sees its own side. The core-mantle boundary and the surface
   are nodes, so the core and surface conditions act on node states directly.
-- **Slaved cells.** In a run of mush (and optionally fluid) nodes, the fast modes of the cell (the compaction boundary
-  layer, the drag shear) are eliminated per cell and the slow solution is followed on the cell scale, so the grid does
-  not have to resolve boundary layers of a few metres.
+- **Slaved cells.** In a run of mush or inviscid (and optionally fluid) nodes, the fast modes of the cell (the
+  compaction boundary layer, the buoyancy layer of a stratified inviscid fluid, the drag shear) are eliminated per cell
+  and the slow solution is followed on the cell scale, so the grid does not have to resolve boundary layers of a few
+  metres.
 - **Adapted grid.** The node spacing follows a tolerance on Im k and on the total heating (`grid_tol`), estimated at up
   to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and at the
   frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a resonance,
@@ -250,9 +251,33 @@ each cell an exact change of variables, also across a kink of the profile; the e
 at a profile knot, and with it the derivative of the solution, so the knots inside an inviscid piece stay nodes of
 the adapted grid. The node profiles of the output are in the usual states (U, V, X, Y, Φ, Ψ).
 
-A buried fluid region is dragged and has closed pores as described in [Classes and drag](@ref). Inviscid cells are
-Hermite-Simpson cells; they are not slaved, since the buoyancy wave is not separated far enough from the slow
-solution.
+A buried fluid region is dragged and has closed pores as described in [Classes and drag](@ref).
+
+**Slaved buoyancy pairs.** A full inviscid cell gets the quasi-static balance of (U, D) as a cancellation of in-phase
+terms of the size of k, and B, nearly imaginary at low frequency, turns the rounding of that cancellation into the
+out-of-phase part, where Im k lives: each cell adds about 0.1 ε|k| / |Im k| to the rounding of Im k. Where the pair
+decays within a cell it is therefore slaved to (Φ, Ψ̃), as the compaction pair of a mush (`invslaved.jl`), by the rule
+of every slaved run (`slave_options`): a node is slaved when its map converges, each cell iterates its maps, with the
+density slope of its own quadratic, until its reduced matrix settles, and a cell whose reduced matrix still changes by
+more than 1e-4 over its last two steps splits the run there. A change of Im B of at most 100 ulp of Re B counts as
+rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known only to that level. At high frequency no
+node passes the test and the rows are those of the plain cells. On the molten column (`core_prem_molten.json`) the
+adapted grids take 159 to 963 nodes from 1e-9 to 1e-14 rad/s, and 179 to 1319 with the m = 2 chain to `n_max` 20. Moving
+every node by 1e-12 of its radius moves Im k by at most 2.5e-5 of itself (six jitters at 1e-14 rad/s with the chain);
+without the slaving the m = 2 chain of negative spin moved it by 0.12.
+
+**Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
+decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =
+|dλ²/dr|^(−1/3) (λ² = −det A22), which grows as σ^(1/3). On grids of the molten column that resolve it, the layer added
+at most 1.3e-6 of the total heating. The zeros (`inviscid_zeros`) are nodes of the adapted grid (`turning.jl`). Within w
+= 10ℓ of a zero the reduced matrix B is the cubic Hermite interpolant between the slaving of two virtual cells just
+outside, and the map is linear; the nodes within 3w are slaved with their run without a node test, and their cells take
+the map and B of each point from the bridge or from a virtual cell of width w. A zero next to a knot is bridged from one
+side, by the quadratic of one virtual cell. A zero is bridged only where the reduced matrices of its virtual cells
+converge; otherwise the cells around it do not converge and the run splits there into two slaved stretches (at 1e-9
+rad/s on a shell of 50 km cells, nodes 38 to 63 around the zero stay full). For a chain det A22 has a K-fold zero, and ℓ
+is that of the widest of the K branches (the squared eigenvalues of A22). On the molten column the bridge changes Im k
+by at most 1.5e-6 against fully resolved grids.
 
 ## Accuracy and cost
 
@@ -292,20 +317,27 @@ The first call in a Julia session includes about 45 s of compilation.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary; a solid seed sphere takes its
   regular toroidal solution).
-- In chains of many degrees the slaving test of the mush grows as 1/σ. Below about 3e-9 rad/s at `n_max = 20` the
-  mush runs are released to Hermite-Simpson cells across the compaction layers, whose heating closure falls with the
-  grid (5e-4 on the production grid of a Paper I mush state at 1e-9 rad/s, 9e-6 on a grid twice as fine).
+- In chains of many degrees the slaving maps of a mush converge slowly at low frequency (the reduced matrix has a slow
+  mode of size about √L / σ). At `n_max = 20` no mush node of the Paper I mush column is slaved at 1e-6 to 1e-8 rad/s,
+  and none of the stiff test stack below 1e-7 rad/s. The compaction layers are then Hermite-Simpson cells, whose
+  heating closure falls with the grid (with the runs full, 5e-4 on the production grid of a Paper I mush state at 1e-9
+  rad/s, 9e-6 on a grid twice as fine).
   Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
-- The grid is adapted at frequencies of at least 1e-12 rad/s (`goal_frequencies`). A lower forcing frequency gets the
-  grid of 1e-12 rad/s, whose compaction and boundary layers it can outgrow, and the energy closure can then fail;
-  run_tides logs the closure warning. The layers thin as the frequency falls: a fully molten state of the inviscid
-  class (`core_prem_molten.json`, stratified by its PREM densities) takes 90 to 140 nodes from 1e-7 to 1e-9 rad/s,
-  1700 at 1e-11 and 6000 at 1e-12 rad/s; on its grid of 1e-9 rad/s Im k at 1e-12 rad/s is 7 % off. On the grid of
-  1e-12 rad/s, Im k of the PREM column with a liquid core is 7e-4 off at 1e-13 and 5e-3 off at 1e-14 rad/s.
+- The grid is adapted down to the lowest dynamic forcing frequency (`goal_frequencies`), since the boundary layers
+  thin as the frequency falls: on a grid adapted at 1e-12 rad/s, Im k at 1e-14 rad/s is 4 % off for the molten state
+  (`core_prem_molten.json`) and 3 % off for the solid one. A layer whose shear pair is not slaved and whose effective
+  rigidity |μ̃| ≈ σ η is small keeps the most nodes, as its shear layers thin as (σ η)^(1/2): the molten state, whose
+  inner core has η = 5e14 Pa s, takes 950, 2960 and 9180 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
+  nearly all in the inner core. The solid PREM and tutorial states take at most 125 nodes down to 1e-17 rad/s.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
-- Only the mush runs are slaved; the fluid cells are Hermite-Simpson cells (slaving the fluid too cost more than it
-  saved in the measurements of the face-node solver), and so are the inviscid cells.
+- By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
+  see `slaved_gap_rows`), on stretches that split where a node or cell does not converge: this takes the grid of a mush
+  state at 1e-16 rad/s from 88979 to 101 nodes (Im k within 6e-5). On a rotating chain the slaved maps depend on their
+  radial derivative, and a cell across a kink of the material profile puts k off by up to 9e-5 on the test stack (80 to
+  160 cells); a node on the kink removes it.
+- A rotating molten column with an m = 0 chain does not close its energy below about 1e-12 rad/s (closure off by 1.6e-3
+  at 1e-12 and by more than 0.1 below), with or without the slaving; the cause is not known.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks

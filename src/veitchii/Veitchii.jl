@@ -59,6 +59,8 @@ module Veitchii
     include("seed.jl")
     include("heating.jl")
     include("slaved.jl")
+    include("invslaved.jl")
+    include("turning.jl")
     include("adapt.jl")
     include("static.jl")
     include("forced.jl")

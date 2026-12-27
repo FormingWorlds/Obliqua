@@ -76,7 +76,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     return (σ = Float64(ω), material = m, pieces = pieces, info = info, grid = fg, mat = mat,
             scales = Scales(R, M_tot), M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core),
             κ_core = ComplexF64(κ_core), core = core, inertial_terms = inertial_terms, slip = slip, pores = pores,
-            seed = seed)
+            seed = seed, zeros = Ref{Any}(nothing))
 end
 
 """
@@ -338,9 +338,9 @@ Response of the face-node column `fs` (face_spec) to a unit degree-n tidal poten
 (`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block recursion
 (`henyey_solve!`), physical states (`face_states`). `cell_rule`:
   - `:trapezoid`, `:simpson` (Hermite-Simpson, midpoint material of the cell's piece): `face_gap_rows`;
-  - `:slaved` (the production rule): `slaved_gap_rows`, whose keywords (`slave_tol`, `end_decay`, `tau`, `gap`,
-    `sep`, ...) pass through `kwargs`. Mush nodes inside a run carry only their slow state (the pore-pressure pairs
-    slaved to it), the cells next to a full node are decoupled cells, and the other cells are Hermite-Simpson cells;
+  - `:slaved` (the production rule): `slaved_gap_rows`, whose keywords (`slave_classes`, `slaving`, `end_decay`,
+    `tau`, `gap`, `sep`, ...) pass through `kwargs`. Slaved nodes carry only their slow state (the fast states slaved
+    to it), the cells next to a full node are decoupled cells, and the other cells are Hermite-Simpson cells;
     a finite `tau` makes mush cells between full nodes fitted group cells (`fitted_piece_rows!`, the tests'
     reference) where their pressure layers are too thin for Hermite-Simpson.
 With a `timer` (a Dict{Symbol,Float64}) the seconds of every stage are added to it: `node_matrices`, `slaving`,

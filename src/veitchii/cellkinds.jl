@@ -62,6 +62,18 @@ struct EndCell{EA,EB} <: GapCell
     eb::EB
 end
 
+"Cell between two slaved inviscid nodes: the slaved cell's data `s` and c = 4 pi G rho at a, m, b (Psi~ = Psi + c U)."
+struct InvSlavedCell <: GapCell
+    s::SlavedCell
+    c::NTuple{3,Float64}
+end
+
+"Inviscid end cell (`decoupled_cell` on the cell variables): the end cell's data `e` and c = 4 pi G rho at a, m and b."
+struct InvEndCell{E<:EndCell} <: GapCell
+    e::E
+    c::NTuple{3,Float64}
+end
+
 """
     cell_heating(c, fs, sol, i, ch, ω; layer_tol, T=nothing) -> 4 channels
 
@@ -82,6 +94,10 @@ cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-
     slaved_cell_heating(fs, sol, i, c, ch, ω; T = T)
 cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     decoupled_cell_heating(fs, sol, i, c, ch, ω; T = T)
+cell_heating(c::InvSlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    inviscid_slaved_heating(fs, sol, i, c, as_chain(ch), ω)
+cell_heating(c::InvEndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    inviscid_end_heating(fs, sol, i, c, as_chain(ch), ω)
 
 """
     cell_stage(c, fs, sol, i, ch) -> non-dimensional full state
@@ -93,6 +109,8 @@ cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch; scratch = noth
 cell_stage(::InviscidCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_stage(fs, sol, i, ch; scratch = scratch)
 cell_stage(c::SlavedCell, fs, sol, i::Int, ch; scratch = nothing) = slaved_stage(sol, i, c)
 cell_stage(c::EndCell, fs, sol, i::Int, ch; scratch = nothing) = decoupled_stage(sol, i, c)
+cell_stage(c::InvSlavedCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_slaved_stage(sol, i, c)
+cell_stage(c::InvEndCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_end_stage(sol, i, c)
 
 """
     cell_cost(c, fitted_cost) -> Float64

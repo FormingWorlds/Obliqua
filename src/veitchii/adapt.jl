@@ -135,7 +135,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     N2 = length(fg2.r)
     # rows on the halved grid; slaved nodes carry their reduced state (embedding emb2)
     if cell_rule === :slaved
-        Cu, Du, Cl, Dl, nfast2, cellinfo2, emb2, _ = slaved_gap_rows(fs2, A2, ch; kwargs...)
+        Cu, Du, Cl, Dl, nfast2, cellinfo2, emb2, sd2 = slaved_gap_rows(fs2, A2, ch; kwargs...)
     else
         Cu, Du, Cl, Dl, nfast2, cellinfo2 = face_gap_rows(fs2, A2, ch; cell_rule = cell_rule, kwargs...)
         emb2 = fill(nothing, N2)
@@ -169,8 +169,14 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
         zp[j2+2] = sol.z[i+1]
         j2 += 2
     end
-    # reduced states at the slaved nodes of the halved grid (their slow slots)
-    red(j) = emb2[j] === nothing ? zp[j] : zp[j][SlaveSpec(fg2.types[j], ch).slow]
+    # reduced states at the slaved nodes of the halved grid: their slow slots (inviscid: Phi and Psi~ of the cell
+    # variables)
+    function red(j)
+        emb2[j] === nothing && return zp[j]
+        slow = sd2.slow[j]
+        fg2.types[j] === :inviscid && return inviscid_tocell(zp[j], inviscid_coeffs(fs2.mat[j], fs2.scales)[3])[slow]
+        return zp[j][slow]
+    end
     yp = reduce(vcat, [red(j) for j in 1:N2])
     # residual of the prolonged solution, per gap of the halved grid, weighted by the adjoint
     share = zeros(ComplexF64, N - 1)
