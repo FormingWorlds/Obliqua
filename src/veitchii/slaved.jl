@@ -201,12 +201,9 @@ function fstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, 
     R .+= Hp .- p.A21
     mul!(R, p.A22, H, -1, 1)
     HA12 .= p.A22 .- HA12
-    # below 8 fast states by the LU factors, from 8 on through the inverse (OpenBLAS solves with those factors at a
-    # third of its product speed; the workspace query of the inverse costs more than a small solve)
     F = lu!(HA12; check = false)
     issuccess(F) || return fill!(R, NaN)
-    size(HA12, 1) < 8 && return ldiv!(F, R) .+= H
-    return R .= LAPACK.getri!(F.factors, F.ipiv) * R .+ H
+    return ldiv!(F, R) .+= H
 end
 # reduced matrix A11 + A12 H, written into B
 function greduced!(B::AbstractMatrix, p::GPoint, ss::SlaveSpec, H::AbstractMatrix)
