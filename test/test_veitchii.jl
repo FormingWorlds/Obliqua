@@ -2239,7 +2239,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
 
     @testset "grid goal at the lowest forcing frequency: molten column at 1e-14 rad/s" begin
         # the boundary layers thin as σ falls, so a grid adapted at 1e-12 rad/s misses them at 1e-14 (measured: Im k
-        # 4.3e-3 off against cells cut in three, closure 1.5e-2 off) and one adapted at 1e-14 holds (5.2e-5, 6.1e-5)
+        # 2.8e-2 off against cells cut in three, closure 1.8e-2 off) and one adapted at 1e-14 holds (8.9e-6, 1.1e-5)
         d = core_data("prem_molten"); σ = 1e-14
         mk(ω) = core_face(d, ω)
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
@@ -2250,7 +2250,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             (imk = abs(imag(c1.k) / imag(c3.k) - 1), closure = abs(c1.closure - 1))
         end
         @test err[1].imk < 1e-4 && err[1].closure < 1e-3
-        @test err[2].imk > 1e-3 && err[2].closure > 1e-2
+        @test err[2].imk > 1e-2 && err[2].closure > 1e-2
     end
 
     @testset "resolved core: molten column tends to the equilibrium tide" begin

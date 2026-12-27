@@ -192,7 +192,8 @@ function gstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, 
     return ldiv!(p.F22, R)
 end
 # one step H <- H + (A22 - H A12) \ (Hp + H A11 + H A12 H - A21 - A22 H): as gstep, but with the fast block of the
-# current map, which differs from A22 where H A12 is not small (contracts by about |eig B| / |eig (A22 - H A12)|)
+# current map, which differs from A22 where H A12 is not small (contracts by about |eig B| / |eig (A22 - H A12)|).
+# A singular fast block (a diverging iteration) gives NaN maps, which every caller counts as not converged
 function fstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, scratch = nothing)
     R = out === nothing ? H * p.A11s : mul!(out, H, p.A11s)
     HA12 = scratch === nothing ? H * p.A12 : mul!(scratch, H, p.A12)
@@ -202,7 +203,8 @@ function fstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, 
     HA12 .= p.A22 .- HA12
     # below 8 fast states by the LU factors, from 8 on through the inverse (OpenBLAS solves with those factors at a
     # third of its product speed; the workspace query of the inverse costs more than a small solve)
-    F = lu!(HA12)
+    F = lu!(HA12; check = false)
+    issuccess(F) || return fill!(R, NaN)
     size(HA12, 1) < 8 && return ldiv!(F, R) .+= H
     return R .= LAPACK.getri!(F.factors, F.ipiv) * R .+ H
 end
@@ -377,7 +379,14 @@ function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, f
                 end
             end
         end
-        _, ipiv = LAPACK.gbtrf!(kl, ku, nt, AB)
+        # a singular or non-finite system (a diverging round) counts as not converged
+        all(isfinite, R) || (conv = Inf; break)
+        ipiv = try
+            LAPACK.gbtrf!(kl, ku, nt, AB)[2]
+        catch err
+            err isa Union{LinearAlgebra.LAPACKException,SingularException} || rethrow()
+            conv = Inf; break
+        end
         dH = LAPACK.gbtrs!('N', kl, ku, nt, AB, ipiv, R)
         c1 = 0.0
         for p in free
@@ -624,8 +633,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
             sb.D[2] .= (pb.H0 .- pa.H0) ./ h
             Hm = fstep(pm, pm.H0, sb.D[2]; out = wmat(work, Fn, Mr), scratch = sb.HA)
             B(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
-            return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb), h = h, pa = pa,
-                    pm = pm, pb = pb, ss = ss, conv = 0.0)
+            all(isfinite, Hm) && return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb),
+                                         h = h, pa = pa, pm = pm, pb = pb, ss = ss, conv = 0.0)
         end
         # iterated until its reduced matrices settle; their change is the cell's test
         (Ha, Hm, Hb), Bn, conv = stretch_converge((pa, pm, pb), (pa.H0, pm.H0, pb.H0), h, ss, opt; scr = sb)

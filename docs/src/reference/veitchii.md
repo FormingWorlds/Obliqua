@@ -266,9 +266,10 @@ of the fast states, so with a map per cell the flux jumped at the shared nodes (
 stratified shell at 1e-6 rad/s, where the two maps differed by 2e-6), and the grid estimate did not see it. A change of
 Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known
 only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
-column (`core_prem_molten.json`) the adapted grids take 159 to 963 nodes from 1e-9 to 1e-14 rad/s, and 179 to 1319 with
-the m = 2 chain to `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by at most 2.5e-5 of itself (six
-jitters at 1e-14 rad/s with the chain); without the slaving the m = 2 chain of negative spin moved it by 0.12.
+column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 143 to 842 nodes from 1e-9 to 1e-14
+rad/s, and 155 to 1134 with the m = 2 chain to `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by at
+most 4.3e-6 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
+negative spin moves it by 3.1e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
 decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =
@@ -327,19 +328,20 @@ The first call in a Julia session includes about 45 s of compilation.
   heating closure falls with the grid (with the runs full, 5e-4 on the production grid of a Paper I mush state at 1e-9
   rad/s, 9e-6 on a grid twice as fine).
   Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
-- The grid is adapted down to the lowest dynamic forcing frequency (`goal_frequencies`), since the boundary layers
-  thin as the frequency falls: on a grid adapted at 1e-12 rad/s, Im k at 1e-14 rad/s is 4 % off for the molten state
-  (`core_prem_molten.json`) and 3 % off for the solid one. A layer whose shear pair is not slaved and whose effective
+- The grid is adapted down to the lowest dynamic forcing frequency (`goal_frequencies`), since the boundary layers thin
+  as the frequency falls: on a grid adapted at 1e-12 rad/s, Im k at 1e-14 rad/s is 2.8 % off for the molten state
+  (`core_prem_molten.json`) and 3.3 % off for the solid one. A layer whose shear pair is not slaved and whose effective
   rigidity |μ̃| ≈ σ η is small keeps the most nodes, as its shear layers thin as (σ η)^(1/2): the molten state, whose
-  inner core has η = 5e14 Pa s, takes 950, 2960 and 9180 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
+  inner core has η = 5e14 Pa s, takes 842, 1390 and 4237 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
   nearly all in the inner core. The solid PREM and tutorial states take at most 125 nodes down to 1e-17 rad/s.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
   see `slaved_gap_rows`), on stretches that split where a node or cell does not converge: this takes the grid of a mush
-  state at 1e-16 rad/s from 88979 to 101 nodes (Im k within 6e-5). On a rotating chain the slaved maps depend on their
-  radial derivative, and a cell across a kink of the material profile puts k off by up to 9e-5 on the test stack (80 to
-  160 cells); a node on the kink removes it.
+  state at 1e-16 rad/s from 440 to 79 nodes (Im k within 5.6e-5 of the grid with its cells cut in three); at 1e-15 rad/s
+  its 78 nodes are 5.4e-4 off, an error the grid estimate misses (with the mush and inviscid runs slaved alone, 322
+  nodes and 1.5e-5). On a rotating chain the slaved maps depend on their radial derivative, and a cell across a kink of
+  the material profile puts k off by up to 9e-5 on the test stack (80 to 160 cells); a node on the kink removes it.
 - A rotating molten column with an m = 0 chain does not close its energy below about 1e-12 rad/s (closure off by 1.6e-3
   at 1e-12 and by more than 0.1 below), with or without the slaving; the cause is not known.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
