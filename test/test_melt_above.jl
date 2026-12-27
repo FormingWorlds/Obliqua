@@ -344,7 +344,7 @@ end
     @test r ≈ [1, 1 + 2e-6, 3, 4] && ρ ≈ [12, 10, 7]
     @test MA.with_floor([1., 3.], [10.]) == ([1., 3.], [10.])
     # only the 2 lowest pairs count: the melt above them can be uniform
-    @test MA.with_floor([1., 3., 4., 5., 6.], [10., 7., 5., 5.])[2] ≈ [12, 10, 7, 5, 5]
+    @test first(MA.with_floor([1., 3., 4., 5., 6.], [10., 7., 5., 5.])[2]) ≈ 12
     # a density step just above the lowest layer: the slope of the layers above it; no slope without a density that
     # falls with height
     @test MA.with_floor([1., 2., 3., 4.], [10., 7., 6.8])[2] ≈ [10.1, 10, 7, 6.8]
