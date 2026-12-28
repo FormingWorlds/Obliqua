@@ -81,8 +81,8 @@ const DRAG_LAWS    = ("uniform",)
 const PROFILES     = ("limited", "layers")
 const TABLES       = ("auto", true, false)
 const CORIOLIS     = ("none", "full", "traditional")
-const FLUID_CLASS  = ("fluid", "inviscid")
-const BURIED_CLASS = ("off", "fluid", "inviscid")
+const FLUID_CLASS  = ("fluid", "inviscid", "auto")
+const BURIED_CLASS = ("off", "fluid", "inviscid", "auto")
 
 const CONFIG_KEYS = ConfigKey[
     ###       section, name,              default,     allowed,       unit,         used by,                             description
@@ -156,8 +156,8 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "grid_edges",      false,       BOOLS,         "",           "veitchii",                          "Keep the interior layer edges as grid nodes"),
     ConfigKey(SEC_VE,  "coriolis",        "none",      CORIOLIS,      "",           "veitchii",                          "Coriolis force of the spin: none, full, or traditional (no radial part)"),
     ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force, or auto (per frequency, 12 to 60)"),
-    ConfigKey(SEC_VE,  "fluid_class",     "fluid",     FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous) or inviscid (no shear stress)"),
-    ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid or inviscid"),
+    ConfigKey(SEC_VE,  "fluid_class",     "auto",      FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous), inviscid (no shear stress) or auto (inviscid where the shear stress is below 0.1 grid_tol, per piece)"),
+    ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid, inviscid or auto"),
     ConfigKey(SEC_VE,  "seed",            false,       BOOLS,         "",           "veitchii",                          "Start on a seed sphere at the first layer boundary (a core-resolved profile) instead of the core"),
     ConfigKey(SEC_VE,  "coriolis_off",    Any[],       nothing,       "",           "veitchii",                          "Regions without the Coriolis force: surface_fluid, buried_fluid, mush, solid"),
     # structure and interior

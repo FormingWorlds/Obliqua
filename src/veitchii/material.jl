@@ -408,30 +408,30 @@ function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9, rates::Bool 
 end
 
 """
-    column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off, coriolis_off=()) -> (pieces, info)
+    column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off, coriolis_off=(), viscous=()) -> (pieces, info)
 
 Breakpoints of the column (the faces where the profile steps, the base of the fluid, the base of the drag and the
 porosity threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between
 them, with the class of each piece at its midpoint. The other knots of the profile are kinks inside a piece; the
 adapted grid resolves them as far as its tolerance asks. Classes from the statements at the midpoint (`fluid_like`,
 `porous_at`, the porosity threshold):
-- fluid: above the base of the surface-connected fluid-like region, class `fluid_class` (`:fluid`, or `:inviscid`
-  without shear stress);
+- fluid: above the base of the surface-connected fluid-like region, class `fluid_class` (`:fluid`, `:inviscid`
+  without shear stress, or `:auto`: inviscid, or fluid where `viscous` holds a radius of the piece, `formchoice.jl`);
 - buried fluid: a fluid-like region not connected to the surface (under a lid, between solids, on the core). With
-  `buried_class = :off` it is classed as mush or solid below; with `:fluid` or `:inviscid` it is a fluid piece of that
-  class, dragged, with closed pores at its faces (`link_pores`), its faces are breakpoints and porosity crossings inside
-  it are not;
+  `buried_class = :off` it is classed as mush or solid below; with `:fluid`, `:inviscid` or `:auto` it is a fluid piece
+  of that class, dragged, with closed pores at its faces (`link_pores`), its faces are breakpoints and porosity
+  crossings inside it are not;
 - dragged: above the base of the drag (the fluid, and with the skeleton criterion also the surface-connected
   loss-dominated region below it), and every buried fluid piece;
 - mush: porous (`porous_at`) outside the fluid; solid otherwise.
 `coriolis_off`: region labels (`REGIONS`) where the Coriolis force of a rotating chain is off (`cor = false` in
 those pieces); they follow the class boundaries, so they add no breakpoints. Breakpoints closer than tol * R are merged.
-`info` holds the class boundaries.
+`info` holds the class boundaries and `auto`, the indices of the auto pieces.
 """
 function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol = :fluid, buried_class::Symbol = :off,
-                       coriolis_off = ())
-    check_option("column_pieces", "fluid_class", fluid_class, (:fluid, :inviscid))
-    check_option("column_pieces", "buried_class", buried_class, (:off, :fluid, :inviscid))
+                       coriolis_off = (), viscous = ())
+    check_option("column_pieces", "fluid_class", fluid_class, (:fluid, :inviscid, :auto))
+    check_option("column_pieces", "buried_class", buried_class, (:off, :fluid, :inviscid, :auto))
     cor_off = coriolis_regions(coriolis_off)
     p = m.p
     rC, R = p.knots[1], p.knots[end]
@@ -470,7 +470,7 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         x - keep[end] > tol * R && push!(keep, x)
     end
     keep[end] = R
-    pieces = ColumnPiece[]
+    pieces = ColumnPiece[]; auto = Int[]
     for j in 1:length(keep)-1
         lo, hi = keep[j], keep[j+1]
         # class, drag, bulk treatment and Coriolis force of the piece from its midpoint
@@ -478,11 +478,13 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         v = values_at(m, xm)
         bur = buried_class !== :off && xm < r_fluid && ffl(v)
         cls = xm > r_fluid ? fluid_class : bur ? buried_class : porous_at(m, v) ? :mush : :solid
+        # an auto piece is inviscid unless `viscous` holds a radius in it
+        cls === :auto && (push!(auto, j); cls = any(x -> lo <= x <= hi, viscous) ? :fluid : :inviscid)
         # a step of the drag rates counts where a piece next to it is dragged
         dragged = xm > r_drag || bur
         st = j > 1 && stepped(values_at(m, lo; below = true), values_at(m, lo); rates = dragged || pieces[end].dragged)
         P = ColumnPiece(lo, hi, cls, dragged, cls === :solid && v.ϕ < m.porosity_thresh, st, bur)
         push!(pieces, region_label(P) in cor_off ? ColumnPiece(lo, hi, cls, dragged, P.undrained, st, bur, false) : P)
     end
-    return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore)
+    return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore, auto = auto)
 end

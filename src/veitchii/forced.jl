@@ -10,16 +10,17 @@
 #      `grid_tol`, `grid_edges`, cache key `outpath`, and `kw` (keywords of `face_spec`)
 
 """
-    face_spec_at(ω, p, o; nodes=nothing)
+    face_spec_at(ω, p, o; nodes=nothing, viscous=())
 
 Face-node specification of the interior `p` at frequency ω > 0 on the node radii `nodes`, or on the grid spacing of
-`o.kw` (dr_min, dr_max) without them.
+`o.kw` (dr_min, dr_max) without them; `viscous`: radii of the auto fluid pieces solved as viscous fluid
+(`column_pieces`).
 """
-function face_spec_at(ω::Float64, p, o; nodes = nothing)
+function face_spec_at(ω::Float64, p, o; nodes = nothing, viscous = ())
     check_arg(!haskey(o.kw, :σ_R) && !haskey(o.kw, :σ_Rr), "face_spec_at: the drag rates come from o.moduli, not o.kw")
     m = o.moduli(ω)
     return face_spec(ω, p.r, p.ρ, p.η, m.μc, m.κc, m.κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, m.μ_core,
-                     m.κ_core; o.kw..., σ_R = m.σt, σ_Rr = m.σr, nodes = nodes)
+                     m.κ_core; o.kw..., σ_R = m.σt, σ_Rr = m.σr, nodes = nodes, viscous = viscous)
 end
 
 
@@ -64,7 +65,9 @@ chain) where `relaxes_static(o)`, else the face solve at 1e-14 rad/s.
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static = σ < 1e-18
     ω = static ? 1e-14 : σ
-    fs = face_spec_at(ω, p, o; nodes = radii)
+    # auto fluid pieces: the form of the nearest goal frequency of the grid, checked below where it is algebraic
+    vis0 = static ? Float64[] : response_form(String(o.outpath), ω)
+    fs = face_spec_at(ω, p, o; nodes = radii, viscous = vis0)
     Nl = length(p.ρ)
     if static && relaxes_static(o)
         k0 = equilibrium_k(fs.material.p, fs.ρ_core, n; seed = seeded(fs))
@@ -76,7 +79,15 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     # matrices from a pooled workspace; the solution refers to them, so only the heating and k are used after
     w = take_work()
     c = try
-        face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+        cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+        # solved again with the auto pieces whose shear share is above the budget made viscous
+        vis = isempty(fs.info.auto) || static ? vis0 :
+              union(vis0, viscous_pieces(fs, cc.sol, cc.heating.P_total, o.grid_tol))
+        if length(vis) > length(vis0)
+            fs = face_spec_at(ω, p, o; nodes = radii, viscous = sort(vis))
+            cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+        end
+        cc
     finally
         give_work(w)
     end
@@ -206,17 +217,20 @@ function column_grid(p, o, σs)
     band = goal_frequencies(σs, peaks)
     # check if there is a previous grid
     prev = lock(() -> get(GRIDS, key, nothing), GRIDS_LOCK)
-    mk(ω) = face_spec_at(ω, p, o)
+    # auto fluid pieces: the viscous ones per goal frequency, promoted pass by pass (`promote_forms!`)
+    forms = Dict{Float64,Vector{Float64}}()
+    mk(ω; viscous = ()) = face_spec_at(ω, p, o; viscous = viscous)
     # the layer edges stay nodes if the user asks (the inviscid knots and zeros of N² always do, `adapt_nodes`)
     keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
     # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
     # the rotating chains join on the last pass, when the grid is near its size; the result is checked (GRID_CHECKS)
     adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
                                                        keep = keep, chains = chains, cell_rule = o.cell_rule,
-                                                       checks = checks)
+                                                       checks = checks, forms = forms)
     t = @elapsed (radii, _, err) = adapt(prev === nothing ? first(adapt(nothing, 2, (nothing,), 0)) : prev, 1,
                                          o.grid_chains, GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
+    lock(() -> (FORMS[key] = Dict(ω => get(forms, ω, Float64[]) for ω in band)), FORMS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, estimated error %.1e, %d frequencies, %s) in %.2f s",
                    length(radii), o.grid_tol, err, length(band),
                    prev === nothing ? "3 passes" : "1 pass from the previous grid", t)

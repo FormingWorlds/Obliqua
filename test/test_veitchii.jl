@@ -137,13 +137,13 @@ stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
 const FIT = (cell_rule = :slaved, slave_classes = (:inviscid,), tau = 200.0)
 """Fluid shell [α R, R] (η 1e3 Pa s) over a core, density linear from ρb (bottom layer) to ρt (top layer)."""
 function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6, K = 1e16, σr = 0.0,
-                     core = "solid", cls = :inviscid, Nl = 20)
+                     core = "solid", cls = :inviscid, Nl = 20, viscous = ())
     μc = core == "solid" ? ComplexF64(1e20) : 0.0im; κc = core == "solid" ? ComplexF64(1e20) : ComplexF64(K)
     return FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), collect(range(ρb, ρt, length = Nl)),
                         fill(1e3, Nl), fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(K), Nl),
                         fill(ComplexF64(K), Nl), fill(K, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρb, ρb,
                         μc, κc; σ_R = γ, dr_min = dr, dr_max = dr + 1, core = core, porosity_thresh = 1.0,
-                        visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls)
+                        visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls, viscous = viscous)
 end
 centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
@@ -1458,6 +1458,29 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
                                  cell_rule = :slaved)
         @test count(c -> c isa FC.EndCell, s.sol.cellinfo) == 2 && abs(s.closure - 1) < 1e-3
         @test abs(imag(s.k) - imag(f.k)) / abs(imag(f.k)) < 1e-3
+    end
+
+    @testset "auto fluid class: the shear share of a piece and its form" begin
+        # the auto piece is inviscid unless a viscous radius lies in it
+        fa = fluid_shell(1e-3, 1e-7, 5_000; cls = :auto)
+        @test fa.info.auto == [1] && [P.cls for P in fa.pieces] == [:inviscid]
+        @test fluid_shell(1e-3, 1e-7, 5_000; cls = :auto, viscous = [4.8e6]).pieces[1].cls === :fluid
+        @test fluid_shell(1e-3, 1e-7, 5_000; cls = :auto, viscous = [1e6]).pieces[1].cls === :inviscid
+        # the share against the change of Im k from the inviscid to the viscous form (references converged in dr to
+        # 1e-11): 1.2e-2 and 3.1e-6, 1e4 apart in drag; the layer that welds the fluid to the solid core carries it
+        US = (:mush, :inviscid, :fluid, :solid)
+        for γ in (1e-7, 1e-3)
+            fs = fluid_shell(1e-3, γ, 5_000; cls = :auto)
+            c = FC.face_solve_column(fs; n = 2, cell_rule = :slaved)
+            cv = FC.face_solve_column(fluid_shell(1e-3, γ, 1_250; cls = :fluid); n = 2, cell_rule = :slaved,
+                                      slave_classes = US)
+            obs = abs(imag(c.k) - imag(cv.k)) / abs(imag(cv.k))
+            sh = FC.shear_shares(fs, c.sol, c.heating.P_total)[1]
+            @test 0.5 < sh / obs < 2
+            # the piece goes viscous where its share is above MODEL_SHARE * grid_tol
+            @test FC.viscous_pieces(fs, c.sol, c.heating.P_total, 3sh / FC.MODEL_SHARE) == Float64[]
+            @test length(FC.viscous_pieces(fs, c.sol, c.heating.P_total, sh / (3FC.MODEL_SHARE))) == 1
+        end
     end
 
     @testset "static response: equilibrium tide of a fluid column" begin

@@ -65,8 +65,8 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `grid_edges` | `false` | Keep the interior layer edges as nodes, so that the heating of a layer is the sum of its cells. |
 | `coriolis` | `"none"` | Coriolis force of the spin: `"none"`, `"full"`, or `"traditional"` (the tangential part only). |
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |
-| `fluid_class` | `"fluid"` | Surface-connected fluid: `"fluid"` (viscous) or `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)). |
-| `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"` or `"inviscid"` (see [Classes and drag](@ref)). |
+| `fluid_class` | `"auto"` | Surface-connected fluid: `"fluid"` (viscous), `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)) or `"auto"` (inviscid, and viscous per piece where its shear stress matters, see [Fluid form per piece](@ref)). |
+| `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"`, `"inviscid"` or `"auto"` (see [Classes and drag](@ref)). |
 | `seed` | `false` | Start on a seed sphere at the first layer boundary of a core-resolved profile instead of on the core (see [Seed sphere](@ref)). |
 | `coriolis_off` | `[]` | Regions without the Coriolis force: `"surface_fluid"`, `"buried_fluid"`, `"mush"`, `"solid"` (see [Coriolis per region](@ref)). |
 
@@ -287,6 +287,38 @@ rad/s on a shell of 50 km cells, nodes 38 to 63 around the zero stay full). For 
 is that of the widest of the K branches (the squared eigenvalues of A22 about their mean): without rotation the width of
 the degree alone. On the molten column the bridge changes Im k
 by at most 1.5e-6 against fully resolved grids.
+
+## Fluid form per piece
+
+With `fluid_class = "auto"` (the default), and with `buried_class = "auto"`, every fluid piece is solved in the
+inviscid form unless its shear stress would change the response by more than `MODEL_SHARE = 0.1` of `grid_tol`; such
+a piece is solved in the viscous form (class fluid). The change is estimated per piece from the inviscid solution,
+without a viscous solve, as a share of the total heating (`shear_shares`, `formchoice.jl`):
+
+- interior cells: the shear heating b that the fluid's μ gives the inviscid motion. Its part from the gradient of the
+  tangential motion, b_g = σ|μ| Σ L|V′|² / 2 per volume, counts as b_g / (1 + q) with
+  q = |μ| Σ L|V′|² / (|c_t| Σ L|V|²) = (δ_v / ℓ)² and c_t = ρ(iσσ_R − σ²): first order where the viscous layer δ_v
+  is thinner than the scale ℓ of the tangential motion, and bounded by the drag where it is wider. The radial strain
+  is resisted by the bulk modulus and gravity, not by c_t, and is kept to first order.
+- free ends (the surface, a liquid core, a free-slip face): the drag heating of the inviscid end layer (decay κ, the
+  fast eigenvalue of the inviscid matrix at the end node) times q / (1 + q), q = |μ|κ² / |c_t|.
+- tied ends, where the viscous form is welded (a solid core, a viscous or auto fluid piece next to it, a solid or mush
+  with `slip = "noslip"`): the viscous layer of thickness about (|μ| / |c_t|)^1/2 that closes the jump of the
+  tangential motion there.
+
+|μ| stands for Im μ, so the share bounds the change of Im k and of |k|. Against the change of Im k between the two
+forms, where it is above the noise of the viscous reference, the estimate is 0.72 to 1.51 of it in a molten test
+column with its melt viscosity raised 1e6 and 1e10 times and in a mush column, at 1e-4 to 1e-12 rad/s, on the
+default and on adapted grids, 0.83 to 1.28 in a fluid shell on a solid core (drag 1e-7 to 1e-3 s⁻¹, where the welded base carries the
+change), and 0.40 to 1.83 in rotating chains (`m2p`): within the factor 10 that `MODEL_SHARE` leaves.
+
+The grid adaptation decides the form per goal frequency. Each of its error estimates already solves every goal; the
+pieces whose share is above the budget become viscous for that goal, and stay viscous for the rest of the grid build.
+A response starts in the form of the goal nearest to its frequency (in log σ) and is solved once more if its own
+share asks for another viscous piece; a response far outside the goal band that needs a viscous piece no goal needed
+is solved on a grid that was not adapted to that piece. Where every piece stays inviscid, the grid and its cost are
+those of `fluid_class = "inviscid"`: in the molten test column with its own melt viscosity, 85 and 328 nodes at 1e-4
+and 1e-12 rad/s against 8125 and 7345 with `"fluid"`, with Im k within 5e-5 of the viscous solution.
 
 ## Accuracy and cost
 

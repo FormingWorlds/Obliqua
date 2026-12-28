@@ -65,6 +65,7 @@ module Veitchii
     include("adapt.jl")
     include("static.jl")
     include("forced.jl")
+    include("formchoice.jl")
     include("degrees.jl")
 
 end

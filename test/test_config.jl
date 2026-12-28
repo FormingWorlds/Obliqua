@@ -195,13 +195,16 @@ using Obliqua
         o["veitchii"]["coriolis"] = "traditional"
         o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
         @test_throws ArgumentError Obliqua.read_config(cfg)
-        # fluid classes: viscous surface fluid and no buried fluid by default
+        # fluid classes: the surface fluid's form chosen per piece and no buried fluid by default
         o["veitchii"]["coriolis"] = "none"
         c = Obliqua.read_config(cfg)
-        @test c.veitchii.fluid_class === :fluid && c.veitchii.buried_class === :off
+        @test c.veitchii.fluid_class === :auto && c.veitchii.buried_class === :off
         o["veitchii"]["fluid_class"] = "inviscid"; o["veitchii"]["buried_class"] = "inviscid"
         c = Obliqua.read_config(cfg)
         @test c.veitchii.fluid_class === :inviscid && c.veitchii.buried_class === :inviscid
+        o["veitchii"]["fluid_class"] = "fluid"; o["veitchii"]["buried_class"] = "auto"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.fluid_class === :fluid && c.veitchii.buried_class === :auto
         for (key, bad) in (("fluid_class", "off"), ("fluid_class", "mush"), ("buried_class", "solid"))
             o["veitchii"][key] = bad
             @test_throws ArgumentError Obliqua.read_config(cfg)

@@ -204,7 +204,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     for (c, g) in enumerate(cells2)
         hshare[parent[g]] -= Pc2[c]
     end
-    return (k = sol.k, k2 = k2, share = share, total = sum(share), cost = cost, fs2 = fs2, sol = sol,
+    return (k = sol.k, k2 = k2, share = share, total = sum(share), cost = cost, fs = fs, fs2 = fs2, sol = sol,
             nfast2 = nfast2, P = H.P_total, P2 = H2.P_total, hshare = hshare, H = H)
 end
 
@@ -369,14 +369,25 @@ heating of a layer is the sum of its cells); the radii of `singular_points` alwa
 in `target_sizes`; the next pass measures that, so tolerances below about 1e-4 need three or four passes. With `checks`
 > 0 the adapted grid is estimated again and, while `grid_error` is above `tol`, refined (never coarsened) from that
 estimate, at most `checks` times; the estimates and `err` are then those of the returned radii (otherwise of the grid
-before the last pass, and `err` is NaN). Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to
+before the last pass, and `err` is NaN). `forms` (a Dict, filled in place) decides the form of auto fluid pieces per
+frequency: they start algebraic (inviscid) or as `forms[ω]` gives, and every estimate makes viscous the pieces whose
+shear share is above the budget (`promote_forms!`; `make_fs(ω; viscous)` then builds the specification); without it
+they stay algebraic. Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to
 `face_error_estimate`.
 """
 function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = nothing, p::Real = 4,
                      hmin::Real = 10.0, hmax::Real = Inf, goal = (:k, :imk, :heat), min_cells::Int = 1,
                      keep::AbstractVector{<:Real} = Float64[], edges = nothing, layer_floor::Real = 1e-3,
-                     layer_tol::Real = tol, chains = (nothing,), checks::Int = 0, kwargs...)
+                     layer_tol::Real = tol, chains = (nothing,), checks::Int = 0, forms = nothing, kwargs...)
     fss = [make_fs(ω) for ω in ωs]
+    # auto fluid pieces: start from the forms decided so far, promoted after every estimate (`promote_forms!`)
+    auto = forms !== nothing && any(fs -> !isempty(fs.info.auto), fss)
+    auto && (fss = [isempty(get(forms, ω, ())) ? fs : make_fs(ω; viscous = forms[ω]) for (ω, fs) in zip(ωs, fss)])
+    function estimate_forms(x)
+        e = estimate(x)
+        auto && promote_forms!(fss, ωs, e, length(chains), forms, make_fs, tol)
+        return e
+    end
     # the radii where the motion's coefficients jump or a fast scale vanishes are nodes
     keep = vcat(Float64.(keep), singular_points(fss[1]))
     radii = vcat(start === nothing ? copy(fss[1].grid.r) : collect(Float64, start), keep)
@@ -393,13 +404,13 @@ function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = no
     end
     ests = nothing
     for _ in 1:passes
-        ests = estimate(radii)
+        ests = estimate_forms(radii)
         radii = new_radii(ests)
     end
     err = NaN
     for c in 0:checks
         checks == 0 && break
-        ests = estimate(radii)
+        ests = estimate_forms(radii)
         err = grid_error(ests; goal = goal, edges = edges, layer_floor = layer_floor)
         (err <= tol || c == checks) && break
         # refine only: the current cell sizes bound the new ones
