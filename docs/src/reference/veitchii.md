@@ -314,8 +314,10 @@ change), and 0.40 to 1.83 in rotating chains (`m2p`): within the factor 10 that 
 
 The grid adaptation decides the form per goal frequency. Each of its error estimates already solves every goal; the
 pieces whose share is above the budget become viscous for that goal, and stay viscous for the rest of the grid build.
-A response starts in the form of the goal nearest to its frequency (in log σ) and is solved once more if its own
-share asks for another viscous piece; a response far outside the goal band that needs a viscous piece no goal needed
+The estimated error of the grid includes the model error the choice leaves, the largest share of the pieces left
+inviscid (`model_share`, at most 0.1 `grid_tol`); a check refines the grid to `grid_tol` less that share, and a check
+whose estimates were made before a piece turned viscous is followed by another. A response starts in the form of the
+goal nearest to its frequency (in log σ) and is solved once more if its own share asks for another viscous piece; a response far outside the goal band that needs a viscous piece no goal needed
 is solved on a grid that was not adapted to that piece. Where every piece stays inviscid, the grid and its cost are
 those of `fluid_class = "inviscid"`: in the molten test column with its own melt viscosity, 85 and 328 nodes at 1e-4
 and 1e-12 rad/s against 8125 and 7345 with `"fluid"`, with Im k within 5e-5 of the viscous solution.

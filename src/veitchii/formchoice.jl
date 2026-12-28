@@ -152,6 +152,17 @@ function viscous_pieces(fs, sol, Pt::Real, tol::Real)
 end
 
 """
+    model_share(fs, sol, P_total, viscous) -> Float64
+
+Model error that the form choice leaves in the solution `sol` of `fs`: the sum of the shear shares (`shear_shares`) of
+its auto pieces that are inviscid in `fs` and hold no radius of `viscous` (the pieces made viscous since).
+"""
+function model_share(fs, sol, Pt::Real, viscous)
+    sh = shear_shares(fs, sol, Pt)
+    return sum((s for (k, s) in sh if !any(x -> fs.pieces[k].lo <= x <= fs.pieces[k].hi, viscous)); init = 0.0)
+end
+
+"""
     FORMS
 
 Per output folder: every goal frequency of the latest grid and the midpoints of the auto pieces it solves in the

@@ -1483,6 +1483,28 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         end
     end
 
+    @testset "auto fluid class: the grid's error carries the model share, and a promotion is estimated again" begin
+        # drag 1e-3: the piece stays inviscid, and its share (2.9e-6, against a grid error of 3.2e-7) is in the error
+        mk3(ω; viscous = ()) = fluid_shell(ω, 1e-3, 50_000; cls = :auto, viscous = viscous)
+        forms = Dict{Float64,Vector{Float64}}()
+        _, ests, err = FC.adapt_nodes(mk3, [1e-3]; tol = 1e-3, passes = 1, checks = 1, forms = forms)
+        e = ests[1]; ms = FC.model_share(e.fs, e.sol, e.P, Float64[])
+        @test isempty(forms) && ms > 1e-6 && err ≈ FC.grid_error(ests) + ms
+        @test FC.model_share(e.fs, e.sol, e.P, [4.8e6]) == 0.0
+        # drag 1e-7: the first check makes the piece viscous, so its estimates (of the inviscid form, error 2e-8)
+        # do not end the checks; the returned estimate is of the viscous form
+        mk7(ω; viscous = ()) = fluid_shell(ω, 1e-7, 50_000; cls = :auto, viscous = viscous)
+        forms = Dict{Float64,Vector{Float64}}()
+        _, ests, err = FC.adapt_nodes(mk7, [1e-3]; tol = 0.1, passes = 0, checks = 1, forms = forms)
+        @test length(forms[1e-3]) == 1 && ests[1].fs.pieces[1].cls === :fluid
+        @test err ≈ FC.grid_error(ests)
+        # without auto pieces `forms` changes nothing (here a check that does not stop at the tolerance gives 33 nodes)
+        mki(ω; viscous = ()) = fluid_shell(ω, 1e-5, 50_000; ρb = 5500.0, ρt = 4500.0)
+        a1 = FC.adapt_nodes(mki, [1e-6]; tol = 1e-3, passes = 1, checks = 2)
+        a2 = FC.adapt_nodes(mki, [1e-6]; tol = 1e-3, passes = 1, checks = 2, forms = Dict{Float64,Vector{Float64}}())
+        @test a1[1] == a2[1] && a1[3] == a2[3]
+    end
+
     @testset "static response: equilibrium tide of a fluid column" begin
         # Clairaut-Radau on the same profile, a different equation: r η' = n(n+1) - 6 (ρ/ρ̄)(η+1) - η(η-1), η = n - 2
         # in the uniform core, k = (n+1-η(R)) / (n+η(R)); RK4 with 64 steps per knot interval (converged to 1e-14)

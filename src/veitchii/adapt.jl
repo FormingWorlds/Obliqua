@@ -372,7 +372,9 @@ estimate, at most `checks` times; the estimates and `err` are then those of the 
 before the last pass, and `err` is NaN). `forms` (a Dict, filled in place) decides the form of auto fluid pieces per
 frequency: they start algebraic (inviscid) or as `forms[ω]` gives, and every estimate makes viscous the pieces whose
 shear share is above the budget (`promote_forms!`; `make_fs(ω; viscous)` then builds the specification); without it
-they stay algebraic. Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to
+they stay algebraic. With `forms`, `err` adds the largest model error the choice leaves (`model_share`, at most
+`MODEL_SHARE * tol`), a check refines to `tol` less that error, and a check whose estimates predate a promotion does
+not end the checks. Keyword arguments go to `target_sizes` (`goal`, `p`, `hmin`, `hmax`) and to
 `face_error_estimate`.
 """
 function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = nothing, p::Real = 4,
@@ -388,6 +390,13 @@ function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = no
         auto && promote_forms!(fss, ωs, e, length(chains), forms, make_fs, tol)
         return e
     end
+    # the model error of the auto pieces left inviscid, largest over the estimates (zero without `forms`)
+    function model_error(ests)
+        auto || return 0.0
+        nc = length(chains)
+        return maximum(model_share(ests[(j-1)*nc+q].fs, ests[(j-1)*nc+q].sol, ests[(j-1)*nc+q].P,
+                                   get(forms, ω, Float64[])) for (j, ω) in enumerate(ωs) for q in 1:nc)
+    end
     # the radii where the motion's coefficients jump or a fast scale vanishes are nodes
     keep = vcat(Float64.(keep), singular_points(fss[1]))
     radii = vcat(start === nothing ? copy(fss[1].grid.r) : collect(Float64, start), keep)
@@ -396,8 +405,8 @@ function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = no
     estimate(x) = [face_error_estimate(with_nodes(fs, x); chain = ch, kwargs...) for fs in fss for ch in chains]
     # one size function over the whole column, nodes placed between the kept radii (no slivers next to them); every
     # frequency adds its own breakpoints in with_nodes
-    function new_radii(ests, extra = ())
-        sizes = [[target_sizes(e; tol = tol, p = p, hmin = hmin, hmax = hmax, goal = goal, edges = edges,
+    function new_radii(ests, extra = (); tol_t = tol)
+        sizes = [[target_sizes(e; tol = tol_t, p = p, hmin = hmin, hmax = hmax, goal = goal, edges = edges,
                                layer_floor = layer_floor, layer_tol = layer_tol) for e in ests]; collect(extra)]
         return reduce(vcat, [nodes_from_sizes(cuts[q], cuts[q+1], sizes; min_cells = min_cells)
                              for q in 1:length(cuts)-1])
@@ -410,12 +419,15 @@ function adapt_nodes(make_fs, ωs; tol::Real = 1e-3, passes::Int = 3, start = no
     err = NaN
     for c in 0:checks
         checks == 0 && break
+        f0 = auto ? deepcopy(forms) : nothing
         ests = estimate_forms(radii)
-        err = grid_error(ests; goal = goal, edges = edges, layer_floor = layer_floor)
-        (err <= tol || c == checks) && break
+        me = model_error(ests)
+        err = grid_error(ests; goal = goal, edges = edges, layer_floor = layer_floor) + me
+        stale = auto && forms != f0
+        ((err <= tol && !stale) || c == checks) && break
         # refine only: the current cell sizes bound the new ones
         x = sort(unique(radii))
-        radii = new_radii(ests, ([(x[i], x[i+1], x[i+1] - x[i]) for i in 1:length(x)-1],))
+        radii = new_radii(ests, ([(x[i], x[i+1], x[i+1] - x[i]) for i in 1:length(x)-1],); tol_t = tol - me)
     end
     # nodes_from_sizes returns both ends of every interval between kept radii: list each radius once
     return sort(unique(radii)), ests, err
