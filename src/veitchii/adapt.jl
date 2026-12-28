@@ -174,8 +174,7 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     function red(j)
         emb2[j] === nothing && return zp[j]
         slow = sd2.slow[j]
-        fg2.types[j] === :inviscid && return inviscid_tocell(zp[j], inviscid_coeffs(fs2.mat[j], fs2.scales)[3])[slow]
-        return zp[j][slow]
+        return tocell(point_vars(fg2.types[j], fs2.mat[j], ch, fs2.scales), zp[j])[slow]
     end
     yp = reduce(vcat, [red(j) for j in 1:N2])
     # residual of the prolonged solution, per gap of the halved grid, weighted by the adjoint

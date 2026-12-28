@@ -252,9 +252,10 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
         push!(Bts, ComplexF64[0 1]); push!(bts, ComplexF64[0])
     end
     B1, Btop = single(ch) ? (Bs[1], Bts[1]) : (blockdiag(Bs), blockdiag(Bts))
-    # an inviscid end node stores D in the slot of X
-    t[1] === :inviscid && (B1 = node_rows!(copy(B1), fs.mat[1], ch, sc))
-    t[N] === :inviscid && (Btop = node_rows!(copy(Btop), fs.mat[N], ch, sc))
+    # rows on the stored states of the end nodes (an inviscid node stores D in the slot of X)
+    v1, vN = point_vars(t[1], fs.mat[1], ch, sc), point_vars(t[N], fs.mat[N], ch, sc)
+    v1.nb > 0 && (B1 = stored_rows!(v1, copy(B1)))
+    vN.nb > 0 && (Btop = stored_rows!(vN, copy(Btop)))
     single(ch) && return B1, infos[1], Btop, bts[1]
     return B1, infos, Btop, reduce(vcat, bts)
 end
@@ -264,12 +265,8 @@ function gap_link_rows(fs, i::Int, ch::Chain)
     fg = fs.grid; t = fg.types
     pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
     Cu, Du, Cl, Dl = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
-    if t[i] === :inviscid
-        node_rows!(Cu, fs.mat[i], ch, fs.scales); node_rows!(Cl, fs.mat[i], ch, fs.scales)
-    end
-    if t[i+1] === :inviscid
-        node_rows!(Du, fs.mat[i+1], ch, fs.scales); node_rows!(Dl, fs.mat[i+1], ch, fs.scales)
-    end
+    va, vb = point_vars(t[i], fs.mat[i], ch, fs.scales), point_vars(t[i+1], fs.mat[i+1], ch, fs.scales)
+    stored_rows!(va, Cu); stored_rows!(va, Cl); stored_rows!(vb, Du); stored_rows!(vb, Dl)
     return Cu, Du, Cl, Dl
 end
 
@@ -292,7 +289,7 @@ function face_states(fs, z, n = 2; tang = nothing)
     ys = [zeros(ComplexF64, 8, N) for _ in 1:K]; ws = [zeros(ComplexF64, N) for _ in 1:K]
     for i in 1:N
         sl = node_slots(t[i]); Mb = length(sl)
-        zi = t[i] === :inviscid ? inviscid_physical(z[i], fs.mat[i], ch, sc) : z[i]
+        zi = physical(point_vars(t[i], fs.mat[i], ch, sc), z[i])
         # physical = Sd * non-dimensional, in the standard order
         for b in 1:K, (j, s) in enumerate(sl)
             ys[b][std_of[s], i] = Sd[std_of[s]] * zi[(b-1)*Mb+j]

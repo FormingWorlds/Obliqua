@@ -25,8 +25,9 @@ struct InviscidCell <: GapCell end
 """
     SlavedCell
 
-Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow`), with the slaving maps (`Ha`, `Hm`,
-`Hb`) and reduced matrices (`Ba`, `Bm`, `Bb`) of the cell at a, m and b, class `cls` and non-dimensional size `h`.
+Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow` of the cell variables), with the
+slaving maps (`Ha`, `Hm`, `Hb`) and reduced matrices (`Ba`, `Bm`, `Bb`) of the cell at a, m and b, class `cls`,
+non-dimensional size `h` and the change of variables at a, m and b (`vars`, `PointVars`).
 """
 struct SlavedCell <: GapCell
     cls::Symbol
@@ -39,13 +40,15 @@ struct SlavedCell <: GapCell
     Ba::Matrix{ComplexF64}
     Bm::Matrix{ComplexF64}
     Bb::Matrix{ComplexF64}
+    vars::NTuple{3,PointVars}
 end
 
 """
     EndCell
 
 Cell between a slaved node and a full one (`decoupled_cell`): the slaved cell's data, the reduced matrices at a, m and
-b (`Ba`, `Bm`, `Bb`) and the end layer of each full node (`ea`, `eb`; `nothing` at a slaved node, `end_layer`).
+b (`Ba`, `Bm`, `Bb`), the end layer of each full node (`ea`, `eb`; `nothing` at a slaved node, `end_layer`) and the
+change of variables at a, m and b (`vars`).
 """
 struct EndCell{EA,EB} <: GapCell
     cls::Symbol
@@ -60,18 +63,7 @@ struct EndCell{EA,EB} <: GapCell
     Bb::Matrix{ComplexF64}
     ea::EA
     eb::EB
-end
-
-"Cell between two slaved inviscid nodes: the slaved cell's data `s` and c = 4 pi G rho at a, m, b (Psi~ = Psi + c U)."
-struct InvSlavedCell <: GapCell
-    s::SlavedCell
-    c::NTuple{3,Float64}
-end
-
-"Inviscid end cell (`decoupled_cell` on the cell variables): the end cell's data `e` and c = 4 pi G rho at a, m and b."
-struct InvEndCell{E<:EndCell} <: GapCell
-    e::E
-    c::NTuple{3,Float64}
+    vars::NTuple{3,PointVars}
 end
 
 """
@@ -91,13 +83,11 @@ end
 cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     inviscid_cell_heating(fs, sol, i, ch, ω)
 cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    c.cls === :inviscid ? inviscid_slaved_heating(fs, sol, i, c, as_chain(ch), ω) :
     slaved_cell_heating(fs, sol, i, c, ch, ω; T = T)
 cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    c.cls === :inviscid ? inviscid_end_heating(fs, sol, i, c, as_chain(ch), ω) :
     decoupled_cell_heating(fs, sol, i, c, ch, ω; T = T)
-cell_heating(c::InvSlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
-    inviscid_slaved_heating(fs, sol, i, c, as_chain(ch), ω)
-cell_heating(c::InvEndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
-    inviscid_end_heating(fs, sol, i, c, as_chain(ch), ω)
 
 """
     cell_stage(c, fs, sol, i, ch) -> non-dimensional full state
@@ -109,8 +99,6 @@ cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch; scratch = noth
 cell_stage(::InviscidCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_stage(fs, sol, i, ch; scratch = scratch)
 cell_stage(c::SlavedCell, fs, sol, i::Int, ch; scratch = nothing) = slaved_stage(sol, i, c)
 cell_stage(c::EndCell, fs, sol, i::Int, ch; scratch = nothing) = decoupled_stage(sol, i, c)
-cell_stage(c::InvSlavedCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_slaved_stage(sol, i, c)
-cell_stage(c::InvEndCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_end_stage(sol, i, c)
 
 """
     cell_cost(c, fitted_cost) -> Float64

@@ -9,30 +9,6 @@
 # variables; the cells use the density slope of their own quadratic. The zeros of N² inside knot intervals are bridged
 # (turning.jl).
 
-# stored state (U, Phi, D, Psi) <-> cell variables (U, Phi, D, Psi~ = Psi + c U), c = 4 pi G rho of the point
-function inviscid_tocell(z::AbstractVector, c::Real)
-    y = Vector{ComplexF64}(z)
-    for b in 1:length(z)÷4
-        o = 4(b - 1); y[o+4] += c * y[o+1]
-    end
-    return y
-end
-function inviscid_tostored(z::AbstractVector, c::Real)
-    y = Vector{ComplexF64}(z)
-    for b in 1:length(z)÷4
-        o = 4(b - 1); y[o+4] -= c * y[o+1]
-    end
-    return y
-end
-# embedding of a slaved inviscid node: reduced cell variables (Phi, Psi~) -> full stored state
-function inviscid_embedding(H::AbstractMatrix, ss::SlaveSpec, c::Real)
-    E = embedding(H, ss.slow, ss.fast)
-    for b in 1:size(E, 1)÷4
-        o = 4(b - 1); E[o+4, :] .-= c .* E[o+1, :]
-    end
-    return E
-end
-
 # cell-variable matrix at node i with the mean chord slope of the density to its in-piece neighbours (equal on both
 # sides inside a knot interval), for the slaving decision at the node
 function inviscid_node_matrix(fs, A::Vector, i::Int, ch::Chain)
@@ -68,7 +44,7 @@ end
     inviscid_cell_slaving(fs, A, i, ch, ss, bridges, opt; scr=nothing) -> NamedTuple
 
 Slaving data of the inviscid cell i -> i+1: the points at a, m, b with the density slope of the cell's quadratic
-(`inviscid_cell_mats!`), the maps and reduced matrices there, `c` = 4 pi G rho at the three points and the
+(`inviscid_cell_mats!`), the maps and reduced matrices there, the change of variables `vars` at the three points and the
 convergence `conv` (`stretch_converge` with the options `opt` of `slave_options`, in the scratch `scr`). A cell
 within `opt.band` bridge half widths of a treated zero (`bridges`) takes each point's map and reduced matrix from
 `zero_point` (`pointwise`; `bridged` counts its points inside the bridge).
@@ -82,7 +58,8 @@ function inviscid_cell_slaving(fs, A::Vector, i::Int, ch::Chain, ss::SlaveSpec, 
     Aa = similar(Am); Ab = similar(Am)
     inviscid_cell_mats!(Aa, Am, Ab, fs, A, i, mtm, ch)
     pa, pm, pb = GPoint(Aa, ss), GPoint(Am, ss), GPoint(Ab, ss)
-    c = (inviscid_coeffs(fs.mat[i], sc)[3], inviscid_coeffs(mtm, sc)[3], inviscid_coeffs(fs.mat[i+1], sc)[3])
+    vars = (point_vars(:inviscid, fs.mat[i], ch, sc), point_vars(:inviscid, mtm, ch, sc),
+            point_vars(:inviscid, fs.mat[i+1], ch, sc))
     rr = (ra, rm, rb)
     zi = findfirst(zb -> zb.lo <= rm <= zb.hi && rb >= zb.r0 - max(opt.band, 1.0) * zb.w &&
                          ra <= zb.r0 + max(opt.band, 1.0) * zb.w, bridges)
@@ -90,13 +67,13 @@ function inviscid_cell_slaving(fs, A::Vector, i::Int, ch::Chain, ss::SlaveSpec, 
         zb = bridges[zi]
         ev = Tuple(zero_point(fs, zb, r, ch, ss, opt) for r in rr)
         return (Ha = ev[1][1], Ba = ev[1][2], Hm = ev[2][1], Bm = ev[2][2], Hb = ev[3][1], Bb = ev[3][2], h = h,
-                pa = pa, pm = pm, pb = pb, ss = ss, c = c, conv = maximum(e[3] for e in ev),
+                pa = pa, pm = pm, pb = pb, ss = ss, vars = vars, conv = maximum(e[3] for e in ev),
                 bridged = count(r -> abs(r - zb.r0) <= zb.w, rr), pointwise = true)
     end
     Hs, Bs, conv = stretch_converge((pa, pm, pb), (pa.H0, pm.H0, pb.H0), h, ss, opt; scr = scr)
     Ha, Hm, Hb = copy.(Hs); Ba, Bm, Bb = copy.(Bs)
-    return (Ha = Ha, Ba = Ba, Hm = Hm, Bm = Bm, Hb = Hb, Bb = Bb, h = h, pa = pa, pm = pm, pb = pb, ss = ss, c = c,
-            conv = conv, bridged = 0, pointwise = false)
+    return (Ha = Ha, Ba = Ba, Hm = Hm, Bm = Bm, Hb = Hb, Bb = Bb, h = h, pa = pa, pm = pm, pb = pb, ss = ss,
+            vars = vars, conv = conv, bridged = 0, pointwise = false)
 end
 
 # ---- heating and midpoint values of the slaved inviscid kinds
@@ -105,7 +82,7 @@ end
 function inviscid_densities(fs, z::AbstractVector, mt::MaterialAt, r::Real, ch::Chain, ω::Real)
     sc = fs.scales; Sd = sc.Sd; K = nblocks(ch)
     e = inviscid_parts(mt, r, fs.σ / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).E * z
-    y = inviscid_physical(z, mt, ch, sc)
+    y = physical(point_vars(:inviscid, mt, ch, sc), z)
     dr = 0.0; bu = 0.0
     for (b, l) in enumerate(ch.degrees)
         o = 4(b - 1); U = Sd[1] * z[o+1]; Vt = Sd[2] * e[b]; X = Sd[3] * y[o+3]
@@ -119,13 +96,12 @@ function inviscid_densities(fs, z::AbstractVector, mt::MaterialAt, r::Real, ch::
 end
 
 # the stored states of a slaved inviscid cell at a, m and b (the nodes rebuilt with the cell's own maps)
-function inviscid_slaved_states(sol, i::Int, c::InvSlavedCell)
-    s = c.s
-    xa = inviscid_tocell(sol.z[i], c.c[1])[s.slow]; xb = inviscid_tocell(sol.z[i+1], c.c[3])[s.slow]
+function inviscid_slaved_states(sol, i::Int, s::SlavedCell)
+    va, vm, vb = s.vars
+    xa = tocell(va, sol.z[i])[s.slow]; xb = tocell(vb, sol.z[i+1])[s.slow]
     xm = 0.5 .* (xa .+ xb) .+ (s.h / 8) .* (s.Ba * xa .- s.Bb * xb)
-    return (inviscid_tostored(embed_state(s.Ha, xa, s.slow, s.fast), c.c[1]),
-            inviscid_tostored(embed_state(s.Hm, xm, s.slow, s.fast), c.c[2]),
-            inviscid_tostored(embed_state(s.Hb, xb, s.slow, s.fast), c.c[3]))
+    return (tostored(va, embed_state(s.Ha, xa, s.slow, s.fast)), tostored(vm, embed_state(s.Hm, xm, s.slow, s.fast)),
+            tostored(vb, embed_state(s.Hb, xb, s.slow, s.fast)))
 end
 
 """
@@ -134,7 +110,7 @@ end
 Heating channels of a slaved inviscid cell: Simpson's rule on the drag and bulk densities of the rebuilt states at
 a, m and b (the tangential motion from the map E of each point).
 """
-function inviscid_slaved_heating(fs, sol, i::Int, c::InvSlavedCell, ch::Chain, ω::Real)
+function inviscid_slaved_heating(fs, sol, i::Int, c::SlavedCell, ch::Chain, ω::Real)
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
     mtm = material_at(fs.material, rm, fs.pieces[fs.grid.piece[i+1]])
     za, zm, zb = inviscid_slaved_states(sol, i, c)
@@ -146,9 +122,8 @@ function inviscid_slaved_heating(fs, sol, i::Int, c::InvSlavedCell, ch::Chain, �
 end
 
 # the nodes of an inviscid end cell in cell variables (the slaved one on the cell's own map)
-function inviscid_end_nodes(sol, i::Int, c::InvEndCell)
-    e = c.e
-    za = inviscid_tocell(sol.z[i], c.c[1]); zb = inviscid_tocell(sol.z[i+1], c.c[3])
+function inviscid_end_nodes(sol, i::Int, e::EndCell)
+    za = tocell(e.vars[1], sol.z[i]); zb = tocell(e.vars[3], sol.z[i+1])
     e.ea === nothing && (za = embed_state(e.Ha, za[e.slow], e.slow, e.fast))
     e.eb === nothing && (zb = embed_state(e.Hb, zb[e.slow], e.slow, e.fast))
     return za, zb
@@ -161,9 +136,9 @@ Heating channels of an inviscid end cell: the total from the energy flux through
 includes the layer at its full node; none below the first node, as `inviscid_cell_heating`), the bulk channel by the
 trapezoidal rule, the drag channel the rest.
 """
-function inviscid_end_heating(fs, sol, i::Int, c::InvEndCell, ch::Chain, ω::Real)
+function inviscid_end_heating(fs, sol, i::Int, c::EndCell, ch::Chain, ω::Real)
     za, zb = inviscid_end_nodes(sol, i, c)
-    sa, sb = inviscid_tostored(za, c.c[1]), inviscid_tostored(zb, c.c[3])
+    sa, sb = tostored(c.vars[1], za), tostored(c.vars[3], zb)
     Fa = i == 1 ? 0.0 : inviscid_flux(fs, i, sa, ch)
     total = inviscid_flux(fs, i + 1, sb, ch) - Fa
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]
@@ -171,8 +146,3 @@ function inviscid_end_heating(fs, sol, i::Int, c::InvEndCell, ch::Chain, ω::Rea
                   inviscid_densities(fs, sb, fs.mat[i+1], rb, ch, ω)[2]) * (rb - ra)
     return [0.0, bulk, 0.0, total - bulk]
 end
-
-inviscid_slaved_stage(sol, i::Int, c::InvSlavedCell) = inviscid_slaved_states(sol, i, c)[2]
-inviscid_end_stage(sol, i::Int, c::InvEndCell) =
-    inviscid_tostored(decoupled_stage((z = Dict(i => inviscid_tocell(sol.z[i], c.c[1]),
-                                                i + 1 => inviscid_tocell(sol.z[i+1], c.c[3])),), i, c.e), c.c[2])

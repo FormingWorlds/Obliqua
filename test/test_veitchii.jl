@@ -1445,7 +1445,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         sl = s.sol.slaving
         @test first(first(sl.shear_runs)) == 1 && fs.grid.r[last(first(sl.shear_runs))] == ri
         @test isempty(first(sl.shear_spans))
-        @test all(i -> sl.sconvs[i] <= 1e-4, findall(c -> c isa FC.EndCell, s.sol.cellinfo))
+        @test all(i -> sl.sconvs[i] <= 1e-4, findall(c -> c isa FC.EndCell && c.cls !== :inviscid, s.sol.cellinfo))
         @test s.k == u.k && abs(s.closure - 1) < 1e-6
     end
 

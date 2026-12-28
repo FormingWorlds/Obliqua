@@ -48,6 +48,7 @@ module Veitchii
     include("equations.jl")
     include("material.jl")
     include("grid.jl")
+    include("vars.jl")
     include("cells.jl")
     include("cellkinds.jl")
     include("chain.jl")

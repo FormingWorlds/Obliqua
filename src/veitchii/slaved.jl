@@ -468,7 +468,7 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
     Du = full_a ? vcat(on_b(du), zeros(ComplexF64, Fn - K, nb)) : on_b(du)
     Cl = full_b ? vcat(on_a(cl), zeros(ComplexF64, Fn - K, na)) : on_a(cl)
     Dl = full_b ? vcat(on_b(dl), eb.Fr) : on_b(dl)
-    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, ea, eb)
+    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, ea, eb, cd.vars)
     return Cu, Du, Cl, Dl, info
 end
 
@@ -787,10 +787,10 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
                 ci = icell(i); rd(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
                 out[i] = (Ha = H[a], Ba = rd(ci.pa, H[a]), Hm = H[mi], Bm = rd(ci.pm, H[mi]), Hb = H[b],
                           Bb = rd(ci.pb, H[b]), h = x[i+1] - x[i], pa = ci.pa, pm = ci.pm, pb = ci.pb, ss = ss,
-                          conv = change, c = ci.c, bridged = 0, pointwise = false)
+                          conv = change, vars = ci.vars, bridged = 0, pointwise = false)
             else
                 out[i] = (Ha = H[a], Ba = B[a], Hm = H[mi], Bm = B[mi], Hb = H[b], Bb = B[b], h = x[i+1] - x[i],
-                          pa = G[a], pm = G[mi], pb = G[b], ss = ss, conv = change)
+                          pa = G[a], pm = G[mi], pb = G[b], ss = ss, conv = change, vars = (NOVARS, NOVARS, NOVARS))
             end
         end
         return out
@@ -805,12 +805,12 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         ss = cd.ss; Mr = length(ss.slow)
         r = decoupled_cell(cd, cd.pa, cd.pm, cd.pb, ss, cd.h, view(P1, 1:Mr, 1:Mr), view(P2, 1:Mr, 1:Mr);
                            full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay)
-        (r === nothing || ss.cls !== :inviscid) && return r
-        # inviscid: the full node's columns act on its stored state
-        cu, du, cl, dl, info = r
-        slaved[i] || (cell_rows!(cu, fs.mat[i], ch, sc); cell_rows!(cl, fs.mat[i], ch, sc))
-        slaved[i+1] || (cell_rows!(du, fs.mat[i+1], ch, sc); cell_rows!(dl, fs.mat[i+1], ch, sc))
-        return cu, du, cl, dl, InvEndCell(info, cd.c)
+        r === nothing && return r
+        # the full node's columns act on its stored state
+        cu, du, cl, dl, _ = r
+        slaved[i] || (cell_rows!(cd.vars[1], cu); cell_rows!(cd.vars[1], cl))
+        slaved[i+1] || (cell_rows!(cd.vars[3], du); cell_rows!(cd.vars[3], dl))
+        return r
     end
     # end cells; a failure releases its slaved node, and the end cells of a range that changed are redone (its maps
     # change with it). Every slaved range has two end cells, so this also computes the maps of every range
@@ -885,12 +885,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr); work = work)
-            sc_ = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb)
-            if ss.cls === :inviscid
-                cellinfo[i] = InvSlavedCell(sc_, cd.c)
-            else
-                cellinfo[i] = sc_
-            end
+            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, cd.vars)
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
@@ -910,7 +905,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     end
     for i in 1:N
         (slaved[i] && isinv(i)) &&
-            (emb[i] = inviscid_embedding(embH[i], specs[:inviscid], inviscid_coeffs(fs.mat[i], sc)[3]))
+            (emb[i] = stored_embedding!(point_vars(:inviscid, fs.mat[i], ch, sc),
+                                        embedding(embH[i], specs[:inviscid].slow, specs[:inviscid].fast)))
     end
     qsh = [isshear(t[first(r)]) for r in qruns]
     tick!(timer, :cells, t0)
@@ -1064,13 +1060,14 @@ end
 """
     decoupled_stage(sol, i, inf) -> non-dimensional full state
 
-Value of the decoupled cell i at its midpoint: the Hermite-Simpson stage value of x^ on the slow manifold, plus each
-layer of a full node at half the cell (fibre map M of that node, H of the midpoint).
+Value of the decoupled cell i at its midpoint (stored state): the Hermite-Simpson stage value of x^ on the slow
+manifold, plus each layer of a full node at half the cell (fibre map M of that node, H of the midpoint), formed in the
+cell variables (`inf.vars`).
 """
 function decoupled_stage(sol, i::Int, inf)
     slow, fast = inf.slow, inf.fast; h = inf.h
-    xa, zta = decoupled_node(sol.z[i], inf.ea, slow, fast)
-    xb, ztb = decoupled_node(sol.z[i+1], inf.eb, slow, fast)
+    xa, zta = decoupled_node(tocell(inf.vars[1], sol.z[i]), inf.ea, slow, fast)
+    xb, ztb = decoupled_node(tocell(inf.vars[3], sol.z[i+1]), inf.eb, slow, fast)
     xm = 0.5 .* (xa .+ xb) .+ (h / 8) .* (inf.Ba * xa .- inf.Bb * xb)
     z = embed_state(inf.Hm, xm, slow, fast)
     for (e, zt, sg) in ((inf.ea, zta, 1), (inf.eb, ztb, -1))
@@ -1079,16 +1076,17 @@ function decoupled_stage(sol, i::Int, inf)
         Mw = e.M * w
         z[slow] .+= Mw; z[fast] .+= w .+ inf.Hm * Mw          # x = x^ + M z~, z = H x + z~
     end
-    return z
+    return tostored(inf.vars[2], z)
 end
 
 """
     slaved_stage(sol, i, inf) -> non-dimensional full state
 
-Value of the slaved cell i at its midpoint: Hermite-Simpson stage value of x, embedded with the midpoint map.
+Value of the slaved cell i at its midpoint (stored state): Hermite-Simpson stage value of x, embedded with the
+midpoint map, formed in the cell variables (`inf.vars`).
 """
 function slaved_stage(sol, i::Int, inf)
-    xa = sol.z[i][inf.slow]; xb = sol.z[i+1][inf.slow]
+    xa = tocell(inf.vars[1], sol.z[i])[inf.slow]; xb = tocell(inf.vars[3], sol.z[i+1])[inf.slow]
     xm = 0.5 .* (xa .+ xb) .+ (inf.h / 8) .* (inf.Ba * xa .- inf.Bb * xb)
-    return embed_state(inf.Hm, xm, inf.slow, inf.fast)
+    return tostored(inf.vars[2], embed_state(inf.Hm, xm, inf.slow, inf.fast))
 end

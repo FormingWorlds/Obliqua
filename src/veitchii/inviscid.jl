@@ -153,41 +153,6 @@ function add_density_slope!(A::AbstractMatrix, ρp::Real, mt::MaterialAt, ch::Ch
     return A
 end
 
-# rows R acting on (U, Phi, X, Psi) of every spheroidal block, rewritten in place to act on the stored state
-# (U, Phi, D, Psi): R T with X = a U - ρ Phi - D
-function node_rows!(R::AbstractMatrix, mt::MaterialAt, ch::Chain, sc::Scales; offset::Int = 0)
-    ρ, a, _ = inviscid_coeffs(mt, sc)
-    for b in 1:nblocks(ch)
-        o = offset + 4(b - 1)
-        @views R[:, o+1] .+= a .* R[:, o+3]
-        @views R[:, o+2] .-= ρ .* R[:, o+3]
-        @views R[:, o+3] .*= -1
-    end
-    return R
-end
-
-# rows R acting on the cell variables (U, Phi, D, Psi~), rewritten in place to act on the stored state: R S with
-# Psi~ = Psi + c U
-function cell_rows!(R::AbstractMatrix, mt::MaterialAt, ch::Chain, sc::Scales)
-    _, _, c = inviscid_coeffs(mt, sc)
-    for b in 1:nblocks(ch)
-        o = 4(b - 1)
-        @views R[:, o+1] .+= c .* R[:, o+4]
-    end
-    return R
-end
-
-# (U, Phi, X, Psi) of every spheroidal block from the stored state z of an inviscid node of material mt
-function inviscid_physical(z::AbstractVector, mt::MaterialAt, ch::Chain, sc::Scales)
-    ρ, a, _ = inviscid_coeffs(mt, sc)
-    y = copy(z)
-    for b in 1:nblocks(ch)
-        o = 4(b - 1)
-        y[o+3] = a * z[o+1] - ρ * z[o+2] - z[o+3]
-    end
-    return y
-end
-
 # non-dimensional tangential motion (V per spheroidal, then W per toroidal degree) at inviscid node i of state z
 function inviscid_tangential(fs, i::Int, z::AbstractVector, ch::Chain; scratch = nothing)
     args = (fs.mat[i], fs.grid.r[i], fs.σ / fs.scales.ω0, ch, fs.scales)
@@ -238,7 +203,7 @@ function inviscid_cell_heating(fs, sol, i::Int, n, ω::Real)
     total = inviscid_flux(fs, sol, i + 1, ch) - Fa
     bulk = 0.0
     for (j, mt, r) in ((i, fs.mat[i], ra), (i + 1, fs.mat[i+1], rb))
-        y = inviscid_physical(sol.z[j], mt, ch, fs.scales)
+        y = physical(point_vars(:inviscid, mt, ch, fs.scales), sol.z[j])
         for b in 1:K
             ev = Sd[3] * y[4(b-1)+3] / mt.Ks
             bulk += 0.5 * (rb - ra) * r^2 * 0.5 * ω * imag(mt.Ks) * abs2(ev)
@@ -274,8 +239,8 @@ function inviscid_cell_rows(fs, A::Vector, i::Int, Am::AbstractMatrix, ch::Chain
     Aa = wmat(work, M, M); Ab = wmat(work, M, M)
     h = inviscid_cell_mats!(Aa, Am, Ab, fs, A, i, mtm, ch)
     Cu, Du, Cl, Dl = simpson_rows(Aa, Am, Ab, h, block_layout(:inviscid, ch).upper, P1, P2; work = work)
-    cell_rows!(Cu, fs.mat[i], ch, fs.scales); cell_rows!(Cl, fs.mat[i], ch, fs.scales)
-    cell_rows!(Du, fs.mat[i+1], ch, fs.scales); cell_rows!(Dl, fs.mat[i+1], ch, fs.scales)
+    va, vb = point_vars(:inviscid, fs.mat[i], ch, fs.scales), point_vars(:inviscid, fs.mat[i+1], ch, fs.scales)
+    cell_rows!(va, Cu); cell_rows!(va, Cl); cell_rows!(vb, Du); cell_rows!(vb, Dl)
     return Cu, Du, Cl, Dl
 end
 
@@ -289,8 +254,8 @@ function inviscid_trapezoid_rows(fs, A::Vector, i::Int, ch::Chain; work = nothin
     Aa .= A[i]; Ab .= A[i+1]
     add_density_slope!(Aa, ρp, mta, ch, sc); add_density_slope!(Ab, ρp, mtb, ch, sc)
     Cu, Du, Cl, Dl = trapezoid_rows(Aa, Ab, h, block_layout(:inviscid, ch).upper; work = work)
-    cell_rows!(Cu, mta, ch, sc); cell_rows!(Cl, mta, ch, sc)
-    cell_rows!(Du, mtb, ch, sc); cell_rows!(Dl, mtb, ch, sc)
+    va, vb = point_vars(:inviscid, mta, ch, sc), point_vars(:inviscid, mtb, ch, sc)
+    cell_rows!(va, Cu); cell_rows!(va, Cl); cell_rows!(vb, Du); cell_rows!(vb, Dl)
     return Cu, Du, Cl, Dl
 end
 
