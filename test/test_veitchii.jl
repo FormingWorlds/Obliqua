@@ -1449,6 +1449,17 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test s.k == u.k && abs(s.closure - 1) < 1e-6
     end
 
+    @testset "slaved fluid shell: end cells from the node pass carry the identity change of variables" begin
+        # stratified viscous shell at 1e-6 rad/s: its decoupled end cells take their slaving data from the node pass;
+        # the same shell without slaving on a 4x finer grid is the reference (measured 9.8e-5 apart, closure 1.6e-4)
+        fs = fluid_shell(1e-6, 1e-5, 5_000; ρb = 5500.0, ρt = 4500.0, cls = :fluid)
+        s = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :inviscid, :fluid, :solid))
+        f = FC.face_solve_column(fluid_shell(1e-6, 1e-5, 1_250; ρb = 5500.0, ρt = 4500.0, cls = :fluid); n = 2,
+                                 cell_rule = :slaved)
+        @test count(c -> c isa FC.EndCell, s.sol.cellinfo) == 2 && abs(s.closure - 1) < 1e-3
+        @test abs(imag(s.k) - imag(f.k)) / abs(imag(f.k)) < 1e-3
+    end
+
     @testset "static response: equilibrium tide of a fluid column" begin
         # Clairaut-Radau on the same profile, a different equation: r η' = n(n+1) - 6 (ρ/ρ̄)(η+1) - η(η-1), η = n - 2
         # in the uniform core, k = (n+1-η(R)) / (n+η(R)); RK4 with 64 steps per knot interval (converged to 1e-14)

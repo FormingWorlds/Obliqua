@@ -634,14 +634,15 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
             Hm = fstep(pm, pm.H0, sb.D[2]; out = wmat(work, Fn, Mr), scratch = sb.HA)
             B(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
             all(isfinite, Hm) && return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb),
-                                         h = h, pa = pa, pm = pm, pb = pb, ss = ss, conv = 0.0)
+                                         h = h, pa = pa, pm = pm, pb = pb, ss = ss, conv = 0.0,
+                                         vars = (NOVARS, NOVARS, NOVARS))
         end
         # iterated until its reduced matrices settle; their change is the cell's test
         (Ha, Hm, Hb), Bn, conv = stretch_converge((pa, pm, pb), (pa.H0, pm.H0, pb.H0), h, ss, opt; scr = sb)
         Ha, Hm, Hb = (copyto!(wmat(work, Fn, Mr), X) for X in (Ha, Hm, Hb))
         Ba, Bm, Bb = (copyto!(wmat(work, Mr, Mr), X) for X in Bn)
         return (Ha = Ha, Ba = Ba, Hm = Hm, Bm = Bm, Hb = Hb, Bb = Bb, h = h, pa = pa, pm = pm, pb = pb, ss = ss,
-                conv = conv)
+                conv = conv, vars = (NOVARS, NOVARS, NOVARS))
     end
     # each cell's slaving data once (end cells may be written more than once)
     scache = Dict{Int,Any}()
