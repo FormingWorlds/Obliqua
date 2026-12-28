@@ -14,9 +14,29 @@
 Zeros of N² (of Q = ρ' + ρ² g / Re K, ρ' the chord slope of the density over the knot interval) strictly inside the
 knot intervals of the inviscid pieces of the column material `m`: radius `r0` [m], interval `lo`, `hi` [m], piece
 index `piece` and non-dimensional density slope `slope`. `ns` samples per interval, each sign change refined by
-bisection to 1e-7 m.
+bisection to 1e-7 m. Q does not depend on the frequency: the zeros are kept (`ZEROS`) for the profile, bulk moduli,
+pieces and scales they were found for, and a material equal in these gets the same zeros without the scan.
 """
 function inviscid_zeros(m::ColumnMaterial, pieces, sc::Scales; ns::Int = 4000)
+    key = (ntuple(i -> getfield(m.p, i), fieldcount(LayerProfile)), m.κc, m.κdc, Tuple(pieces),
+           (sc.R0, sc.ρ0, sc.g0, sc.μ0), ns)
+    z = lock(() -> get(ZEROS, key, nothing), ZEROS_LOCK)
+    z === nothing || return copy(z)
+    z = scan_zeros(m, pieces, sc, ns)
+    lock(ZEROS_LOCK) do
+        length(ZEROS) >= ZEROS_KEEP && empty!(ZEROS)
+        ZEROS[key] = z
+    end
+    return copy(z)
+end
+
+# zeros of N² of the latest materials (key: the inputs of Q, `inviscid_zeros`), at most ZEROS_KEEP
+const ZEROS = Dict{Any,Any}()
+const ZEROS_LOCK = ReentrantLock()
+const ZEROS_KEEP = 16
+
+# the scan of `inviscid_zeros`
+function scan_zeros(m::ColumnMaterial, pieces, sc::Scales, ns::Int)
     out = NamedTuple{(:r0, :lo, :hi, :piece, :slope),Tuple{Float64,Float64,Float64,Int,Float64}}[]
     for (j, P) in enumerate(pieces)
         P.cls === :inviscid || continue
