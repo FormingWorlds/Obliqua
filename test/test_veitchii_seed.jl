@@ -119,13 +119,13 @@ end
         end
         @test seed_rel(static_k(5e10, 1e11), love(5e10)) > 1e-3
 
-        # Maxwell sphere: k exact; the seed's own heating is not counted, so the energy closure falls short by about
-        # its share of the dissipation (measured -3.5e-6 at r0 = 0.01 R, -8.6e-2 at 0.3 R)
-        for (r0f, lo, hi) in ((0.01, 0.0, 1e-5), (0.3, 1e-2, 0.2))
+        # Maxwell sphere: k exact, and the energy closes with the seed's own heating (measured 2.6e-8 at r0 = 0.01 R and
+        # 1.3e-8 at 0.3 R; without the seed's heating it falls short by its share, 3.5e-6 and 8.6e-2)
+        for r0f in (0.01, 0.3)
             fs = seed_sphere(1e-5, r0f * SEED_R; μ = seed_maxwell(5e10, 1e17, 1e-5))
             c = SV.face_solve_column(fs; n = 2, cell_rule = :simpson)
             @test seed_rel(c.k, seed_exact(fs, "inertial")) < 1e-8 && imag(c.k) < 0
-            @test lo <= 1 - c.closure < hi
+            @test abs(1 - c.closure) < 1e-6
         end
 
         # inviscid fluid sphere (nearly incompressible): Kelvin modes k_n = 3 / (2(n-1)) / (1 - x^2), x = σ / ω_n;
