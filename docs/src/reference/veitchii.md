@@ -377,6 +377,8 @@ The first call in a Julia session includes about 45 s of compilation.
   rigidity |μ̃| ≈ σ η is small keeps the most nodes, as its shear layers thin as (σ η)^(1/2): the molten state, whose
   inner core has η = 5e14 Pa s, takes 842, 1390 and 4237 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
   nearly all in the inner core. The solid PREM and tutorial states take at most 125 nodes down to 1e-17 rad/s.
+  With rotation, the m = 0 chain of the molten state closes its energy to 6e-4 at 1e-12 rad/s and to 2e-4 at
+  1e-14 rad/s on these grids.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
@@ -385,8 +387,6 @@ The first call in a Julia session includes about 45 s of compilation.
   three). On a rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material
   profile puts k off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map
   per cell.
-- A rotating molten column with an m = 0 chain does not close its energy below about 1e-12 rad/s (closure off by 1.6e-3
-  at 1e-12 and by more than 0.1 below), with or without the slaving; the cause is not known.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks
