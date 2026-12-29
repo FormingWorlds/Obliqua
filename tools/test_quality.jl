@@ -146,6 +146,17 @@ const good = sample(pair)
     @test violations(sample("# rtol: coarse grid\n\n@test x ≈ y rtol=0.2\n$pair")) ==
           [("rtol", 5)]
 
+    for declaration in ("x = 1; const TIER = :slow", "const global TIER = :slow",
+                        "begin\nconst TIER::Symbol = :slow\nend")
+        @test violations("$declaration\n" * good) == [("tier", 1)]
+    end
+    @test violations(sample("macro h()\n$pair\nend")) == [("no_assertions", 2)]
+    @test isempty(violations(sample("@test x.enabled\n@test y ≈ 2")))
+    @test violations(sample("h(x; rtol=0.1) = x\n$pair")) == [("rtol", 3)]
+    @test violations(sample("let rtol=0.1\nx\nend\n$pair")) == [("rtol", 3)]
+    @test isempty(violations(sample("@test isapprox(x,y;rtol=true)\n$pair")))
+    @test isempty(violations(sample("@test .!isapprox.(x,y;rtol=0.5)\n$pair")))
+
     mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
         file = joinpath(dir, "test_case.jl")
