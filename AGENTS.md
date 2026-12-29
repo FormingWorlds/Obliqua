@@ -15,7 +15,10 @@ The checker counts assertions in the source. It inspects assertions in a helper,
 A check of type, presence, finiteness or sign alone gives little information about the result.
 Compare a nonzero float with `≈`. Avoid `||` in an assertion because either condition can hide a failure of the other.
 Explain a literal relative tolerance above 1% with a comment such as `# rtol: coarse grid error` on or just above the assertion or tolerance.
-This includes assignments to `rtol` and names such as `analytic_rtol`. The checker does not evaluate expressions.
+A reason can span consecutive comment lines. An inline reason can go on the first or last line of a multiline assertion.
+This rule covers literal defaults and assignments to `rtol` and names such as `analytic_rtol`.
+A negated comparison such as `!isapprox(x, y; rtol=0.1)` needs no reason because a larger tolerance makes it harder to pass.
+The checker does not evaluate expressions or resolve names.
 
 Each limit applies to the whole test directory. Use `--baseline` in place of `--check` to record lower counts in `tools/test_quality_baseline.json`.
 For a different suite, pass its directory and the path to its own JSON file.

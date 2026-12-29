@@ -7,11 +7,26 @@ const CHECKS = (Symbol("@test"), Symbol("@test_throws"), Symbol("@test_logs"),
 const RULES = ("tier", "name", "no_assertions", "single_assert", "weak_only",
                "float_eq_literal", "or", "rtol")
 
-"""Require a single top-level declaration on a line such as `const TIER = :unit`."""
+"""Collect constant tier declarations, including statements after a semicolon."""
+function tier_declarations!(decls, node)
+    if kind(node) in (K"toplevel", K"block", K"global")
+        for child in children(node)
+            tier_declarations!(decls, child)
+        end
+    elseif kind(node) == K"const"
+        binding = node[1]
+        kind(binding) == K"global" && (binding = binding[1])
+        name = binding[1]
+        kind(name) == K"::" && (name = name[1])
+        Expr(name) == :TIER && push!(decls, Expr(node))
+    end
+    return decls
+end
+
+"""Require one top-level tier and the exact line that the tier reader accepts."""
 function valid_tier(tree, lines)
     written = filter(contains(r"^\s*const\s+TIER\b"), lines)
-    declarations = [Expr(n) for n in children(tree) if kind(n) == K"const" &&
-                    kind(n[1]) == K"=" && Expr(n[1][1]) == :TIER]
+    declarations = tier_declarations!(Expr[], tree)
     return any(t -> declarations == [:(const TIER = $(QuoteNode(t)))] &&
                     written == ["const TIER = :$t"], TIERS)
 end
@@ -20,38 +35,67 @@ end
 unqualified(name) = Meta.isexpr(name, :.) && last(name.args) isa QuoteNode ?
                     last(name.args).value : name
 
+"""Read a function name without its module or broadcast prefix."""
+function operator(name)
+    name = unqualified(name)
+    return name isa Symbol ? Symbol(lstrip(String(name), '.')) : name
+end
+
+const PREDICATES = (:isa, :isnothing, :ismissing, :isempty, :haskey, :isfinite, :isnan, :isinf)
+const ORDER = (:<, :>, :<=, :>=, :≤, :≥)
+
 """Identify assertions that check only presence, type, finiteness or sign."""
 function weak(expr)
     expr isa Bool && return true
     expr isa Expr || return false
-    expr.head == :&& && return all(weak, expr.args)
-    expr.head == :block && return !isempty(expr.args) && weak(last(expr.args))
-    expr.head == :call || return false
-    op, args... = expr.args
-    op = unqualified(op)
-    op in (:isa, :isnothing, :isempty, :haskey, :isfinite) && return true
-    op in (:!, :all, :any) && length(args) == 1 && return weak(only(args))
-    length(args) == 2 || return false
-    sign = lstrip(string(op), '.') in ("<", ">", "<=", ">=", "≤", "≥")
-    return (sign && any(a -> a isa Real && iszero(a), args)) ||
-           (op in (:(===), :(!==), :(==), :(!=)) && :nothing in args)
+    args = expr.args
+    expr.head == :&& && return all(weak, args)
+    expr.head in (:block, :->) && return !isempty(args) && weak(last(args))
+    expr.head == :generator && return weak(first(args))
+    if expr.head == :comparison
+        return all(i -> args[i] in ORDER && any(isbound, (args[i-1], args[i+1])),
+                   2:2:length(args)-1)
+    end
+    expr.head in (:call, :.) || return false
+    expr.head == :. && !Meta.isexpr(last(args), :tuple) && return false
+    op = operator(first(args))
+    op in PREDICATES && return true
+    values = expr.head == :. ? last(args).args : args[2:end]
+    isempty(values) && return false
+    op == :! && return weak(first(values))
+    if op in (:all, :any)
+        pred = first(values)
+        return (length(values) > 1 && unqualified(pred) in PREDICATES) || weak(pred)
+    end
+    op in ORDER && return any(isbound, values)
+    return op in (:(===), :(!==), :(==), :(!=)) && any(values) do v
+        v in (:nothing, :missing) || (Meta.isexpr(v, :call) && unqualified(v.args[1]) == :typeof)
+    end
 end
+
+"""Match zero or infinity as a bound in a sign or finiteness check."""
+isbound(x) = x == :Inf || (x isa Real && !(x isa Bool) && iszero(x))
 
 """Find nonzero float literals in scalar, complex and array values."""
 function has_float(value)
     value isa AbstractFloat && return !iszero(value)
     value isa Expr || return false
-    if value.head in (:vect, :tuple, :hcat, :vcat, :row) ||
-       (value.head == :call && first(value.args) in (:+, :-, :*, :/))
-        return any(has_float, value.args)
+    args = value.args
+    if value.head == :call && operator(first(args)) == :fill
+        return length(args) > 1 && has_float(args[2])
     end
-    return false
+    literal = value.head in (:vect, :tuple, :(=), :hcat, :vcat, :row, :ncat, :nrow,
+                             :typed_hcat, :typed_vcat, :typed_ncat) ||
+              (value.head == :ref && unqualified(first(args)) in
+               (:Float16, :Float32, :Float64, :BigFloat, :ComplexF16, :ComplexF32, :ComplexF64)) ||
+              (value.head == :call && operator(first(args)) in (:+, :-, :*, :/))
+    return literal && any(has_float, args)
 end
 
 """Check only operands adjacent to an equality in a comparison chain."""
 function float_equality(expr)
     args = expr.args
-    equality(op) = unqualified(op) in (:(==), :(===), :isequal, Symbol(".=="), Symbol(".==="))
+    equality(op) = operator(op) in (:(==), :(===), :≡, :isequal)
     if expr.head == :comparison
         return any(i -> equality(args[i]) && (has_float(args[i-1]) || has_float(args[i+1])),
                    2:2:length(args)-1)
@@ -59,117 +103,153 @@ function float_equality(expr)
     return expr.head in (:call, :.) && equality(args[1]) && any(has_float, args[2:end])
 end
 
-"""Find lines covered by an inline or immediately preceding tolerance comment."""
+"""Accept an inline reason or a comment paragraph directly above the code."""
 function reason_lines(source)
     file = SourceFile(source)
+    lines = split(source, '\n')
     reasons = Set{Int}()
     for token in tokenize(source)
         kind(token) == K"Comment" || continue
-        occursin(r"^#\s*rtol:\s*\S", untokenize(token, source)) || continue
-        start = first(token.range)
-        line = source_line(file, start)
-        prev = findprev('\n', source, start)
-        prefix = SubString(source, isnothing(prev) ? 1 : prev+1, prevind(source, start))
-        push!(reasons, isempty(strip(prefix)) ? line+1 : line)
+        text = untokenize(token, source)
+        occursin(r"^#\s*rtol:\s*\S", text) || continue
+        line = source_line(file, first(token.range))
+        if lstrip(lines[line]) == text
+            line += 1
+            while line <= length(lines) && occursin(r"^\s*#(?![=])", lines[line])
+                line += 1
+            end
+        end
+        push!(reasons, line)
     end
     return reasons
 end
 
+"""Match literal relative tolerances in simple, chained and tuple assignments."""
+function loose_rtol(name, value)
+    Meta.isexpr(name, :(::)) && return loose_rtol(first(name.args), value)
+    if Meta.isexpr(value, :(=))
+        return loose_rtol(value.args...) || loose_rtol(name, last(value.args))
+    end
+    if Meta.isexpr(name, :tuple) && Meta.isexpr(value, :tuple)
+        return any(loose_rtol(k, v) for (k, v) in zip(name.args, value.args))
+    end
+    return name isa Symbol && occursin(r"(^|_)rtol$", String(name)) &&
+           value isa Real && !(value isa Bool) && value > 0.01
+end
+
 """Report unexplained literal tolerances on comparisons and named settings."""
-function tolerance!(issues, node, reasons, assertion=0)
-    name, value = Expr(node).args
-    name isa Symbol && occursin(r"(^|_)rtol$", String(name)) || return
+function tolerance!(issues, node, reasons, assertion_lines=())
     line = source_line(node)
-    if value isa Real && value > 0.01 && !(line in reasons || assertion in reasons)
+    if !(line in reasons) && !any(in(reasons), assertion_lines) && loose_rtol(Expr(node).args...)
         push!(issues, ("rtol", line))
     end
 end
 
+"""Check only direct keywords of this call or signature."""
+function keywords!(issues, node, reasons, assertion_lines=())
+    for arg in something(children(node), ())
+        if kind(arg) == K"parameters"
+            keywords!(issues, arg, reasons, assertion_lines)
+        elseif kind(arg) == K"="
+            tolerance!(issues, arg, reasons, assertion_lines)
+        end
+    end
+end
+
 """Inspect assertions, including nested comparisons but excluding solver keywords."""
-function inspect!(issues, node, reasons, line, negative=false, comparison=false)
+function inspect!(issues, node, reasons, assertion_lines, negated=false)
     k = kind(node)
     k == K"quote" && return
     k == K"macrocall" && unqualified(Expr(node[1])) in CHECKS && return
     if k in (K"call", K"dotcall", K"comparison")
         expr = Expr(node)
         float_equality(expr) && push!(issues, ("float_eq_literal", source_line(node)))
-        op = unqualified(first(expr.args))
-        negative = xor(negative, op in (:!, :≉))
-        comparison = op in (:isapprox, :≈, :≉)
+        if k != K"comparison"
+            op = operator(first(expr.args))
+            negated = xor(negated, op in (:!, :≉))
+            if !negated && op in (:isapprox, :≈, :≉)
+                keywords!(issues, node, reasons, assertion_lines)
+            end
+        end
     elseif k == K"||"
         push!(issues, ("or", source_line(node)))
-    elseif k == K"=" && comparison && !negative
-        tolerance!(issues, node, reasons, line)
     end
     for arg in something(children(node), ())
-        inspect!(issues, arg, reasons, line, negative, comparison)
+        inspect!(issues, arg, reasons, assertion_lines, negated)
     end
 end
 
 """Inspect a macro and count active assertions in the enclosing set."""
-function assertion!(issues, node, name, reasons, checks)
+function assertion!(issues, node, name, reasons, weak_flags)
     args = children(node)[2:end]
     isempty(args) && throw(ArgumentError("Empty $name at line $(source_line(node))"))
-    disabled = any(args) do arg
+    is_test = name == Symbol("@test")
+    disabled = is_test && any(args[2:end]) do arg
         kind(arg) == K"=" && Expr(arg[1]) in (:skip, :broken) && Expr(arg[2]) === true
     end
     disabled && return
-    test = name == Symbol("@test")
-    isnothing(checks) || push!(checks, test && weak(Expr(first(args))))
-    if test
-        line = source_line(node)
-        inspect!(issues, first(args), reasons, line)
-        expr = Expr(first(args))
-        if Meta.isexpr(expr, :call) && unqualified(first(expr.args)) in (:≈, Symbol(".≈"), :isapprox)
+    expr = Expr(first(args))
+    isnothing(weak_flags) || push!(weak_flags, is_test && weak(expr))
+    if is_test
+        last_line = source_line(JuliaSyntax.sourcefile(node), JuliaSyntax.last_byte(node))
+        assertion_lines = (source_line(node), last_line)
+        inspect!(issues, first(args), reasons, assertion_lines)
+        if Meta.isexpr(expr, :call) && operator(first(expr.args)) in (:≈, :isapprox)
             for arg in args[2:end]
-                kind(arg) == K"=" && tolerance!(issues, arg, reasons, line)
+                kind(arg) == K"=" && tolerance!(issues, arg, reasons, assertion_lines)
             end
         end
     end
     for arg in args
-        collect_tests!(issues, arg, reasons, checks)
+        collect_tests!(issues, arg, reasons, weak_flags)
     end
 end
 
-"""Check helper bodies separately and descend into wrapper macros."""
-function collect_tests!(issues, node, reasons, checks)
+"""
+Return the number of child sets and record which direct assertions are weak.
+Inside a definition, use `nothing` to inspect checks without counting them in the caller.
+"""
+function collect_tests!(issues, node, reasons, weak_flags)
     k = kind(node)
     k == K"quote" && return 0
-    k in (K"function", K"->") && (checks = nothing)
+    if k in (K"function", K"->", K"macro")
+        weak_flags = nothing
+        k == K"function" && keywords!(issues, node[1], reasons)
+    end
     if k == K"macrocall"
         name = unqualified(Expr(node[1]))
         if name == Symbol("@testset")
             check_set!(issues, node, reasons)
             return 1
         elseif name in CHECKS
-            assertion!(issues, node, name, reasons, checks)
+            assertion!(issues, node, name, reasons, weak_flags)
             return 0
         end
     end
     sets = 0
     for arg in something(children(node), ())
-        if k in (K"block", K"toplevel", K"const") && kind(arg) == K"="
+        if k in (K"block", K"toplevel", K"const", K"local", K"global") && kind(arg) == K"="
             tolerance!(issues, arg, reasons)
         end
-        sets += collect_tests!(issues, arg, reasons, checks)
+        sets += collect_tests!(issues, arg, reasons, weak_flags)
     end
-    return isnothing(checks) ? 0 : sets
+    return isnothing(weak_flags) ? 0 : sets
 end
 
 """Count direct assertions in the source, independently of calls and loop lengths."""
 function check_set!(issues, node, reasons)
     at_file_scope = kind(node) == K"toplevel"
-    checks = Bool[]
-    sets = collect_tests!(issues, at_file_scope ? node : last(children(node)), reasons, checks)
-    at_file_scope && isempty(checks) && sets > 0 && return
+    weak_flags = Bool[]
+    sets = collect_tests!(issues, at_file_scope ? node : last(children(node)), reasons, weak_flags)
+    at_file_scope && isempty(weak_flags) && sets > 0 && return
     line = at_file_scope ? 1 : source_line(node)
     named = !at_file_scope && any(children(node)[2:end-1]) do arg
         kind(arg) == K"string" && !isempty(strip(string(Expr(arg))))
     end
     named || push!(issues, ("name", line))
-    isempty(checks) && sets == 0 && push!(issues, ("no_assertions", line))
-    length(checks) == 1 && push!(issues, ("single_assert", line))
-    !isempty(checks) && all(checks) && push!(issues, ("weak_only", line))
+    isempty(weak_flags) && sets == 0 && push!(issues, ("no_assertions", line))
+    length(weak_flags) == 1 && push!(issues, ("single_assert", line))
+    !isempty(weak_flags) && all(weak_flags) && push!(issues, ("weak_only", line))
 end
 
 """Return (rule, line) pairs for a Julia source string."""
@@ -186,7 +266,7 @@ end
 function read_limits(path)
     isfile(path) || throw(ArgumentError("Missing $path. Create it with --baseline."))
     limits = JSON.parsefile(path)
-    limits isa AbstractDict && all(k in RULES && v isa Int && v >= 0 for (k, v) in limits) ||
+    limits isa AbstractDict && all(k in RULES && v isa Integer && !(v isa Bool) && v >= 0 for (k, v) in limits) ||
         throw(ArgumentError("Expected rule names and nonnegative integer counts in $path"))
     return limits
 end
@@ -201,7 +281,13 @@ function main(args)
     length(args) in (2, 3) && args[1] in ("--baseline", "--check") ||
         throw(ArgumentError("Expected --baseline or --check, test directory and optional JSON path"))
     mode, dir = args
-    path = get(args, 3, joinpath(@__DIR__, "test_quality_baseline.json"))
+    suite = joinpath(@__DIR__, "..", "test")
+    default = joinpath(@__DIR__, "test_quality_baseline.json")
+    path = get(args, 3, default)
+    if !samefile(dir, suite) && (length(args) == 2 ||
+        (mode == "--baseline" && (abspath(path) == default || samefile(path, default))))
+        throw(ArgumentError("Supply a separate JSON path for $dir"))
+    end
     files = [joinpath(root, f) for (root, _, names) in walkdir(dir)
              for f in names if occursin(r"^test_.*\.jl$", f)]
     isempty(files) && throw(ArgumentError("No test_*.jl files in $dir"))
@@ -217,7 +303,8 @@ function main(args)
         failed = false
         for rule in sort(collect(union(keys(counts), keys(limits))))
             count, limit = get(counts, rule, 0), get(limits, rule, 0)
-            status = count > limit ? " above limit" : ""
+            status = count > limit ? " above limit" :
+                     count < limit ? " below limit, use --baseline to lower it" : ""
             println("$rule: $count (limit $limit)$status")
             failed |= count > limit
         end

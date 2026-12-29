@@ -22,5 +22,15 @@ jobs:
         run: julia --project=tools -e 'using Pkg; Pkg.instantiate()'
       - name: Test the rules
         run: julia --project=tools tools/test_quality.jl
+      - name: Check the exit status for a test set without assertions
+        run: |
+          cases=$(mktemp -d)
+          printf '%s\n' 'const TIER = :unit' '@testset "empty" begin end' > "$cases/test_empty.jl"
+          echo '{}' > "$cases/limits.json"
+          status=0
+          julia --project=tools tools/check_test_quality.jl --check "$cases" "$cases/limits.json" > "$cases/result" || status=$?
+          cat "$cases/result"
+          test "$status" = 1
+          grep -Fx 'no_assertions: 1 (limit 0) above limit' "$cases/result"
       - name: Check the limits for each rule
         run: julia --project=tools tools/check_test_quality.jl --check test

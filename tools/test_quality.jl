@@ -131,12 +131,14 @@ const good = sample(pair)
           [("rtol", 4)]
     for body in ("use_rtol = true", "@test all(.!isapprox.(x,y;rtol=0.5))",
                  "@test isapprox(f(x;rtol=0.5), y)", "@test isapprox((rtol=0.5,), y)",
-                 "@test isapprox == f == (rtol=0.5,)",
+                 "@test isapprox == f < (rtol=0.5,)",
                  "# rtol: coarse grid\n# at the surface\n@test x ≈ y rtol=0.2",
                  "@test isapprox(x,y; # rtol: mesh\nrtol=0.2)",
                  "@test isapprox(x,y;\nrtol=0.2,\n) # rtol: mesh")
         @test isempty(violations(sample("$body\n$pair")))
     end
+    @test violations(sample("@test isapprox == f == (rtol=0.5,)\n$pair")) ==
+          [("float_eq_literal", 3)]
     @test isempty(violations(sample("@test (skip = true)\n@test x ≈ 1")))
     @test isempty(violations(sample("@test_nowarn (broken = true)\n@test x ≈ 1")))
     @test isempty(violations(sample("@test x ≈ 1 skip=cond\n@test y ≈ 2")))
