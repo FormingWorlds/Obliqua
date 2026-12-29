@@ -94,6 +94,12 @@ const good = sample(pair)
     @test violations(sample("#= grid =# @test x ≈ y rtol=0.2 # rtol: grid\n@test z ≈ y rtol=0.2")) ==
           [("rtol", 4)]
 
+    @test violations(good * "const TIER::Symbol = :slow\n") == [("tier", 1)]
+    @test violations(sample("@test x .≈ y rtol=0.1\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test all(isapprox.(x,y; rtol=0.1))\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test Base.isapprox(x,y; rtol=0.1)\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test @inbounds x[1] == 0.1\n$pair")) == [("float_eq_literal", 3)]
+
     mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
         file = joinpath(dir, "test_case.jl")
