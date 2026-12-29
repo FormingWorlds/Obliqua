@@ -275,8 +275,8 @@ Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s
 only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
 column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 135 to 1154 nodes from 1e-9 to
 1e-14 rad/s, and 139 to 1159 with the grid chains of `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by
-at most 4.3e-6 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
-negative spin moves it by 3.1e-3.
+at most 2.4e-5 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
+negative spin moves it by 6.3e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
 decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =
@@ -387,11 +387,11 @@ The first call in a Julia session includes about 45 s of compilation.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
-  see `slaved_gap_rows`), on stretches that split where a node or cell does not converge: this takes the grid of a mush
-  state at 1e-16 rad/s from 440 to 79 nodes at `grid_tol` 1e-3 (Im k within 5.6e-5 of the grid with its cells cut in
-  three). On a rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material
-  profile puts k off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map
-  per cell.
+  see `slaved_gap_rows`), on stretches that split where a node or cell does not converge. From the coarse start of
+  `column_grid` the mush test state at 1e-16 rad/s takes 141 nodes at `grid_tol` 1e-3 either way (Im k within 5.4e-5 of
+  the grid with its cells cut in three); from a 300 m / 3 km start the slaving took it from 440 to 79 nodes. On a
+  rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material profile puts k
+  off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map per cell.
   A viscous fluid left full does not converge near a resonance: the molten state with `fluid_class` and `buried_class`
   set to `"fluid"` closes its energy only to 1.7 at 1.17e-3 rad/s (degree 2, |k| = 2.2), on its grid and with its cells
   cut in three, and the grid log warns (estimated error 3.8e-2); with the fluid runs slaved it closes to 6e-5, and its
