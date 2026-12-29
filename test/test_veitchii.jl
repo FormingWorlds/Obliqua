@@ -1062,6 +1062,12 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test z[N][FC.node_slots(fs.grid.types[N]) .== FC.SΨ][1] * fs.scales.Sd[6] ≈ 5 / fs.grid.r[N] rtol = 1e-10
         @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt, bt)
         @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(4), B1, Cu, Du, Cl, Dl, Bt, bt)
+        # a block row that leaves a state of node 3 free raises with that node instead of returning Inf or NaN states
+        j = 3; Cz, Dz, Lz, Ez = map(x -> copy.(x), (Cu, Du, Cl, Dl))
+        foreach(X -> X[:, 2] .= 0, (Cz[j], Lz[j], Dz[j-1], Ez[j-1]))
+        @test z[j][2] != 0
+        e = try FC.henyey_pivot!(FC.PivotWork(6), B1, Cz, Dz, Lz, Ez, Bt, bt); nothing catch err; err end
+        @test e isa FC.SingularPivot && (e.node, e.state) == (j, 2)
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
     end
 

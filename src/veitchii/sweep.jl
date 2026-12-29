@@ -5,6 +5,21 @@
 # CMB), and the last block row holds the lower-half rows of gap N-1 and the surface rows B_N acting on node N (at R).
 # `henyey_pivot!` eliminates it node by node and solves back with the stored factors.
 
+"""
+    SingularPivot(node, state, r)
+
+A zero pivot in `henyey_pivot!`: the rows that involve node `node` (at radius `r` [m], NaN where not known) leave its
+state `state` undetermined, so the block system is singular there.
+"""
+struct SingularPivot <: Exception
+    node::Int
+    state::Int
+    r::Float64
+end
+Base.showerror(io::IO, e::SingularPivot) =
+    print(io, "singular block system: zero pivot at node $(e.node), state $(e.state)",
+          isnan(e.r) ? "" : ", r = $(e.r) m")
+
 # Block rows of the sweep: square (M_i rows for a node of M_i states) and at most Mmax states per node.
 function henyey_check(Mmax::Int, B1, Cu, Du, Cl, Dl, Bt, bt)
     N = length(Cu) + 1
@@ -69,7 +84,7 @@ pivot_Y(ws::PivotWork, i::Int, Mi::Int, Mn::Int) =
     henyey_pivot!(ws, B1, Cu, Du, Cl, Dl, Bt, bt) -> Vector of node states
 
 Node states of the block system (header of this file), eliminated with partial pivoting over every row that involves
-the current node: at node i the rows carried from node i-1 and the upper and lower rows of gap i (all of them act on z_i and
+the current node (a zero pivot raises `SingularPivot`): at node i the rows carried from node i-1 and the upper and lower rows of gap i (all of them act on z_i and
 z_{i+1} only) are stacked and factorised in the columns of z_i (LAPACK getrf); the M_i pivot rows give
 U_i z_i = -Y_i z_{i+1}, the other rows (as many as the lower rows of gap i) act on z_{i+1} alone and are carried on.
 These are the candidate pivot rows of a band LU with partial pivoting of the whole system, so the sweep is as stable
@@ -112,7 +127,8 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
             end
         end
         Tv = view(T, 1:m, 1:Mi); pv = view(ipiv, 1:Mi)
-        LAPACK.getrf!(Tv, pv; check = false)
+        info = LAPACK.getrf!(Tv, pv; check = false)[3]
+        info > 0 && throw(SingularPivot(i, info, NaN))
         # the same row interchanges on the columns of z_{i+1}
         @inbounds for k in 1:Mi
             p = pv[k]
@@ -155,7 +171,8 @@ function henyey_pivot!(ws::PivotWork, B1::AbstractMatrix, Cu::Vector, Du::Vector
         end
     end
     pv = view(ipiv, 1:MN)
-    LAPACK.getrf!(X, pv; check = false)
+    info = LAPACK.getrf!(X, pv; check = false)[3]
+    info > 0 && throw(SingularPivot(N, info, NaN))
     LAPACK.getrs!('N', X, pv, rhs)
     z = Vector{Vector{ComplexF64}}(undef, N)
     z[N] = rhs

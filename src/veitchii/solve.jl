@@ -378,7 +378,11 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     ew = pivot_work(work, N, Mmax)
-    z = henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
+    z = try
+        henyey_pivot!(ew, B1, Cu, Du, Cl, Dl, Bt, bt)
+    catch e
+        e isa SingularPivot ? throw(SingularPivot(e.node, e.state, fg.r[e.node])) : rethrow()
+    end
     note_storage!(:solve, arrays_bytes(A) + rows_bytes(Cu, Du, Cl, Dl) + elim_bytes(ew, Cu, Du) + arrays_bytes(z) +
                           sum(cell_bytes, cellinfo; init = 0))
     tick!(timer, :elimination, t0); t0 = time_ns()
