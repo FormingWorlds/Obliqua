@@ -171,13 +171,16 @@ const good = sample(pair)
         Base.include(sandbox, checker)
         limits = joinpath(dir, "test_quality_baseline.json")
         original = """{"tier":1}"""
-        write(limits, original)
         suite = mkdir(joinpath(dir, "other"))
         write(joinpath(suite, "test_case.jl"), good)
+        save(path) = Base.invokelatest(() -> sandbox.main(["--baseline", suite, path]))
+        @test_throws ArgumentError save(limits)
+        @test !ispath(limits)
+        write(limits, original)
         alias = joinpath(dir, "alias.json")
         symlink(limits, alias)
         for path in (limits, alias)
-            @test_throws ArgumentError Base.invokelatest(() -> sandbox.main(["--baseline", suite, path]))
+            @test_throws ArgumentError save(path)
             @test read(limits, String) == original
         end
     end
@@ -223,6 +226,8 @@ const good = sample(pair)
         write(nested, good)
         @test runcheck() == 0
 
+        driver = "@test x == 0.1 || y > 0\nrtol = 0.1"
+        @test violations(driver; filename="runtests.jl") == [("rtol", 2)]
         runner = joinpath(dir, "runtests.jl")
         write(runner, "rtol = 1e-3")
         @test runcheck() == 0
