@@ -356,6 +356,24 @@ function grid_error(ests; goal = (:k, :imk, :heat), edges = nothing, layer_floor
     return err
 end
 
+# cells of the start grid of a new adaptation over the column (`coarse_start`)
+const START_CELLS = 128
+
+"""
+    coarse_start(pieces) -> Vector{Float64}
+
+Start radii of a new grid adaptation: the ends of every piece and equal steps inside it of at most (R - rC) /
+`START_CELLS`. The size rule of `target_sizes` refines a grid by any factor in one pass but coarsens it by
+(tol / error)^(1/(p+1)) per pass, so the adaptation starts coarse. A fine start also keeps its cells where the error
+shares do not fall as h^p: with an inviscid pair of decay rate λ, cells at |λ| h between 4 and 15 are partly slaved and
+partly full, and the full cells' shares alternate in sign from cell to cell (molten column at 3e-11 rad/s: the 0.6 km
+cells of the 300 m / 3 km grid sum to 8.1e-5 of the heating in absolute value and to 6e-7 signed).
+"""
+function coarse_start(pieces)
+    rC = minimum(P.lo for P in pieces); R = maximum(P.hi for P in pieces); L = (R - rC) / START_CELLS
+    return reduce(vcat, [collect(range(P.lo, P.hi, length = ceil(Int, (P.hi - P.lo) / L) + 1)) for P in pieces])
+end
+
 """
     adapt_nodes(make_fs, ωs; tol=1e-3, passes=3, start=nothing, checks=0, kwargs...) -> (radii, estimates, err)
 

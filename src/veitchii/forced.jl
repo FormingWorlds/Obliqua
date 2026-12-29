@@ -201,8 +201,8 @@ the total heating) of the chains `o.grid_chains` at the frequencies of `goal_fre
 and the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
 stay nodes; without, a cell across an edge is split by its heating densities (`layer_heating`). The profile knots inside
 inviscid pieces are always nodes, and so are the zeros of N² inside them (`singular_points`). The
-first call of an output folder runs three passes from the dr_min / dr_max grid, the first two without rotation; later
-calls one pass from the previous grid (the interior changes little between steps). The grid of the last pass is
+first call of an output folder runs three passes from a coarse grid (`coarse_start`), the first two without rotation;
+later calls one pass from the previous grid (the interior changes little between steps). The grid of the last pass is
 estimated again and refined while its error is above the tolerance, at most `GRID_CHECKS` times; the log gives the
 estimated error of the returned grid.
 """
@@ -227,8 +227,8 @@ function column_grid(p, o, σs)
     adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
                                                        keep = keep, chains = chains, cell_rule = o.cell_rule,
                                                        checks = checks, forms = forms)
-    t = @elapsed (radii, _, err) = adapt(prev === nothing ? first(adapt(nothing, 2, (nothing,), 0)) : prev, 1,
-                                         o.grid_chains, GRID_CHECKS)
+    start() = first(adapt(coarse_start(mk(band[1]).pieces), 2, (nothing,), 0))
+    t = @elapsed (radii, _, err) = adapt(prev === nothing ? start() : prev, 1, o.grid_chains, GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
     lock(() -> (FORMS[key] = Dict(ω => get(forms, ω, Float64[]) for ω in band)), FORMS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, estimated error %.1e, %d frequencies, %s) in %.2f s",

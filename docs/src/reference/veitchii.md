@@ -34,7 +34,9 @@ discretised and how the spectrum is evaluated:
   not nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
   density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
   grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
-  gives that estimated error. The grid of one call is the start of the next call of the same output folder.
+  gives that estimated error. The first call of an output folder starts from 128 equal steps over the column
+  (`coarse_start`), since the adaptation refines a grid in one pass but coarsens it only slowly; the grid of one call
+  is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
@@ -72,9 +74,9 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
-`visc_l`, the solid keys `dr_min` and `dr_max` (the grid before adaptation), `core`, `inertial_terms` and
-`porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`. With
-`seed = true` the keys `core` and `core_props` and the core values of `[struct]` are not used.
+`visc_l`, the solid keys `core`, `inertial_terms` and `porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`,
+`visc_fluid`, `fluid_criterion`, `slip` and `pores`. Its grid does not depend on `dr_min` and `dr_max` (see Adapted
+grid). With `seed = true` the keys `core` and `core_props` and the core values of `[struct]` are not used.
 
 ## Seed sphere
 

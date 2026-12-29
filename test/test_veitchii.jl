@@ -2338,6 +2338,25 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test err[2].imk > 1e-3 && err[2].closure > 1e-3
     end
 
+    @testset "coarse start: the molten column at 3e-11 rad/s" begin
+        # the start radii: every piece end, equal steps of at most (R - rC) / START_CELLS
+        d = core_data("prem_molten"); σ = 3e-11
+        mk(ω) = core_face(d, ω; dr = (300, 3000))
+        fs = mk(σ); x = FC.coarse_start(fs.pieces)
+        L = (maximum(P.hi for P in fs.pieces) - minimum(P.lo for P in fs.pieces)) / FC.START_CELLS
+        @test issorted(x) && all(P -> P.lo in x && P.hi in x, fs.pieces)
+        @test maximum(diff(unique(x))) <= L * (1 + 1e-12) && length(unique(x)) < FC.START_CELLS + 2length(fs.pieces)
+        # three passes at tolerance 1e-4 (measured: 480 nodes, Im k 9.2e-6 and closure 9.7e-6 off against cells cut in
+        # three); from the 300 m / 3 km grid 2198 nodes, whose mantle cells at |λ| h near 13 are partly slaved
+        cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
+        keep = sort(FC.singular_points(fs))
+        ad(st) = first(FC.adapt_nodes(mk, [σ]; tol = 1e-4, passes = 3, start = st, keep = keep, cell_rule = :slaved))
+        rc = ad(x)
+        c1, c3 = (FC.face_solve_column(FC.with_nodes(fs, g); n = 2, cell_rule = :slaved) for g in (rc, cut3(rc)))
+        @test abs(imag(c1.k) / imag(c3.k) - 1) < 1e-4 && abs(c1.closure - 1) < 1e-4
+        @test length(ad(nothing)) > 3 * length(rc)
+    end
+
     @testset "resolved core: molten column tends to the equilibrium tide" begin
         # PREM with a molten mantle (inviscid magma ocean and outer core, viscous solid inner core): as σ -> 0 the face
         # solve tends to the equilibrium tide of its own profile, about as σ^2 (measured -2.0e-5 and -2.6e-7 at 1e-6
