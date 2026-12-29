@@ -1,3 +1,5 @@
+const TIER = :integration
+
 # Tests of the stacking of segments (stack_segments!, src/segments.jl): Love numbers and heating of one, neighbouring
 # and loaded segments, against values worked out by hand, and the fallback for a factor out of range.
 

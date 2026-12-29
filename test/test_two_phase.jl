@@ -1,3 +1,5 @@
+const TIER = :slow
+
 using DelimitedFiles, LinearAlgebra, LoggingExtras, Test, Obliqua
 
 """

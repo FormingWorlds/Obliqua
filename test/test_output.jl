@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the output stage (src/output.jl): the angular integral of the maps, the power and heating profile of a
 # spectrum, and the netCDF file read back.
 

@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the configuration key registry (src/config.jl): the example configurations against the registry,
 # defaults, the keys each configuration needs, and the error contract of config_value and check_config.
 

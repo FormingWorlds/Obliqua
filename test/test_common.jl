@@ -1,3 +1,5 @@
+const TIER = :unit
+
 using Test
 using LinearAlgebra
 using AssociatedLegendrePolynomials
