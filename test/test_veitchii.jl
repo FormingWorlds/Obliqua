@@ -1164,9 +1164,9 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test count(P -> P.step, fl.pieces) == 1 && length(fl.pieces) == 4
         @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
         @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
-        # the adapted grid needs no node on the kinks: as in a run (a cold start of two passes and one more, then one pass
-        # per warm call) it meets its tolerance on every call (measured at most 0.67 and 0.85 of it at 1e-3 and 1e-4 over
-        # a cold and three warm calls), with fewer nodes than knots at 1e-3; at 1e-5 one warm call missed by 1.29
+        # the adapted grid needs no node on the kinks: as in a run (a cold start of two passes, then one pass per call
+        # with the run's checks) it meets its tolerance on every call (measured at most 0.44 and 0.59 of it at 1e-3 and
+        # 1e-4 over four calls), with fewer nodes than knots at 1e-3; at 1e-5 one call missed by 1.31 after the checks
         mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
         ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
         function missed(r, tol)
@@ -1177,7 +1177,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
             e = Float64[]
             for _ in 1:4
-                radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 1, start = radii)
+                radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 1, start = radii,
+                                          checks = FC.GRID_CHECKS)
                 push!(e, missed(radii, tol))
             end
             @test all(<(1), e)
