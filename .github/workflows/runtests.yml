@@ -43,14 +43,19 @@ jobs:
 
       - uses: julia-actions/setup-julia@v2
         with:
-          version: '1.13'
+          version: '1.13.5'
       - uses: julia-actions/cache@v3
         with:
           delete-old-caches: false
 
       - name: Run tests
         run: |
-          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          cp .github/ci-manifest.toml Manifest.toml
+          julia --project=. -e '
+            using Pkg
+            Pkg.is_manifest_current(pwd()) === true || error("Refresh .github/ci-manifest.toml for Project.toml")
+            Pkg.instantiate()
+          '
           julia --project=. --code-coverage=user test/runtests.jl "$TEST_SUITE"
 
       - uses: actions/upload-artifact@v4
