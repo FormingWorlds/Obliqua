@@ -337,9 +337,9 @@ same profile:
 
 | Interior | Veitchii `limited`, `grid_tol = 1e-3` | Veitchii `layers`, `grid_tol = 1e-3` | fluid1d-relax, 30 to 300 m | fluid1d-relax, 10 to 100 m |
 | :--- | :--- | :--- | :--- | :--- |
-| `runtests_mantle` | 1.8e-5, 0.5 s | 1.9e-4, 0.3 s | 1.7e-3, 2.4 s | 4.5e-4, 6.8 s |
-| `1d_test_earth` | 8.5e-6, 0.2 s | 5.7e-5, 0.2 s | 2.7e-4, 2.6 s | 1.3e-4, 7.2 s |
-| `test_mantle_mush_full_test` | 1.1e-5, 0.2 s | 1.6e-7, 0.2 s | 3.7e-4, 2.9 s | 5.9e-4, 9.1 s |
+| `runtests_mantle` | 8.7e-6, 0.1 s | 2.1e-4, 0.1 s | 1.7e-3, 2.4 s | 4.5e-4, 6.8 s |
+| `1d_test_earth` | 2.1e-4, 0.2 s | 1.6e-4, 0.2 s | 2.7e-4, 2.6 s | 1.3e-4, 7.2 s |
+| `test_mantle_mush_full_test` | 4.8e-4, 0.1 s | 4.7e-7, 0.1 s | 3.7e-4, 2.9 s | 5.9e-4, 9.1 s |
 
 (fluid1d-relax against Veitchii `layers`.) fluid1d-relax gives each cell the layer that contains its centre, which moves
 every layer face to the nearest face of its grid. Its error is therefore first order in the cell size and not monotone.
