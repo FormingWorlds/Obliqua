@@ -1106,6 +1106,13 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         Bf, _ = FC.face_core_rows(fs, ωs, 52, t1; core_route = :interface)
         @test size(Bs, 1) == 3 && is !== nothing
         @test Bs ≈ Bf rtol = 1e-14
+        # only a Bessel argument beyond its Float64 range (AmosException, the test stack at 1e-12) takes the static
+        # core; any other error of the inertial core is raised (degree -1 has no double factorial)
+        s12 = stack_inputs(1e-12)
+        f12 = FC.face_spec(1e-12, s12.r, s12.ρ, s12.η, s12.μ, s12.κc, s12.κdc, s12.κl, s12.ηl, s12.ϕ, s12.k, s12.m_core,
+                           s12.ρ_core, s12.μ_core, s12.κ_core; face_kw(3000, 30000)...)
+        @test last(FC.face_core_rows(f12, f12.σ / f12.scales.ω0, 2, f12.grid.types[1])) !== nothing
+        @test_throws ErrorException FC.face_core_rows(fs, ωs, -1, t1)
     end
 
     @testset "heating inside cells: fluid cells of fourth order, layers across cells" begin

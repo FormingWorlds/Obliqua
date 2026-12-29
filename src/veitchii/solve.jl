@@ -87,8 +87,9 @@ end
 Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's I_C (with the free pore pressure
 column for a mush on the core), or the interface with the 4 x 2 static liquid core (`liquid_core_rows`). A liquid core
 is solved as "inertial-liquid" wherever that solution is finite and of full rank, as in fluid1d_relax; otherwise the
-static liquid core is used: below about 1e-11 rad/s, and per degree at high degree up to about 1e-9 rad/s, where a
-column of the inertial solution underflows or turns parallel to another. A seed sphere (`seed_core`) is solved the same
+static liquid core is used: below about 1e-11 rad/s, where the Bessel functions raise an `AmosException` (argument
+beyond their Float64 range), and per degree at high degree up to about 1e-9 rad/s, where a column of the inertial
+solution underflows or turns parallel to another. Any other error of the inertial solution is raised. A seed sphere (`seed_core`) is solved the same
 way, at zero frequency without `inertial_terms`.
 """
 function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = :auto)
@@ -102,7 +103,12 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
     args = (ωs, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0, fs.κ_core / sc.μ0)
     # liquid core: the inertial solution where finite and of full rank (it tends to the static one as ω -> 0)
     if fs.core == "liquid" && core_route !== :interface
-        Ic6 = try get_Ic(args..., "inertial-liquid", n; G0 = sc.G0, Y = Y6) catch; nothing end
+        Ic6 = try
+            get_Ic(args..., "inertial-liquid", n; G0 = sc.G0, Y = Y6)
+        catch e
+            e isa AmosException || rethrow()                # a Bessel argument beyond the Float64 range: static core
+            nothing
+        end
         if Ic6 !== nothing && all(isfinite, Ic6)
             rows = core_solution_rows(fs, Ic6, t1, :ic; inertial = true)
             rows === nothing || return rows

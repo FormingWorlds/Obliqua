@@ -42,6 +42,7 @@ module Veitchii
 
     using LinearAlgebra
     using Printf
+    using SpecialFunctions: AmosException
 
     export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
 
