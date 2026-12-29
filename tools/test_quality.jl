@@ -22,6 +22,14 @@ const good = sample(pair)
         ("weak_only", sample("@test x isa Real\n@test x > 0")),
         ("float_eq_literal", sample("@test x == 0.1\n@test y == 1")),
         ("float_eq_literal", sample("@test -1.2 == x\n@test y == 1")),
+        ("float_eq_literal", sample("@test x == 3.0 == z\n@test y == 1")),
+        ("float_eq_literal", sample("@test all(x .== 0.5)\n@test y == 1")),
+        ("weak_only", sample("Test.@test x > 0\n@test !isnothing(y)")),
+        ("weak_only", sample("@test !(x === nothing)\n@test y > 0")),
+        ("weak_only", sample("@test true\n@test y > 0")),
+        ("single_assert", sample("@test x == 1 skip=true\n@test y == 1")),
+        ("single_assert", sample("@test x == 1 broken=true\n@test y == 1")),
+        ("rtol", sample("@test x ≈ y rtol=0.1 # rtol:\n@test y == 1")),
         ("or", sample("@test (x == 1 || x == 2) && ok\n@test y == 1")),
         ("rtol", sample("@test x ≈ y rtol=0.01001\n@test z == 1")),
         ("rtol", sample("@test isapprox(x, y; rtol=2e-2) # rtol:\n@test z == 1")),
@@ -42,6 +50,12 @@ const good = sample(pair)
           ["single_assert"]
     @test first.(violations(sample("@test x > 0\n@testset \"child\" begin\n$pair\nend"))) ==
           ["single_assert", "weak_only"]
+
+    @test isempty(violations(sample("@test x ≈ y rtol=0.02 # rtol: grid spacing\n$pair")))
+    @test isempty(violations(sample("@test_throws ErrorException (x || y)\n$pair")))
+    @test isempty(violations("function helper()\n$pair\nend\n" * good))
+    @test isempty(violations(sample("@test 0.1 < x == y\n@test x == 0.0")))
+    @test first.(violations(sample("@test x ≈ y rtol=0.02\n$pair"))) == ["rtol"]
 
     mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
