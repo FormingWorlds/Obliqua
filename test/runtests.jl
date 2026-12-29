@@ -31,6 +31,8 @@ files = [(name = splitext(basename(path))[1][6:end], path = path, tier = file_ti
 # Let the smoke tests compile each solver before the unit tests vary its inputs.
 sort!(files; by = f -> (f.name != "setup", f.tier != :smoke))
 selected = select_tests(files, suite)
+# Compile the individual components before the input checks exercise all solvers.
+suite == "unit" && sort!(selected; by = f -> f.name == "model_inputs")
 isempty(selected) && error("No tests selected for $suite")
 get(ENV, "REVERSE_TESTS", "") == "true" && reverse!(selected)
 
