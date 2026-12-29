@@ -213,8 +213,10 @@ the surface. A fluid region not connected to the surface is dragged at the rate 
 not in the loss-dominated region next to it, and its faces have closed pores (its liquid does not enter the pores of
 the mush next to it). Its faces with a solid or mush are free slip with `slip = "freeslip"`, in either orientation
 (fluid above or below). A liquid core is solved as `"inertial-liquid"` wherever that solution is finite and of full
-rank, and as the static `"liquid"` core otherwise: below about 1e-11 rad/s, and at high degree up to about 1e-9 rad/s
-(in the test interiors from degree 33 to 49 on), where one of its columns underflows or turns parallel to another.
+rank, and as the static `"liquid"` core otherwise: where the Bessel argument is beyond the range of the Float64 Bessel
+functions (in the test stack below about 1e-11 rad/s from degree 20 on and at 1e-12 rad/s at every degree), or where
+its columns have lost rank. The columns are normalised before their cast to Float64: cast first, the Bessel column
+underflowed to zero from degree 49 on at 1e-9 rad/s.
 
 ## Inviscid fluid
 

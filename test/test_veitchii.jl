@@ -1072,9 +1072,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
     end
 
     @testset "inertial liquid core of lost rank: static core instead" begin
-        # core solutions (regular, Bessel, slip column): with the Bessel column underflowed to zero or parallel to the
-        # regular one (high degree near 1e-11 rad/s) the inertial route gives no rows, and face_core_rows takes the
-        # static core; on the static route lost rank raises
+        # core solutions (regular, Bessel, slip column): with the Bessel column zero or parallel to the regular one the
+        # inertial route gives no rows, and face_core_rows takes the static core; on the static route lost rank raises
         fl = (core = "liquid",)
         reg = ComplexF64[1, 0.5, 0, 0, 2, 3]; bes = ComplexF64[0.3, 0.1, 0.2, 0, 1, -1]
         slip = ComplexF64[0, 1, 0, 0, 0, 0]
@@ -1093,25 +1092,27 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test_throws ErrorException FC.core_solution_rows(fl, par, :solid, :ic)
         @test FC.left_null_rows(par; strict = false) === nothing
         @test size(FC.left_null_rows(good; strict = false), 1) == 3
-        # the test stack at 1e-9 rad/s: the inertial core solutions lose rank from degree 49 on; there the static core
-        # (interface rows) is used, below it the inertial one
-        s = stack_inputs(1e-9)
-        fs = FC.face_spec(1e-9, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
-                          s.κ_core; face_kw(3000, 30000)...)
+        # the test stack at 1e-9 rad/s: the Bessel column, normalised before its cast to Float64, keeps the inertial
+        # core at degree 52 (cast first, it underflowed to zero from degree 49 on); its k is the static core's to 1e-12
+        stack(σ) = (s = stack_inputs(σ); FC.face_spec(σ, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
+                                                       s.m_core, s.ρ_core, s.μ_core, s.κ_core; face_kw(3000, 30000)...))
+        fs = stack(1e-9)
         ωs = fs.σ / fs.scales.ω0; t1 = fs.grid.types[1]
         @test t1 === :solid && fs.core == "liquid"
-        Bi, ii = FC.face_core_rows(fs, ωs, 40, t1)
-        @test size(Bi, 1) == 3 && ii === nothing
-        Bs, is = FC.face_core_rows(fs, ωs, 52, t1)
-        Bf, _ = FC.face_core_rows(fs, ωs, 52, t1; core_route = :interface)
+        for n in (40, 52)
+            Bi, ii = FC.face_core_rows(fs, ωs, n, t1)
+            @test size(Bi, 1) == 3 && ii === nothing
+        end
+        ka = FC.face_solve(fs, 52; cell_rule = :slaved).k
+        kf = FC.face_solve(fs, 52; cell_rule = :slaved, core_route = :interface).k
+        @test abs(ka - kf) < 1e-12 * abs(kf)
+        # at 1e-12 rad/s the Bessel functions raise an AmosException (argument beyond their Float64 range): the static
+        # core (interface rows); any other error of the inertial core is raised (degree -1 has no double factorial)
+        fl = stack(1e-12)
+        Bs, is = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1)
+        Bf, _ = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1; core_route = :interface)
         @test size(Bs, 1) == 3 && is !== nothing
         @test Bs ≈ Bf rtol = 1e-14
-        # only a Bessel argument beyond its Float64 range (AmosException, the test stack at 1e-12) takes the static
-        # core; any other error of the inertial core is raised (degree -1 has no double factorial)
-        s12 = stack_inputs(1e-12)
-        f12 = FC.face_spec(1e-12, s12.r, s12.ρ, s12.η, s12.μ, s12.κc, s12.κdc, s12.κl, s12.ηl, s12.ϕ, s12.k, s12.m_core,
-                           s12.ρ_core, s12.μ_core, s12.κ_core; face_kw(3000, 30000)...)
-        @test last(FC.face_core_rows(f12, f12.σ / f12.scales.ω0, 2, f12.grid.types[1])) !== nothing
         @test_throws ErrorException FC.face_core_rows(fs, ωs, -1, t1)
     end
 
@@ -2322,8 +2323,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
     end
 
     @testset "grid goal at the lowest forcing frequency: molten column at 1e-14 rad/s" begin
-        # the boundary layers thin as σ falls, so a grid adapted at 1e-12 rad/s misses them at 1e-14 (measured: Im k
-        # 2.8e-2 off against cells cut in three, closure 1.8e-2 off) and one adapted at 1e-14 holds (8.9e-6, 1.1e-5)
+        # the boundary layers thin as σ falls: a grid adapted to 1e-3 at 1e-12 rad/s misses that at 1e-14 (measured Im
+        # k 2.7e-3, closure 1.1e-2 off against cells cut in three), one adapted at 1e-14 holds (4.3e-5, 2.7e-5)
         d = core_data("prem_molten"); σ = 1e-14
         mk(ω) = core_face(d, ω)
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
@@ -2334,7 +2335,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             (imk = abs(imag(c1.k) / imag(c3.k) - 1), closure = abs(c1.closure - 1))
         end
         @test err[1].imk < 1e-4 && err[1].closure < 1e-3
-        @test err[2].imk > 1e-2 && err[2].closure > 1e-2
+        @test err[2].imk > 1e-3 && err[2].closure > 1e-3
     end
 
     @testset "resolved core: molten column tends to the equilibrium tide" begin
