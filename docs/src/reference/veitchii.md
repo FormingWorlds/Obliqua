@@ -389,6 +389,10 @@ The first call in a Julia session includes about 45 s of compilation.
   three). On a rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material
   profile puts k off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map
   per cell.
+  A viscous fluid left full does not converge near a resonance: the molten state with `fluid_class` and `buried_class`
+  set to `"fluid"` closes its energy only to 1.7 at 1.17e-3 rad/s (degree 2, |k| = 2.2), on its grid and with its cells
+  cut in three, and the grid log warns (estimated error 3.8e-2); with the fluid runs slaved it closes to 6e-5, and its
+  heating is that of the inviscid class (the default form there) to 3e-3.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks
