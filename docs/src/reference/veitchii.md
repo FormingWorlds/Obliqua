@@ -275,7 +275,8 @@ Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s
 only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
 column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 135 to 1154 nodes from 1e-9 to
 1e-14 rad/s, and 139 to 1159 with the grid chains of `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by
-at most 2.4e-5 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
+at most 2.4e-5 of itself (six jitters at 8e-14 rad/s with the chain, either spin; 1.3e-5 on the grid with its cells
+halved), about one unit in the last place of Re k, which is 2.2e-5 of Im k there; without the slaving the chain of
 negative spin moves it by 6.3e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
