@@ -26,8 +26,8 @@ for Im μ, so it bounds Im k and |k|. Parts:
   q = |μ| Σ L |V'|² / (|c_t| Σ L |V|²) = (δ_v / ℓ)², c_t = ρ (iωσ_R - ω²): first order where the viscous layer δ_v
   is thinner than the scale ℓ of the tangential motion, bounded by the drag where it is wider (V and W alike);
 - each free end (the surface, a liquid or seeded core, a free-slip face, an inviscid piece that is not auto): the
-  drag D of the inviscid end layer (decay κ, the fast eigenvalue of the inviscid matrix at the end node, amplitude
-  the jump of V and W across the end cell) times q / (1 + q), q = |μ| κ² / |c_t|;
+  drag D of the inviscid end layer times q / (1 + q), q = |μ| κ² / |c_t|, per degree with the decay κ of that degree's
+  layer (`end_layer_drag`);
 - each tied end, where the viscous form is welded (a solid or inertial core, a viscous or auto fluid piece, a solid
   or mush piece with `slip = :noslip`): the viscous layer that closes the jump of V and W there (decay sqrt(c_t / μ)
   on each fluid side, amplitudes split by the continuity of the shear stress; the whole jump on this side against a
@@ -110,16 +110,7 @@ function shear_shares(fs, sol, Pt::Real)
                 continue
             end
             # free end: the inviscid end layer
-            A = inviscid_parts(fs.mat[ie], r, ω / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).A
-            λ = eigvals(Matrix(A)) ./ sc.R0
-            cand = filter(x -> sgn * real(x) > 0, λ)
-            if !isempty(cand)
-                κ = cand[argmax(abs.(real.(cand)))] * sgn
-                ct = abs(ctr(mt))
-                Dl = 0.5 * mt.ρ * mt.σR * ω^2 * tang2(jumps(ie, inn)) / (2real(κ)) * r^2
-                qe = ct > 0 ? abs(mt.μ) * abs2(κ) / ct : Inf
-                out[k] += isfinite(qe) ? Dl * qe / (1 + qe) : Dl
-            end
+            out[k] += end_layer_drag(fs, ie, sgn, jumps(ie, inn), mt, ch, Ls, Lt)
             # tied end against a solid: the whole jump on this side (the core taken as at rest)
             if nb == 0 && sgn < 0 && tiedcore
                 out[k] += layer(mt, tangs(ie), 1.0, r)
@@ -132,6 +123,40 @@ function shear_shares(fs, sol, Pt::Real)
         out[k] /= Pt
     end
     return out
+end
+
+"""
+    end_layer_drag(fs, ie, sgn, J, mt, ch, Ls, Lt) -> Float64
+
+Drag [W per |U_T|^2] of the inviscid end layer at the end node `ie` of an auto piece (sgn -1 at its lower end, +1 at
+its upper end) that the shear stress of material `mt` would take: per spheroidal degree of `ch`, the jump of V across
+the end cell (J[1], weights `Ls` = l(l+1)) on the layer of that degree, whose decay κ is the faster of the two
+eigenvalues that decay into the piece of its diagonal block of the inviscid matrix at the node (with the Coriolis
+terms of the degree itself), 0.5 ρ σ_R ω² Ls |J|² r² / (2 Re κ), times q / (1 + q), q = |μ| κ² / |c_t|. The jump of
+W (J[2], weights `Lt`) takes the slowest of these decays. A chain's highest degree has the fastest layer; its decay
+applied to the jump of the forced degree gave a fraction of that degree's drag (0.15 in a mush column at 1e-4 rad/s).
+"""
+function end_layer_drag(fs, ie::Int, sgn::Int, J, mt::MaterialAt, ch::Chain, Ls::Vector{Int}, Lt::Vector{Int})
+    sc = fs.scales; ω = fs.σ; r = fs.grid.r[ie]
+    A = inviscid_parts(fs.mat[ie], r, ω / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).A
+    ct = abs(tangential_resistance(mt, ω, fs.inertial_terms))
+    function layer(κ, e2)
+        Dl = 0.5 * mt.ρ * mt.σR * ω^2 * e2 / (2real(κ)) * r^2
+        qe = ct > 0 ? abs(mt.μ) * abs2(κ) / ct : Inf
+        return isfinite(qe) ? Dl * qe / (1 + qe) : Dl
+    end
+    D = 0.0; κslow = nothing
+    for b in eachindex(Ls)
+        o = 4(b - 1)
+        λ = eigvals(A[o+1:o+4, o+1:o+4]) ./ sc.R0
+        cand = filter(x -> sgn * real(x) > 0, λ)
+        isempty(cand) && continue
+        κ = cand[argmax(abs.(real.(cand)))] * sgn
+        (κslow === nothing || real(κ) < real(κslow)) && (κslow = κ)
+        D += layer(κ, Ls[b] * abs2(J[1][b]))
+    end
+    (isempty(Lt) || κslow === nothing) && return D
+    return D + layer(κslow, sum(Lt[t] * abs2(J[2][t]) for t in eachindex(Lt)))
 end
 
 """

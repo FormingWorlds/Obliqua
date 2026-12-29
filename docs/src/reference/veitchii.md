@@ -300,8 +300,11 @@ without a viscous solve, as a share of the total heating (`shear_shares`, `formc
   q = |μ| Σ L|V′|² / (|c_t| Σ L|V|²) = (δ_v / ℓ)² and c_t = ρ(iσσ_R − σ²): first order where the viscous layer δ_v
   is thinner than the scale ℓ of the tangential motion, and bounded by the drag where it is wider. The radial strain
   is resisted by the bulk modulus and gravity, not by c_t, and is kept to first order.
-- free ends (the surface, a liquid core, a free-slip face): the drag heating of the inviscid end layer (decay κ, the
-  fast eigenvalue of the inviscid matrix at the end node) times q / (1 + q), q = |μ|κ² / |c_t|.
+- free ends (the surface, a liquid core, a free-slip face): the drag heating of the inviscid end layer times
+  q / (1 + q), q = |μ|κ² / |c_t|, per spheroidal degree: the jump of its V across the end cell on its own layer,
+  whose decay κ is the fast eigenvalue of that degree's block of the inviscid matrix at the end node. In a rotating
+  chain the fastest layer is that of the highest degree; applied to the jump of the forced degree it gave 0.4 of the
+  measured change in a mush column, against 1.0 to 1.7 per degree.
 - tied ends, where the viscous form is welded (a solid core, a viscous or auto fluid piece next to it, a solid or mush
   with `slip = "noslip"`): the viscous layer of thickness about (|μ| / |c_t|)^1/2 that closes the jump of the
   tangential motion there.

@@ -1489,6 +1489,23 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         end
     end
 
+    @testset "auto fluid class: each degree's end layer has its own decay" begin
+        # a jump of V of degree 2 at the surface of the shell: in the chain of degrees 2, 4, 6 it takes the decay of
+        # degree 2's layer, as with degree 2 alone; the decay of the chain's fastest layer (degree 6, d6 per unit of
+        # l(l+1) |J|^2) would give 2.7 to 3.2 times that here
+        for (σ, γ) in ((1e-3, 1e-3), (1e-6, 1e-5))
+            fs = fluid_shell(σ, γ, 5_000; cls = :auto)
+            N = length(fs.grid.r); mt = FC.fluid_material(fs, fs.grid.r[N], fs.pieces[1])
+            ch3 = FC.Chain([2, 4, 6], [2])
+            d1 = FC.end_layer_drag(fs, N, 1, (ComplexF64[1], ComplexF64[]), mt, FC.Chain(2), [6], Int[])
+            d3 = FC.end_layer_drag(fs, N, 1, (ComplexF64[1, 0, 0], ComplexF64[]), mt, ch3, [6, 20, 42], Int[])
+            d6 = FC.end_layer_drag(fs, N, 1, (ComplexF64[0, 0, 1], ComplexF64[]), mt, ch3, [6, 20, 42], Int[])
+            @test d1 > 0
+            @test d3 ≈ d1 rtol = 1e-12
+            @test abs(6d6 / (42d1) - 1) > 0.5
+        end
+    end
+
     @testset "auto fluid class: the grid's error carries the model share, and a promotion is estimated again" begin
         # drag 1e-3: the piece stays inviscid, and its share (2.9e-6, against a grid error of 3.2e-7) is in the error
         mk3(ω; viscous = ()) = fluid_shell(ω, 1e-3, 50_000; cls = :auto, viscous = viscous)
