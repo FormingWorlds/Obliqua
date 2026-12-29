@@ -21,11 +21,14 @@ This rule covers literal defaults and assignments to `rtol` and names such as `a
 For a function with a signature that spans several lines, put the reason on the line with the default value or directly above it.
 A negated comparison such as `!isapprox(x, y; rtol=0.1)` needs no reason because a larger tolerance makes it harder to pass.
 The checker does not evaluate expressions or resolve names.
-Forms not covered include macro defaults, `rtol=Inf`, comparisons inside nested test macros and tolerances passed through other functions.
+Tolerances not covered include macro defaults, `rtol=Inf`, assignments inside `&&` or `? :`, and comparisons inside `@test_nowarn` without an inner `@test`.
+The type and presence checks can miss subtype tests, broadcast calls to `eltype`, `isequal` and comparisons with a Boolean.
 Other checks can miss compound predicates, tuples such as `(; a=0.5)` and tier declarations inside conditionals.
+An empty test macro stops the check, even in the runner.
 
 Each limit applies to the whole test directory. Use `--baseline` in place of `--check` to record lower counts in `tools/test_quality_baseline.json`.
 For a different suite, pass its directory and the path to its own JSON file.
+Avoid a dangling symlink for that path. It can create the default limits file if that file is absent.
 Use the commands above for this Julia repository. Its test directory is `test/`.
 
 <!-- fwl-core:begin sha256=a068b422083dfd1c -->
