@@ -41,7 +41,8 @@ function operator(name)
     return name isa Symbol ? Symbol(lstrip(String(name), '.')) : name
 end
 
-const PREDICATES = (:isa, :isnothing, :ismissing, :isempty, :haskey, :isfinite, :isnan, :isinf)
+const PREDICATES = (:isa, :isnothing, :ismissing, :isempty, :haskey, :isdefined,
+                    :isfinite, :isnan, :isinf)
 const ORDER = (:<, :>, :<=, :>=, :≤, :≥)
 
 """Identify assertions that check only presence, type, finiteness or sign."""
@@ -69,7 +70,8 @@ function weak(expr)
     end
     op in ORDER && return any(isbound, values)
     return op in (:(===), :(!==), :(==), :(!=)) && any(values) do v
-        v in (:nothing, :missing) || (Meta.isexpr(v, :call) && unqualified(v.args[1]) == :typeof)
+        v in (:nothing, :missing) ||
+            (Meta.isexpr(v, :call) && unqualified(v.args[1]) in (:typeof, :eltype))
     end
 end
 
@@ -214,7 +216,13 @@ function collect_tests!(issues, node, reasons, weak_flags)
     k == K"quote" && return 0
     if k in (K"function", K"->", K"macro")
         weak_flags = nothing
-        k == K"function" && keywords!(issues, node[1], reasons)
+        if k != K"macro"
+            signature = node[1]
+            while kind(signature) in (K"where", K"::")
+                signature = signature[1]
+            end
+            keywords!(issues, signature, reasons)
+        end
     end
     if k == K"macrocall"
         name = unqualified(Expr(node[1]))
@@ -257,6 +265,10 @@ function violations(source; filename="none")
     source = replace(source, "\r\n" => "\n")
     tree = parseall(SyntaxNode, source; filename)
     issues = Tuple{String,Int}[]
+    if basename(filename) == "runtests.jl"
+        collect_tests!(issues, tree, reason_lines(source), nothing)
+        return filter(issue -> first(issue) == "rtol", issues)
+    end
     valid_tier(tree, split(source, '\n')) || push!(issues, ("tier", 1))
     check_set!(issues, tree, reason_lines(source))
     return issues
@@ -291,6 +303,8 @@ function main(args)
     files = [joinpath(root, f) for (root, _, names) in walkdir(dir)
              for f in names if occursin(r"^test_.*\.jl$", f)]
     isempty(files) && throw(ArgumentError("No test_*.jl files in $dir"))
+    runner = joinpath(dir, "runtests.jl")
+    isfile(runner) && push!(files, runner)
     counts = Dict{String,Int}()
     for file in sort(files)
         for (rule, line) in violations(read(file, String); filename=file)

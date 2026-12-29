@@ -8,7 +8,8 @@ julia --project=tools tools/test_quality.jl
 julia --project=tools tools/check_test_quality.jl --check test
 ```
 
-The checker reads `test_*.jl` files. Put one tier declaration on its own line, exactly as in `const TIER = :unit`. The other tiers are `:smoke`, `:integration` and `:slow`.
+The checker reads each `test_*.jl` file. In the top-level `runtests.jl`, only the relative tolerance rule applies.
+Put the tier on its own line. Use the exact form `const TIER = :unit`. The other tiers are `:smoke`, `:integration` and `:slow`.
 Name each test set. Give it at least two direct assertions unless it only groups other sets.
 The checker counts assertions in the source. It inspects assertions in a helper, but the definition does not add to the caller's count. Each assertion in a loop counts once.
 
@@ -17,8 +18,11 @@ Compare a nonzero float with `≈`. Avoid `||` in an assertion because either co
 Explain a literal relative tolerance above 1% with a comment such as `# rtol: coarse grid error` on or just above the assertion or tolerance.
 A reason can span consecutive comment lines. An inline reason can go on the first or last line of a multiline assertion.
 This rule covers literal defaults and assignments to `rtol` and names such as `analytic_rtol`.
+For a function with a signature that spans several lines, put the reason on the line with the default value or directly above it.
 A negated comparison such as `!isapprox(x, y; rtol=0.1)` needs no reason because a larger tolerance makes it harder to pass.
 The checker does not evaluate expressions or resolve names.
+Forms not covered include macro defaults, `rtol=Inf`, comparisons inside nested test macros and tolerances passed through other functions.
+Other checks can miss compound predicates, tuples such as `(; a=0.5)` and tier declarations inside conditionals.
 
 Each limit applies to the whole test directory. Use `--baseline` in place of `--check` to record lower counts in `tools/test_quality_baseline.json`.
 For a different suite, pass its directory and the path to its own JSON file.

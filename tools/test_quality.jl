@@ -177,7 +177,7 @@ const good = sample(pair)
         alias = joinpath(dir, "alias.json")
         symlink(limits, alias)
         for path in (limits, alias)
-            @test_throws ArgumentError Base.invokelatest(sandbox.main, ["--baseline", suite, path])
+            @test_throws ArgumentError Base.invokelatest(() -> sandbox.main(["--baseline", suite, path]))
             @test read(limits, String) == original
         end
     end
