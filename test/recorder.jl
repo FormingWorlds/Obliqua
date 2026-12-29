@@ -34,7 +34,7 @@ total(s::RecordedSet, f::Symbol) = getfield(s, f) + sum(c -> total(c, f), s.chil
 as_dict(s::RecordedSet) = Dict("name" => s.name, "pass" => total(s, :pass), "fail" => total(s, :fail),
                                "broken" => total(s, :broken), "seconds" => s.seconds, "children" => as_dict.(s.children))
 
-"""Run test file `file` in a recorded testset named `name` and print one line with its outcome."""
+"""Run each file in its own module so its definitions cannot affect other files."""
 function run_recorded(name, file)
     s = @testset RecordedSet "$name" begin
         scope = Core.eval(Main, :(module $(gensym(:Tests)) end))
@@ -46,6 +46,19 @@ function run_recorded(name, file)
             b > 0 ? ", $b broken" : "", "  (", round(s.seconds; digits = 1), " s)")
     flush(stdout)
     return s
+end
+
+"""Check each file and require the fast suite to finish in less than 150 seconds."""
+function check_limits(suite, selected, results)
+    for (file, result) in zip(selected, results)
+        limit = LIMITS[file.tier]
+        result.seconds <= limit || error("$(file.name) exceeded the $(file.tier) limit of $limit s")
+        total(result, :pass) + total(result, :fail) > 0 || error("No checks in $(file.path)")
+    end
+    if suite == "fast" && sum(r -> r.seconds, results) >= 150
+        error("The fast suite must take less than 150 s")
+    end
+    return nothing
 end
 
 """Short commit of this repository, or "none" outside git."""

@@ -1,3 +1,5 @@
+using Glob
+
 """Time limits per test file in seconds."""
 const LIMITS = (unit = 30, smoke = 60, integration = 300, slow = 3600)
 
@@ -12,6 +14,12 @@ function file_tier(path)
     return tier
 end
 
+"""Read the same test inventory for the runner and the result badges."""
+function test_files(dir)
+    return [(name = splitext(basename(path))[1][6:end], path = path, tier = file_tier(path))
+            for path in sort(glob("test_*.jl", dir))]
+end
+
 """Select all files, fast tests, one tier, or a named test file."""
 function select_tests(files, suite)
     suite == "all" && return files
@@ -21,5 +29,7 @@ function select_tests(files, suite)
         return filter(f -> f.tier == Symbol(suite), files)
     end
     any(f -> f.name == suite, files) || error("Unknown test suite '$suite'")
-    return filter(f -> f.name in ("setup", suite), files)
+    # The input checks exercise every solver. Count their first calls in the timed smoke tests.
+    names = suite == "model_inputs" ? ("setup", "smoke", suite) : ("setup", suite)
+    return filter(f -> f.name in names, files)
 end

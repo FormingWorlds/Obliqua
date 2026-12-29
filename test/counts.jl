@@ -7,6 +7,14 @@ function coverage_floor(path)
     return value
 end
 
+"""Compare the proposed floor with the base commit when it has a floor."""
+function check_base_floor(minimum_pct, base)
+    if isfile(base)
+        minimum_pct >= coverage_floor(base) || error("The coverage floor cannot decrease")
+    end
+    return nothing
+end
+
 """Reject a coverage loss below the floor and raise the minimum up to 90 percent."""
 function next_floor(covered, lines, minimum_pct)
     0 <= covered <= lines && lines > 0 || error("Invalid line counts")

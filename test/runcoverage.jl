@@ -206,13 +206,9 @@ end
 
 minimum_pct = coverage_floor(joinpath(TEST_DIR, "coverage_floor.toml"))
 if get(ENV, "TEST_SUITE", "all") == "fast"
-    base = joinpath(ROOT_DIR, "base-floor.toml")
-    if isfile(base)
-        minimum_pct >= coverage_floor(base) || error("The coverage floor cannot decrease")
-    end
+    check_base_floor(minimum_pct, joinpath(ROOT_DIR, "base-floor.toml"))
 elseif haskey(ENV, "TEST_RESULTS")
-    paths = glob("test_*.jl", TEST_DIR)
-    expected = Dict(splitext(basename(p))[1][6:end] => file_tier(p) for p in paths)
+    expected = Dict(f.name => f.tier for f in test_files(TEST_DIR))
     counts = pass_counts(JSON.parsefile(ENV["TEST_RESULTS"])["files"], expected)
     dir = joinpath(ROOT_DIR, "badges")
     saved = joinpath(dir, "coverage_floor.toml")
