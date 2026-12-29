@@ -76,7 +76,8 @@ const good = sample(pair)
     @test violations("function h()\n@testset begin\n$pair\nend\nend\n" * good) == [("name", 2)]
     for expr in ("x < 0", "x >= 0", "x ≤ 0", "0 < x", "x == nothing", "nothing != y",
                  "x > 0 && y > 0", "Base.isempty(x)", "isfinite(y)", "haskey(d,k)",
-                 "all(x .> 0)", "begin\n x ≥ 0\nend")
+                 "isdefined(Obliqua, func)", "eltype(converted[1]) == solid1d_mush.prec",
+                 "Float64 === Base.eltype(xs)", "all(x .> 0)", "begin\n x ≥ 0\nend")
         @test violations(sample("@test $expr\n@test x > 0")) == [("weak_only", 2)]
     end
     for expr in ("0.1 == x < y", "x == [1.5, 2]", "x == (0, 0.2)", "x == 1 + 0.5im",
@@ -119,6 +120,9 @@ const good = sample(pair)
     @test isempty(violations(sample("@test x == fill(y, 3)\n@test x == y[1.0]")))
     for setting in ("local rtol = 1", "global rtol = 0.1", "rtol::Float64 = 0.1",
                     "a = rtol = 0.1", "rtol = a = 0.1", "atol, rtol = 0.0, 0.1",
+                    "h(x; rtol=0.1)::Int = x", "h(x::U; rtol=0.1) where U = x",
+                    "function h(x::U; rtol::Float64=0.1)::U where U\nx\nend",
+                    "h = (x; rtol=0.1) -> x", "h = (x, rtol=0.1) -> x",
                     "function h(x; rtol=0.1)\n@test x ≈ 2 rtol=rtol\nend")
         @test violations(sample("$setting\n$pair")) == [("rtol", 3)]
     end
@@ -160,6 +164,25 @@ const good = sample(pair)
     @test isempty(violations(sample("@test .!isapprox.(x,y;rtol=0.5)\n$pair")))
 
     mktempdir() do dir
+        # A failed guard can only change the temporary copy.
+        checker = joinpath(dir, "check_test_quality.jl")
+        cp(joinpath(@__DIR__, basename(checker)), checker)
+        sandbox = Module()
+        Base.include(sandbox, checker)
+        limits = joinpath(dir, "test_quality_baseline.json")
+        original = """{"tier":1}"""
+        write(limits, original)
+        suite = mkdir(joinpath(dir, "other"))
+        write(joinpath(suite, "test_case.jl"), good)
+        alias = joinpath(dir, "alias.json")
+        symlink(limits, alias)
+        for path in (limits, alias)
+            @test_throws ArgumentError Base.invokelatest(sandbox.main, ["--baseline", suite, path])
+            @test read(limits, String) == original
+        end
+    end
+
+    mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
         file = joinpath(dir, "test_case.jl")
         runcheck(mode="--check") = main([mode, dir, baseline])
@@ -198,6 +221,14 @@ const good = sample(pair)
         write(baseline, "{}")
         @test runcheck() == 1
         write(nested, good)
+        @test runcheck() == 0
+
+        runner = joinpath(dir, "runtests.jl")
+        write(runner, "rtol = 1e-3")
+        @test runcheck() == 0
+        write(runner, "rtol = 0.1")
+        @test runcheck() == 1
+        write(runner, "rtol = 0.1 # rtol: coarse mesh")
         @test runcheck() == 0
 
         write(file, "@testset begin")
