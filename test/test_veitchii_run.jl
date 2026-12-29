@@ -44,14 +44,15 @@ using Obliqua
 
     @testset "against fluid1d_relax on a fine grid" begin
         # fluid1d-relax gives each cell the layer of its centre, so every layer face sits on the nearest grid face;
-        # Veitchii with the faces moved there solves the same problem (measured 3.3e-8 in Im k at 30-300 m)
+        # Veitchii with the faces moved there solves the same problem (measured 5.7e-8 in Im k and 2.0e-8 in Re k at
+        # 30-300 m on a grid adapted to 1e-6; adapted to 1e-5 its error, estimated 1.4e-6 to 3.4e-6, exceeds the checks)
         dr = (30, 300)
         g = Obliqua.fluid1d_relax.common.solver_grid(Float64(radius[1]), Float64(radius[end]), dr...)
         gc = 0.5 .* (g[1:end-1] .+ g[2:end])
         moved = [j in (1, length(radius)) ? Float64(radius[j]) : g[searchsortedfirst(gc, radius[j])]
                  for j in eachindex(radius)]
         @test all(diff(moved) .> 0)
-        lay = Dict{String,Any}("profile" => "layers", "grid_tol" => 1e-5)
+        lay = Dict{String,Any}("profile" => "layers", "grid_tol" => 1e-6)
         kf = run(config("fluid1d-relax"; dr = dr))[5][1]
         km = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, moved, visc, z, shear, bulk, bulkd, bulk_liq, phi,
                                perm, config("veitchii"; veitchii = lay))[5][1]
