@@ -40,3 +40,14 @@ end
         end
     end
 end
+
+@testset "Pull requests cannot lower the coverage floor" begin
+    mktempdir() do dir
+        base = joinpath(dir, "base-floor.toml")
+        @test check_base_floor(88, base) === nothing
+        write(base, "fail_under = 89")
+        @test_throws ErrorException check_base_floor(88, base)
+        @test check_base_floor(89, base) === nothing
+        @test check_base_floor(90, base) === nothing
+    end
+end
