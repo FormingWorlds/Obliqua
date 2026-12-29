@@ -8,13 +8,18 @@ julia --project=tools tools/test_quality.jl
 julia --project=tools tools/check_test_quality.jl --check test
 ```
 
-Declare one tier per file with `const TIER = :unit`, `:smoke`, `:integration` or `:slow`.
-Give each test set a name and at least two assertions unless it only groups other sets.
-A check of type, presence or sign alone gives little information about the result.
-Compare a nonzero float with `≈` and give a reason for a literal relative tolerance above 1% in a comment of the form `# rtol: coarse grid error` on the assertion line or just above it.
-Avoid `||` in an assertion because either condition can hide a failure of the other.
+The checker reads `test_*.jl` files. Put one tier declaration on its own line, exactly as in `const TIER = :unit`. The other tiers are `:smoke`, `:integration` and `:slow`.
+Name each test set. Give it at least two direct assertions unless it only groups other sets.
+The checker counts assertions in the source. It inspects assertions in a helper, but the definition does not add to the caller's count. Each assertion in a loop counts once.
 
-Use `--baseline` in place of `--check` to record lower counts in `tools/test_quality_baseline.json`.
+A check of type, presence, finiteness or sign alone gives little information about the result.
+Compare a nonzero float with `≈`. Avoid `||` in an assertion because either condition can hide a failure of the other.
+Explain a literal relative tolerance above 1% with a comment such as `# rtol: coarse grid error` on or just above the assertion or tolerance.
+This includes assignments to `rtol` and names such as `analytic_rtol`. The checker does not evaluate expressions.
+
+Each limit applies to the whole test directory. Use `--baseline` in place of `--check` to record lower counts in `tools/test_quality_baseline.json`.
+For a different suite, pass its directory and the path to its own JSON file.
+Use the commands above for this Julia repository. Its test directory is `test/`.
 
 <!-- fwl-core:begin sha256=a068b422083dfd1c -->
 ## PROTEUS ecosystem rules
