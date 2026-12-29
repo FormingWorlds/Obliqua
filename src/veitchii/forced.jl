@@ -227,8 +227,8 @@ function column_grid(p, o, σs)
     adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
                                                        keep = keep, chains = chains, cell_rule = o.cell_rule,
                                                        checks = checks, forms = forms)
-    start() = first(adapt(coarse_start(mk(band[1]).pieces), 2, (nothing,), 0))
-    t = @elapsed (radii, _, err) = adapt(prev === nothing ? start() : prev, 1, o.grid_chains, GRID_CHECKS)
+    first_grid() = first(adapt(coarse_start(mk(band[1]).pieces), 2, (nothing,), 0))
+    t = @elapsed (radii, _, err) = adapt(prev === nothing ? first_grid() : prev, 1, o.grid_chains, GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
     lock(() -> (FORMS[key] = Dict(ω => get(forms, ω, Float64[]) for ω in band)), FORMS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, estimated error %.1e, %d frequencies, %s) in %.2f s",
