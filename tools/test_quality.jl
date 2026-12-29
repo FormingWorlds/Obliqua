@@ -1,4 +1,5 @@
 using Test
+const TIER = :unit
 include("check_test_quality.jl")
 
 """Build a test file without evaluating its contents."""
@@ -34,12 +35,9 @@ const good = sample(pair)
         ("rtol", sample("@test x ≈ y rtol=0.01001\n@test z == 1")),
         ("rtol", sample("@test isapprox(x, y; rtol=2e-2) # rtol:\n@test z == 1")),
     ]
-        @testset "$rule" begin
-            @test first.(violations(bad)) == [rule]
-            @test isempty(violations(good))
-        end
+        @test first.(violations(bad)) == [rule]
     end
-
+    @test isempty(violations(good))
     @test isempty(violations(sample("@test x == 0.0\n@test y == 3")))
     @test isempty(violations(sample("@test x ≈ y rtol=0.01\n@test z == 1")))
     @test isempty(violations(sample("# rtol: coarse mesh error\n@test x ≈ y rtol=0.02\n$pair")))
@@ -57,6 +55,45 @@ const good = sample(pair)
     @test isempty(violations(sample("@test 0.1 < x == y\n@test x == 0.0")))
     @test first.(violations(sample("@test x ≈ y rtol=0.02\n$pair"))) == ["rtol"]
 
+    for tier in ("unit", "smoke", "integration", "slow")
+        @test isempty(violations(replace(sample(pair; tier="const TIER = :$tier"), "\n" => "\r\n")))
+    end
+    for wrapper in ("warn", "nowarn", "deprecated", "logs")
+        @test isempty(violations(sample("@test_$wrapper f()\n@test y ≈ 2")))
+    end
+    @test violations("const TIER = :unit\n$pair") == [("name", 1)]
+    @test violations(sample("@test_nowarn begin\n@test x == 0.1\n@test y ≈ 2\nend")) ==
+          [("float_eq_literal", 4)]
+    @test violations(sample("@test_logs (:warn,) @test a || b\n@test y ≈ 2")) == [("or", 3)]
+    @test violations(sample("@testset begin\n@testset \"child\" begin\n$pair\nend\nend")) ==
+          [("name", 3)]
+    @test_throws ArgumentError violations(sample("@test()\n$pair"))
+    @test isempty(violations(sample("open(f) do io\n$pair\nend")))
+    for def in ("function h(x)\n@test a || b\nend", "h(x) = @test a || b",
+                "h(x::T) where T = @test a || b", "h = x -> @test a || b")
+        @test sort(first.(violations(sample("$def\n@test y ≈ 2")))) == ["or", "single_assert"]
+    end
+    @test violations("function h()\n@testset begin\n$pair\nend\nend\n" * good) == [("name", 2)]
+    for expr in ("x < 0", "x >= 0", "x ≤ 0", "0 < x", "x == nothing", "nothing != y",
+                 "x > 0 && y > 0", "Base.isempty(x)", "isfinite(y)", "haskey(d,k)",
+                 "all(x .> 0)", "begin\n x ≥ 0\nend")
+        @test violations(sample("@test $expr\n@test x > 0")) == [("weak_only", 2)]
+    end
+    for expr in ("0.1 == x < y", "x == [1.5, 2]", "x == (0, 0.2)", "x == 1 + 0.5im",
+                 "x === - 0.1", "isequal(x, 0.2)", "all((==).(x, 0.1))", "x .=== 0.1")
+        @test violations(sample("@test $expr\n$pair")) == [("float_eq_literal", 3)]
+    end
+    @test isempty(violations(sample("@test f(0.5) == 1\n@test a == [0.0]")))
+    @test violations(sample("@test all(x .|| y)\n$pair")) == [("or", 3)]
+    @test isempty(violations(sample("@test !isapprox(x,y; rtol=0.5)\n@test f(x; rtol=0.1) == 1")))
+    @test isempty(violations(sample("@test x ≉ y rtol=0.5\n$pair")))
+    @test violations(sample("analytic_rtol = 1e-1\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test isapprox(x,y;\nrtol=0.1)\n$pair")) == [("rtol", 4)]
+    @test isempty(violations(sample("@test isapprox(x,y;\nrtol=0.1) # rtol: coarse mesh\n$pair")))
+    @test isempty(violations(sample("@test isapprox(x,y;\n# rtol: grid\nrtol=0.1)\n$pair")))
+    @test violations(sample("#= grid =# @test x ≈ y rtol=0.2 # rtol: grid\n@test z ≈ y rtol=0.2")) ==
+          [("rtol", 4)]
+
     mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
         file = joinpath(dir, "test_case.jl")
@@ -69,6 +106,28 @@ const good = sample(pair)
         @test runcheck() == 0
         write(file, sample("@test x == 0.1\n@test y == 1"))
         @test runcheck() == 1
+        write(joinpath(dir, "helper.jl"), "@testset begin")
+        write(joinpath(dir, "test_more.jl"), sample("@test x == 0.5"))
+        @test runcheck() == 1
+        @test runcheck("--baseline") == 1
+        @test JSON.parsefile(baseline) == Dict("single_assert" => 1)
+        write(file, good)
+        @test runcheck() == 1
+        write(baseline, """{"float_eq_literal":1,"single_assert":1}""")
+        @test runcheck() == 0
+        write(file, sample("@test y == 0.2\n@test x == 1"))
+        @test runcheck() == 1
+        write(file, good)
+        write(joinpath(dir, "test_more.jl"), good)
+        @test runcheck("--baseline") == 0
+        @test isempty(JSON.parsefile(baseline))
+        for invalid in ("[]", "null", """{"name":true}""", """{"tier":-1}""",
+                        """{"tier":1.5}""", """{"typo":1}""")
+            write(baseline, invalid)
+            @test_throws ArgumentError runcheck()
+        end
+        write(baseline, "{}")
+
         write(file, "@testset begin")
         @test_throws JuliaSyntax.ParseError runcheck("--baseline")
         @test_throws ArgumentError runcheck("--unknown")
