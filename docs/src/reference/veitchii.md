@@ -396,13 +396,14 @@ The first call in a Julia session includes about 45 s of compilation.
   set to `"fluid"` closes its energy only to 1.7 at 1.17e-3 rad/s (degree 2, |k| = 2.2), on its grid and with its cells
   cut in three, and the grid log warns (estimated error 3.8e-2); with the fluid runs slaved it closes to 6e-5, and its
   heating is that of the inviscid class (the default form there) to 3e-3.
-  At low frequency the viscous form fails, slaved or not. On the grids that `"auto"` adapts for the molten state at
-  1e-14 and 1e-16 rad/s, and on these grids with their cells cut in three, the viscous form puts Im k off by factors of
-  2 to 2e11, with either sign, and its energy closure is off by 0.9 to 1.5, where the inviscid form (chosen there by
-  `"auto"`) closes within 1.4e-3. At 1e-12 rad/s the slaved fluid runs give Im k 6 % off the inviscid form on the
-  adapted grid and within 5.1e-4 with its cells cut in three. The cause has not been established. A grid adapted in the
-  viscous form, with the fluid runs slaved, does not converge either (estimated error 0.96 on 5614 nodes at 1e-12 rad/s,
-  7e-2 on 36368 nodes at 1e-14 rad/s), and the grid log warns.
+  Below 1e-12 rad/s the viscous form does not converge. On the grids that `"auto"` adapts for the molten state at 1e-14
+  and 1e-16 rad/s, and on these grids with their cells cut in three, the viscous form, with its fluid runs full or
+  slaved, puts Im k off by factors of 2 to 2e11, with either sign, and its energy closure is off by 0.9 to 1.5, where
+  the inviscid form (chosen there by `"auto"`) closes within 1.4e-3. A grid adapted in the viscous form with the fluid
+  runs slaved reaches an estimated error of 7e-2 on 36368 nodes at 1e-14 rad/s, and the grid log warns. At 1e-12 rad/s
+  the viscous form with its runs full converges on its own adapted grid (7345 nodes, see Fluid form per piece); with the
+  fluid runs slaved its adapted grid does not (estimated error 0.96 on 5614 nodes, Im k of the wrong sign). The cause
+  has not been established.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks
