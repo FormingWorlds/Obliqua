@@ -363,11 +363,11 @@ const START_CELLS = 128
     coarse_start(pieces) -> Vector{Float64}
 
 Start radii of a new grid adaptation: the ends of every piece and equal steps inside it of at most (R - rC) /
-`START_CELLS`. The size rule of `target_sizes` refines a grid by any factor in one pass but coarsens it by
-(tol / error)^(1/(p+1)) per pass, so the adaptation starts coarse. A fine start also keeps its cells where the error
-shares do not fall as h^p: with an inviscid pair of decay rate λ, cells at |λ| h between 4 and 15 are partly slaved and
-partly full, and the full cells' shares alternate in sign from cell to cell (molten column at 3e-11 rad/s: the 0.6 km
-cells of the 300 m / 3 km grid sum to 8.1e-5 of the heating in absolute value and to 6e-7 signed).
+`START_CELLS`. The size rule of `target_sizes` assumes that the error shares fall as h^p; a fine start can hold cells
+where they do not, and the passes then keep those cells: with an inviscid pair of decay rate λ, cells at |λ| h between
+4 and 15 are partly slaved and partly full, and the full cells' shares alternate in sign from cell to cell (molten
+column at 3e-11 rad/s: the 0.6 km cells of the 300 m / 3 km grid sum to 8.1e-5 of the heating in absolute value and to
+6e-7 signed, and three passes left 2198 nodes where 480 hold the tolerance). Passes on a coarse grid are also cheap.
 """
 function coarse_start(pieces)
     rC = minimum(P.lo for P in pieces); R = maximum(P.hi for P in pieces); L = (R - rC) / START_CELLS

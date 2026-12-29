@@ -35,8 +35,8 @@ discretised and how the spectrum is evaluated:
   density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
   grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
   gives that estimated error. The first call of an output folder starts from 128 equal steps over the column
-  (`coarse_start`), since the adaptation refines a grid in one pass but coarsens it only slowly; the grid of one call
-  is the start of the next call of the same output folder.
+  (`coarse_start`): on a finer start the error shares of some cells need not fall with the cell size, and the passes
+  then keep those cells. The grid of one call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
