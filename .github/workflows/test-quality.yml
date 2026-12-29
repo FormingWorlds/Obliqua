@@ -1,0 +1,26 @@
+name: Test quality
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13'
+      - name: Install the test checker
+        run: julia --project=tools -e 'using Pkg; Pkg.instantiate()'
+      - name: Test the rules
+        run: julia --project=tools tools/test_quality.jl
+      - name: Check the limits for each rule
+        run: julia --project=tools tools/check_test_quality.jl --check test
