@@ -273,9 +273,9 @@ of the fast states, so with a map per cell the flux jumped at the shared nodes (
 stratified shell at 1e-6 rad/s, where the two maps differed by 2e-6), and the grid estimate did not see it. A change of
 Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known
 only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
-column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 143 to 842 nodes from 1e-9 to 1e-14
-rad/s, and 155 to 1134 with the m = 2 chain to `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by at
-most 4.3e-6 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
+column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 135 to 1154 nodes from 1e-9 to
+1e-14 rad/s, and 139 to 1159 with the grid chains of `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by
+at most 4.3e-6 of itself (six jitters at 8e-14 rad/s with the chain, either spin); without the slaving the chain of
 negative spin moves it by 3.1e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
@@ -377,8 +377,11 @@ The first call in a Julia session includes about 45 s of compilation.
   as the frequency falls: on a grid adapted at 1e-12 rad/s, Im k at 1e-14 rad/s is 2.8 % off for the molten state
   (`core_prem_molten.json`) and 3.3 % off for the solid one. A layer whose shear pair is not slaved and whose effective
   rigidity |μ̃| ≈ σ η is small keeps the most nodes, as its shear layers thin as (σ η)^(1/2): the molten state, whose
-  inner core has η = 5e14 Pa s, takes 842, 1390 and 4237 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
-  nearly all in the inner core. The solid PREM and tutorial states take at most 125 nodes down to 1e-17 rad/s.
+  inner core has η = 5e14 Pa s, takes 1154, 1435 and 2608 nodes at 1e-14, 1e-15 and 1e-16 rad/s (degree 2, no rotation),
+  nearly all in the inner core. Most of them serve the heating profile there: adapted to k and Im k alone, the grid at
+  1e-13 rad/s and `grid_tol` 1e-4 has 511 instead of 1170 nodes, and the heating of single layers is then off by up to
+  1.6e-3 instead of 3.1e-4 (the total-heating goal does not bound single layers). The solid PREM and tutorial states
+  take at most 125 nodes down to 1e-17 rad/s.
   With rotation, the m = 0 chain of the molten state closes its energy to 6e-4 at 1e-12 rad/s and to 2e-4 at
   1e-14 rad/s on these grids.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
