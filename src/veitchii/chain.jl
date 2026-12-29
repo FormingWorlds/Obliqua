@@ -32,13 +32,15 @@ struct Chain
     function Chain(degrees::AbstractVector{<:Integer}, forced::AbstractVector{<:Integer};
                    tdeg::AbstractVector{<:Integer} = Int[], Ω::Real = 0.0, m::Integer = 0, full::Bool = true,
                    cor_classes::AbstractVector{Symbol} = Symbol[])
-        check_arg(!isempty(degrees), "Chain: no degree")
-        check_arg(allunique(degrees), "Chain: repeated degree in $(degrees)")
-        check_arg(all(>=(1), degrees), "Chain: degrees must be >= 1")
-        check_arg(all(in(degrees), forced), "Chain: forced degrees $(forced) not all in $(degrees)")
-        check_arg(allunique(tdeg) && all(>=(1), tdeg), "Chain: toroidal degrees must be distinct and >= 1")
-        check_arg(isfinite(Ω), "Chain: Ω = $Ω must be finite")
-        check_arg(m >= 0 && all(>=(m), degrees) && all(>=(m), tdeg), "Chain: every degree must be >= the order m = $m")
+        # the messages are built only when a check fails (a chain is built at every node of some stages)
+        bad(msg) = throw(ArgumentError(msg))
+        isempty(degrees) && bad("Chain: no degree")
+        allunique(degrees) || bad("Chain: repeated degree in $(degrees)")
+        all(>=(1), degrees) || bad("Chain: degrees must be >= 1")
+        all(in(degrees), forced) || bad("Chain: forced degrees $(forced) not all in $(degrees)")
+        allunique(tdeg) && all(>=(1), tdeg) || bad("Chain: toroidal degrees must be distinct and >= 1")
+        isfinite(Ω) || bad("Chain: Ω = $Ω must be finite")
+        m >= 0 && all(>=(m), degrees) && all(>=(m), tdeg) || bad("Chain: every degree must be >= the order m = $m")
         foreach(c -> check_option("Chain", "cor_classes", c, (:solid, :mush, :fluid, :inviscid)), cor_classes)
         return new(collect(Int, degrees), collect(Int, forced), collect(Int, tdeg), Float64(Ω), Int(m), full,
                    collect(Symbol, cor_classes))
@@ -115,7 +117,12 @@ material allows it, `mt.cor`).
 """
 function node_matrix(mt::MaterialAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool,
                      work = nothing, scratch = nothing)
-    single(ch) && return node_matrix(mt, r, cls, ωs, ch.degrees[1], sc; inertial_terms = inertial_terms)
+    if single(ch)
+        # an inviscid node of a single degree with the scratch of its stage (copied: the scratch is reused)
+        cls === :inviscid && scratch !== nothing &&
+            return copy(inviscid_parts!(scratch, mt, r, ωs, ch, sc; inertial_terms = inertial_terms).A)
+        return node_matrix(mt, r, cls, ωs, ch.degrees[1], sc; inertial_terms = inertial_terms)
+    end
     M = block_layout(cls, ch).M
     return node_matrix!(wzeros(work, M, M), mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms, scratch = scratch)
 end

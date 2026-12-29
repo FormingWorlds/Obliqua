@@ -53,8 +53,8 @@ function InviscidScratch(ch::Chain; cells::Bool = true)
                            mk(M4, M4), mk(nc, nc), mk(nc, nc), mk(nc, nc), el, al)
 end
 
-# scratch for the inviscid nodes of a chain on the grid of fs, or nothing (a single degree, or no inviscid node)
-inviscid_scratch(fs, ch::Chain) = single(ch) || !any(==(:inviscid), fs.grid.types) ? nothing : InviscidScratch(ch)
+# scratch for the inviscid nodes of chain ch (a single degree too) on the grid of fs, or nothing (no inviscid node)
+inviscid_scratch(fs, ch::Chain) = any(==(:inviscid), fs.grid.types) ? InviscidScratch(ch) : nothing
 
 # X := A \ X for a square A by the kernels of `\` (diagonal, triangular or LU solve), in place; A is overwritten
 function ldiv_square!(A::Matrix{ComplexF64}, X::Matrix{ComplexF64})
@@ -165,7 +165,7 @@ end
 function inviscid_tangentials(fs, z, ch::Chain)
     out = Vector{Union{Nothing,Vector{ComplexF64}}}(nothing, length(z))
     any(==(:inviscid), fs.grid.types) || return out
-    S = single(ch) ? nothing : InviscidScratch(ch; cells = false)
+    S = InviscidScratch(ch; cells = false)
     for i in eachindex(z)
         fs.grid.types[i] === :inviscid && (out[i] = inviscid_tangential(fs, i, z[i], ch; scratch = S))
     end
