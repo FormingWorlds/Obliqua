@@ -100,12 +100,59 @@ const good = sample(pair)
     @test violations(sample("@test Base.isapprox(x,y; rtol=0.1)\n$pair")) == [("rtol", 3)]
     @test violations(sample("@test @inbounds x[1] == 0.1\n$pair")) == [("float_eq_literal", 3)]
 
+    for expr in ("all(isfinite, xs)", "any(isinf, xs)", "all(isfinite.(xs))",
+                 "any(isfinite(v) for v in xs)", "all(>(0), xs)", "all(v -> v > 0, xs)",
+                 "all(x .!= nothing)", "all(.!(x .> 0))", "any(x .> 0)", "x !== missing",
+                 "!ismissing(x)", "!isnan(x)", "typeof(x) == Float64", "0 < x < Inf")
+        @test violations(sample("@test $expr\n@test y > 0")) == [("weak_only", 2)]
+    end
+    for expr in ("x > 5", "x > 0 && y ≈ 2", "all(>(2), xs)", "all(isapprox, xs)",
+                 "x > false", "0 < x < 5", "all(v -> v ≈ 1, xs)")
+        @test isempty(violations(sample("@test $expr\n@test y > 0")))
+    end
+    for expr in ("x == fill(0.5, 3)", "x == Float64[1.2, 2]", "x == ComplexF64[0.5im]",
+                 "x == [1 0.1]", "x == [1; 0.1]", "x == [1 2; 3 0.1]", "x == [1.0;; 2]",
+                 "x == Float64[1.0 2]", "x == Float64[1.0; 2]", "x == (a=1.5, b=2)",
+                 "x == 0.1 .* y", "x ≡ 0.5")
+        @test violations(sample("@test $expr\n$pair")) == [("float_eq_literal", 3)]
+    end
+    @test isempty(violations(sample("@test x == fill(y, 3)\n@test x == y[1.0]")))
+    for setting in ("local rtol = 1", "global rtol = 0.1", "rtol::Float64 = 0.1",
+                    "a = rtol = 0.1", "rtol = a = 0.1", "atol, rtol = 0.0, 0.1",
+                    "function h(x; rtol=0.1)\n@test x ≈ 2 rtol=rtol\nend")
+        @test violations(sample("$setting\n$pair")) == [("rtol", 3)]
+    end
+    for setting in ("const analytic_rtol = 0.1", "rtol = 0.1")
+        @test violations("$setting\n" * good) == [("rtol", 1)]
+    end
+    @test violations(sample("@test isapprox(x,y) rtol=1\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test !!isapprox(x,y;rtol=0.2)\n$pair")) == [("rtol", 3)]
+    @test violations(sample("@test isapprox(begin\nmy_rtol = 0.5\nf(my_rtol)\nend,y)\n$pair")) ==
+          [("rtol", 4)]
+    for body in ("use_rtol = true", "@test all(.!isapprox.(x,y;rtol=0.5))",
+                 "@test isapprox(f(x;rtol=0.5), y)", "@test isapprox((rtol=0.5,), y)",
+                 "@test isapprox == f == (rtol=0.5,)",
+                 "# rtol: coarse grid\n# at the surface\n@test x ≈ y rtol=0.2",
+                 "@test isapprox(x,y; # rtol: mesh\nrtol=0.2)",
+                 "@test isapprox(x,y;\nrtol=0.2,\n) # rtol: mesh")
+        @test isempty(violations(sample("$body\n$pair")))
+    end
+    @test isempty(violations(sample("@test (skip = true)\n@test x ≈ 1")))
+    @test isempty(violations(sample("@test_nowarn (broken = true)\n@test x ≈ 1")))
+    @test isempty(violations(sample("@test x ≈ 1 skip=cond\n@test y ≈ 2")))
+    @test violations(sample("@test (@test x == 0.1)\n$pair")) == [("float_eq_literal", 3)]
+    @test violations(sample("h() = @testset \"nested\" begin\n$pair\nend")) ==
+          [("no_assertions", 2)]
+    @test violations(sample("# rtol: coarse grid\n\n@test x ≈ y rtol=0.2\n$pair")) ==
+          [("rtol", 5)]
+
     mktempdir() do dir
         baseline = joinpath(dir, "counts.json")
         file = joinpath(dir, "test_case.jl")
         runcheck(mode="--check") = main([mode, dir, baseline])
         @test_throws ArgumentError runcheck("--baseline")
         write(file, sample("@test x == 1"))
+        @test_throws ArgumentError main(["--check", dir])
         @test runcheck("--baseline") == 0
         @test runcheck() == 0
         write(file, good)
@@ -132,7 +179,13 @@ const good = sample(pair)
             write(baseline, invalid)
             @test_throws ArgumentError runcheck()
         end
+        write(joinpath(dir, "test_data.txt"), "@testset begin")
+        nested = joinpath(mkdir(joinpath(dir, "nested")), "test_child.jl")
+        write(nested, sample("@test x == 1"))
         write(baseline, "{}")
+        @test runcheck() == 1
+        write(nested, good)
+        @test runcheck() == 0
 
         write(file, "@testset begin")
         @test_throws JuliaSyntax.ParseError runcheck("--baseline")
