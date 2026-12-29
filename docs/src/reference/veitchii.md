@@ -34,9 +34,9 @@ discretised and how the spectrum is evaluated:
   not nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
   density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
   grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
-  gives that estimated error. The first call of an output folder starts from 128 equal steps over the column
-  (`coarse_start`): on a finer start the error shares of some cells need not fall with the cell size, and the passes
-  then keep those cells. The grid of one call is the start of the next call of the same output folder.
+  gives that estimated error. The first call of an output folder starts from steps of at most 1/128 of the column
+  in every piece (`coarse_start`): on a finer start the error shares of some cells need not fall with the cell size,
+  and the passes then keep those cells. The grid of one call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
@@ -382,8 +382,8 @@ The first call in a Julia session includes about 45 s of compilation.
   1e-13 rad/s and `grid_tol` 1e-4 has 511 instead of 1170 nodes, and the heating of single layers is then off by up to
   1.6e-3 instead of 3.1e-4 (the total-heating goal does not bound single layers). The solid PREM and tutorial states
   take at most 125 nodes down to 1e-17 rad/s.
-  With rotation, the m = 0 chain of the molten state closes its energy to 6e-4 at 1e-12 rad/s and to 2e-4 at
-  1e-14 rad/s on these grids.
+  With rotation, the m = 0 chain of the molten state closes its energy within 1.8e-4 from 1e-14 to 8e-12 rad/s on
+  these grids.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
