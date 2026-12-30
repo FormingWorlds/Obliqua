@@ -170,9 +170,13 @@ using Obliqua.constants
             pore = ϕ[j] > 0 ? abs2.(yj[7] / Ks[j] .* grid.Y[1, :, :]) : 0.0
             @test heating[2][j] ≈ quad(ω / 2 * imag(Kd[j]) .* (tr .+ pore)) rtol=1e-3
         end
-        # Darcy's law across the radius: iω w = -k/ηl grad(p - ρl Φ + ρl g U), with U the radial displacement of the melt
-        U, _, _, _, Φ, _, p, W = y[:, 1, 2]
-        w9 = -k[2] / (1im * ω * ηl[2]) * (p - ρl[2] * Φ + ρl[2] * g[2, 2] * (U + W / ϕ[2])) / r[2, 2]
-        @test heating[3][2] ≈ ω^2 / 2 * ηl[2] / k[2] * (abs2(W) + 6abs2(w9)) / 4π rtol=1e-12
+        # Darcy's law across the radius: iω w = -k/ηl grad(p - ρl Φ + ρl g U_melt), with the radial displacement of the melt
+        U_solid, _, _, _, Φ, _, p, W = y[:, 1, 2]
+        U_melt = U_solid + W / ϕ[2]
+        w9 = -k[2] / (1im * ω * ηl[2]) * (p - ρl[2] * Φ + ρl[2] * g[2, 2] * U_melt) / r[2, 2]
+        for n in (2, 4)
+            darcy = solid1d_mush.get_heating_profile(y, r, g, μ, Ks, ω, ρl, Kd, α, ηl, ϕ, k, n)[3]
+            @test darcy[2] ≈ ω^2 / 2 * ηl[2] / k[2] * (abs2(W) + n * (n + 1) * abs2(w9)) / 4π rtol=1e-12
+        end
     end
 end

@@ -1863,7 +1863,9 @@ module common
     - `Eμ_tot, Eκ_tot`                   : Shear and compaction heating of each cell (W/m³ per unit forcing).
     """
     function get_heating_profile(y::AbstractMatrix, r::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::Real)
-        r_c = (Float64.(r[1:end-1]) .+ r[2:end]) ./ 2
+        size(y, 2) == length(μ) == length(κ) == length(r) - 1 || throw(DimensionMismatch("one column of y, μ and κ per cell"))
+        faces = Float64.(r)
+        r_c = (faces[1:end-1] .+ faces[2:end]) ./ 2
         density = heating_density.(eachcol(y), r_c, n, ComplexF64.(μ), ComplexF64.(κ), Float64(ω))
         return first.(density) ./ 4π, last.(density) ./ 4π
     end
@@ -1886,8 +1888,8 @@ module common
 
     Volume mean, over the shell from `r[1]` to `r[end]` and over solid angle, of a heating density that is known at the outer
     face of each sublayer: `q[i]` is its integral over solid angle at `r[i+1]`. A sublayer takes the mean of its 2 faces,
-    the lowest one the value at its outer face. The error in a layer falls with the square of the number of sublayers. With a
-    fixed number of sublayers it falls with the layer thickness only.
+    the lowest one the value at its outer face. For smooth heating and N equal sublayers the error in a layer falls as 1/N²;
+    at fixed N it falls in proportion to the layer thickness.
     """
     function shell_average(q::AbstractVector, r::AbstractVector)
         inner = vcat(q[1], q[1:end-1])
@@ -1957,8 +1959,8 @@ module common
                                            the geographic grid and spherical harmonic derivatives.
 
     # Returns
-    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
-    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction/bulk dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
+    - `Eμ_3d, Eκ_3d::Array{Float64,3}`   : Shear and compaction dissipation (lat x lon x cell), divided by 4π
+                                           (W/m³ per unit forcing).
     """
     function get_heating_map(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec, SphericalGrid::NamedTuple)
 
@@ -2035,9 +2037,8 @@ module common
     - `SphericalGrid::NamedTuple`        : A struct containing geographic grid and spherical harmonic data.
 
     # Returns
-    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
-    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
-    - `El_3d::Array{Float64,3}`          : 3D map of Darcy (percolation) dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
+    - `Eμ_3d, Eκ_3d, El_3d::Array{Float64,3}` : Shear, compaction and Darcy dissipation (lat x lon x cell), divided by 4π
+                                           (W/m³ per unit forcing).
     """
     function get_heating_map(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::prec, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int, SphericalGrid::NamedTuple)
 
@@ -2139,7 +2140,8 @@ module common
     so that round-off cannot make it negative.
     """
     function deviatoric_square(ϵ::AbstractArray)
-        diagonal = ϵ[:, :, 1:3] .- sum(ϵ[:, :, 1:3], dims=3) ./ 3
+        normal = ϵ[:, :, 1:3]
+        diagonal = normal .- sum(normal, dims=3) ./ 3
         return dropdims(sum(abs2, diagonal, dims=3) .+ 2sum(abs2, ϵ[:, :, 4:6], dims=3), dims=3)
     end
 

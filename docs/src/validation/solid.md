@@ -329,7 +329,7 @@ With `enforce_ec = true` the heat is scaled to the work, so it takes over the er
 
 - Reference. The share of each layer in the work, from LNTools, stored with 9 digits in `test/data/lntools_heat.csv`. The columns give the law, the frequency and the viscosities (Pa s) of the 3 layers from the core up.
 - Planet. The input file of the check above, with the core `cl_st`, a tide of degree 2 and `TOL=1e-6`.
-- Tolerance. 1 % for each layer and 0.1 % for the sum, with 666 sublayers in each layer for `solid1d` and steps of 100 m to 1 km for the other 2 solvers. At degree 4, the sum has the same limit, and the layers of the other solvers must agree with those of `solid1d` to 1 %.
+- Tolerance. 1 % for each layer and 0.1 % for the sum, with 666 sublayers in each layer for `solid1d` and steps of 100 m to 1 km for the other 2 solvers. At degree 4, the sum has the same limit, and each layer of the other solvers must agree with `solid1d` to 1 %.
 - Strain. `fluid1d-relax` can take the strain from the stresses or from the displacements, and the test checks both. The plot shows the first.
 - Test id. `Heating of each layer against LNTools`.
 - Command. `julia --project=. test/test_solid_references.jl`.

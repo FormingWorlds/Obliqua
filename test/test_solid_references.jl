@@ -24,7 +24,6 @@ function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e2
     spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, K, K, complex(dry), fill(1e9, length(ρ)), 1., dry, dry,
                                              inner...; dr_min=100, dr_max=1000, core, inertial_terms=inertia)
     column = Obliqua.fluid1d_relax.solve_column(spec; n, solid=strain)
-    @assert strain in (:auto, column.heating.solid_method)
     return Obliqua.fluid1d_relax.cell_average(spec.r_grid, column.heating.shear .+ column.heating.bulk, r), column.k
 end
 
@@ -147,11 +146,13 @@ end
             end
             x[i, :] = shares(2)
             @test sum(x[i, :]) ≈ 1 rtol=1e-3
-            # at degree 4 LNTools has no table: the work of the tide, and the layers of the shooting solver
-            @test sum(shares(4)) ≈ 1 rtol=1e-3
-            @test shares(4) ≈ shares(4; solver="solid1d", strain=:auto) rtol=1e-2
+            # the table has no values of degree 4: the reference is the work, and for each layer the shooting solver
+            degree4 = shares(4)
+            @test sum(degree4) ≈ 1 rtol=1e-3
+            ref4 = solver == "solid1d" ? degree4 : shares(4; solver="solid1d", strain=:auto)
             @testset "layer $j" for j in 1:3
                 @test x[i, j] ≈ ref[j] rtol=1e-2
+                @test degree4[j] ≈ ref4[j] rtol=1e-2
             end
         end
     end

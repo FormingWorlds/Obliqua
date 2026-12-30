@@ -257,7 +257,7 @@ cplx1(v) = complex(v[1], v[2])
 
     @testset "porosity jump inside a mush: melt flux continuity" begin
         # At a 0.2 -> 0.4 jump with an inertial-liquid core: k of the equations in the melt displacement R, with the face
-        # condition phi- R- = phi+ R+, and the stored total heating of this module
+        # condition phi- R- = phi+ R+ (rounding: 4e-14 in k), and the stored total heating of this module
         refR = Dict(3e3 => (9.6364571321320547e-01 - 5.8307114101607573e-05im, 1.042770665306501e7),
                     1e3 => (9.6364586539467223e-01 - 5.8307149318177813e-05im, 1.042784860164005e7))
         for ϕ2 in (0.25, 0.4), dr in (3e3, 1e3)
@@ -278,7 +278,6 @@ cplx1(v) = complex(v[1], v[2])
             @test abs(W1 / W2 - 1) < 0.05
             @test abs((W1 / 0.2) / (W2 / ϕ2)) > 1 + 0.5 * (ϕ2 / 0.2 - 1)
             if ϕ2 == 0.4
-                # same solution as the equations in R (rounding: 4e-14 in k), and the stored heating
                 kR, PR = refR[dr]
                 @test isapprox(res.k, kR; rtol = 1e-10)
                 @test isapprox(res.heating.P_total, PR; rtol = 1e-9)
@@ -440,6 +439,11 @@ cplx1(v) = complex(v[1], v[2])
             A = dropdims(sum(M .* sin.(SG.clats) .* deg2rad(3.0)^2, dims = (1, 2)), dims = (1, 2))
             @test sum(abs.(A .- E)) <= 5e-3 * sum(abs.(E)) + 1e-300
         end
+        # twice the shear stress y4 in the rock: only the strain from the stresses sees it
+        y = copy(res.sol.y); y[4, cs.types .=== :solid] .*= 2
+        shear(state, solid) = F1R.column_heating(cs, state, 2, cs.σ; solid).shear[cs.types .=== :solid]
+        @test shear(y, :displacement) == shear(res.sol.y, :displacement)
+        @test all(shear(y, :stress) .> shear(res.sol.y, :stress))
         # the 60 degree grid of the former default is far off, so the test above would catch a quadrature at it
         SG60 = CMN1.define_spherical_grid(60.0, 2, 2)
         M60 = F1R.column_heating_map(cs, res.sol.y, 2, cs.σ, SG60; solid = res.heating.solid_method)[1]
