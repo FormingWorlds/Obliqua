@@ -1,6 +1,6 @@
 const TIER = :unit
 
-using Test
+using Test, Obliqua
 include("tiers.jl")
 include("counts.jl")
 
@@ -66,11 +66,15 @@ include(joinpath(ROOT_DIR, "docs", "results_page.jl"))
             row["pass"] = 1 - row["fail"]
         end
         for (name, _, specs, _) in SOLVERS
-            found = find_tests(files, specs)
-            expected = if name == "fluid1d-relax"
+            found = find_tests(files, filter(t -> startswith(t, "fluid_column:"), specs))
+            expected = if name == "fluid0d, fluid1d"
+                [whole, melt, switch]
+            elseif name in ("fluid1d-relax", "solid1d-mush-relax")
                 [whole, melt]
-            elseif name in ("solid1d-relax", "fluid0d, fluid1d")
-                [switch]
+            elseif name == "solid1d-relax"
+                [whole, switch]
+            elseif name == "solid1d-mush"
+                [melt]
             else
                 String[]
             end
@@ -78,6 +82,30 @@ include(joinpath(ROOT_DIR, "docs", "results_page.jl"))
             @test sum(row -> row["fail"], found; init = 0) == Int(failed["name"] in expected)
         end
     end
+end
+
+@testset "Smoke failures and files outside the selected tier" begin
+    models = sort(collect(keys(Obliqua.MODEL_INPUTS)))
+    cases = [Dict("name" => "Tidal response of $model", "children" => [], "pass" => 1, "fail" => 0)
+             for model in models]
+    files = Dict("smoke" => Dict("children" => cases))
+    data = (; files, records = [], rows = [], diffs = [])
+    for (model, failed) in zip(models, cases)
+        failed["fail"] = 1
+        failed["pass"] = 0
+        red = String[]
+        for solver in SOLVERS
+            html = sprint(io -> card(io, solver, data; chart = false))
+            occursin("ob-mark bad", html) && push!(red, first(solver))
+        end
+        @test red == [model in ("fluid0d", "fluid1d") ? "fluid0d, fluid1d" : model]
+        failed["fail"] = 0
+        failed["pass"] = 1
+    end
+    html = sprint(io -> card(io, only(RUN_TIDES), data; chart = false))
+    @test occursin("obliqua (not run)", html)
+    @test !occursin("ob-mark bad", html)
+    @test !occursin("ob-mark ok", html)
 end
 
 @testset "Test inventory and module isolation" begin
@@ -119,7 +147,7 @@ end
 end
 
 @testset "Time per file and total time for the fast suite" begin
-    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:5]
+    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:8]
     results = [Main.RecordedSet(f.name) for f in files]
     for result in results
         result.pass = 1
@@ -131,6 +159,11 @@ end
     @test Main.check_limits("fast", files, results) === nothing
     results[1].seconds = 31
     @test_throws ErrorException Main.check_limits("unit", files, results)
+    smoke = [(name = "smoke", path = "test_smoke.jl", tier = :smoke)]
+    results[1].seconds = 120
+    @test Main.check_limits("smoke", smoke, results[1:1]) === nothing
+    results[1].seconds = 121
+    @test_throws ErrorException Main.check_limits("smoke", smoke, results[1:1])
     results[1].seconds = 1
     results[1].pass = 0
     @test_throws ErrorException Main.check_limits("unit", files, results)
