@@ -66,7 +66,7 @@ Controls the tidal response model.
 | `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 Hz); does not affect the Love numbers. |
 | `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes keep the default scales. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
-| `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n, rescaling heating to match via `enforce_ec`. |
+| `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n. The heating is rescaled to the tidal work of the clamped Love number, also with `enforce_ec = false`. Exception: `veitchii`, and `fluid1d-relax` with `tables = true`, rescale it only with `enforce_ec = true`. |
 
 #### Rheology and Viscosity
 
@@ -184,7 +184,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. Not used by Veitchii with `veitchii.seed = true`. |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
-| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
+| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt volume fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
 | `porosity_thresh` | float | Percolation threshold, at which there is a first-order transition from fully connected to fully isolated pore space [dimensionless]. |
 
 ```@raw html

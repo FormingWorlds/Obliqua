@@ -39,8 +39,9 @@ using Obliqua
         return c
     end
     bulk_liq = fill(1e9, length(rho))   # melt bulk modulus [Pa]
-    run(c) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, z, shear, bulk, bulkd, bulk_liq,
-                               phi, perm, c)
+    # the file gives no melt density: equal phase densities
+    run(c) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, copy(radius), visc, z, shear, bulk, bulkd,
+                               bulk_liq, phi, perm, c)
 
     @testset "against fluid1d_relax on a fine grid" begin
         # fluid1d-relax gives each cell the layer of its centre, so every layer face sits on the nearest grid face;
@@ -54,8 +55,8 @@ using Obliqua
         @test all(diff(moved) .> 0)
         lay = Dict{String,Any}("profile" => "layers", "grid_tol" => 1e-6)
         kf = run(config("fluid1d-relax"; dr = dr))[5][1]
-        km = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, moved, visc, z, shear, bulk, bulkd, bulk_liq, phi,
-                               perm, config("veitchii"; veitchii = lay))[5][1]
+        km = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, moved, visc, z, shear, bulk, bulkd, bulk_liq,
+                               phi, perm, config("veitchii"; veitchii = lay))[5][1]
         @test abs(imag(km) / imag(kf) - 1) < 1e-6
         @test abs(real(km) / real(kf) - 1) < 1e-7
         # discrimination: on the true faces the two differ by the face placement of fluid1d-relax (3.3e-4)

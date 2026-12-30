@@ -17,40 +17,35 @@ Use your favourite file editor IDE to create a new file called `0d_test_moon.jso
 
 ```json
 {
-    "omega": 1.0e-06,       // Orbital frequency in rad/s
-    "axial": 1.0e-06,       // Axial rotation frequency in rad/s
-    "ecc": 0.1,             // Orbital eccentricity
-    "sma": 1.82e7,          // Semi-major axis in meters
-    "S_mass": 6e24,         // Mass of the central body in kg
-    "density": [            // Radial density profile in kg/m^3
-        3500.0,             // Solid mantle density
-        3500.0              // Molten crust density
-    ],
-    "radius": [             // Radial radius profile in meters
-        480000.0,           // Radius of the iron core in meters
-        995613.0,           // Radius of the solid mantle in meters
-        1650000.0           // Radius of the molten crust in meters (i.e. the surface)
-    ],
-    "visc": [               // Viscosity profile in Pa.s
-        1e22,               // Viscosity of the solid mantle in Pa.s
-        1e2                 // Viscosity of the molten crust in Pa.s
-    ],
-    "shear": [              // Shear modulus profile in Pa
-        65857968278.256905, // Shear modulus of the solid mantle in Pa
-        10.0                // Shear modulus of the molten crust in Pa
-    ],
-    "bulk": [               // Bulk modulus profile in Pa
-        147739735943.7933,  // Bulk modulus of the solid mantle in Pa
-        1000000000.0        // Bulk modulus of the molten crust in Pa
-    ],
-    "phi": [                // Porosity profile (dimensionless)
-        0.0,                // Porosity of the solid mantle (dimensionless)
-        1.0                 // Porosity of the molten crust (dimensionless
-    ]
+    "omega": 1e-06,
+    "axial": 1e-06,
+    "ecc": 0.1,
+    "sma": 18200000.0,
+    "S_mass": 6e+24,
+    "density": [3500.0, 3500.0],
+    "radius": [480000.0, 995613.0, 1650000.0],
+    "visc": [1e+22, 100.0],
+    "shear": [65857968278.256905, 10.0],
+    "bulk": [147739735943.7933, 1000000000.0],
+    "phi": [0.0, 1.0],
+    "ncalc": 100
 }
 ```
 
-The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a partially molten crust. Although we do not require the orbital parameters for this test case, we still need to provide them in the data file. The values provided here are arbitrary and do not affect the tidal response calculations.
+| Key | Meaning | Unit |
+|:--|:--|:--|
+| `omega`, `axial` | Orbital and axial rotation frequency | rad/s |
+| `ecc` | Orbital eccentricity | 1 |
+| `sma` | Semi-major axis | m |
+| `S_mass` | Mass of the central body | kg |
+| `density` | Density of the solid mantle, then of the molten crust | kg/m³ |
+| `radius` | Outer radius of the iron core, the solid mantle and the molten crust | m |
+| `visc` | Viscosity of the 2 layers | Pa s |
+| `shear`, `bulk` | Shear and bulk modulus of the 2 layers | Pa |
+| `phi` | Porosity (melt volume fraction) of the 2 layers | 1 |
+| `ncalc` | Number of calculation points, not used by the script below | 1 |
+
+The values provided here reflect a partially molten Moon, with a fluid iron core, a solid mantle, and a molten crust. The data file also needs the orbital parameters. The full spectrum sets its own forcing frequencies, so `omega` and `axial` have no effect here. The values of `ecc`, `sma` and `S_mass` set the strength of the forcing and therefore the heating, but not the Love numbers.
 
 ---
 
@@ -83,8 +78,8 @@ version = "1.0"
         m           = [0, 2]
         spectrum    = "full"        # Specify the use of the full spectrum 
         N_sigma     = 100           # Set the number of probe forcing frequencies
-        p_min       = -8            # Set the minimum probe forcing frequency (in [log(kyr)])
-        p_max       = 4             # Set the maximum probe forcing frequency (in [log(kyr)])
+        p_min       = -8            # Set the shortest probe forcing period (in log10(kyr))
+        p_max       = 4             # Set the longest probe forcing period (in log10(kyr))
         s_min       = "none"
         s_max       = "none"
         
@@ -138,7 +133,7 @@ version = "1.0"
     grain_size   = 0.1
 ```
 
-Create it in the `res/config` directory of the Obliqua package and name it `moon_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid0d` model for the solid layer and the `fluid0d` model for the fluid layer. The mushy layer is not used in this test case. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing frequencies, which are logarithmically spaced between 10⁻⁸ and 10⁴ Hz. 
+Create it in the `res/config` directory of the Obliqua package and name it `moon_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid0d` model for the solid layer and the `fluid0d` model for the fluid layer. The mushy layer is not used in this test case. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing periods, which are logarithmically spaced between 10⁻⁸ and 10⁴ kyr. 
 
 Note that many of the parameters in the configuration file are not used in this test case, but are required for the `Obliqua.run_tides` function to work. They are left as the default values found in the `all_options.toml` configuration file.
 
@@ -149,18 +144,14 @@ With these files in place, we can now run the test case. Create a new Julia scri
 ```julia
 using Obliqua
 
-# Clean up output directory
-rm("out/",force=true,recursive=true)
-if !isdir("out/") && !isfile("out/")
-    mkdir("out/")
-end
-
 # Load configuration
 cfg = Obliqua.open_config("res/config/moon_config.toml")
+cfg["params"]["out"]["path"] = abspath("out")
+mkpath(cfg["params"]["out"]["path"])
 
 # Load interior model
 omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, phi, ncalc =
-    load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
+    Obliqua.load.load_interior_mush_full("res/interior_data/0d_test_moon.json", false)
 
 # Extract mush zone properties
 perm      = Obliqua.interior.get_permeability(phi, cfg)
@@ -168,10 +159,19 @@ perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
 bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
 # Run tidal calculation
+bulk_visc = zeros(length(rho))
+rho_liq = zeros(length(rho))
+bulk_liq = zeros(length(rho))
 power_prf, power_blk, nmk, σ_range, LNk = Obliqua.run_tides(
-    omega, axial, ecc, sma, S_mass, rho, radius, visc, shear, bulk, bulkd, phi, perm, cfg
+    omega, axial, ecc, sma, S_mass, rho, rho_liq, radius, visc, bulk_visc, shear, bulk,
+    bulkd, bulk_liq, phi, perm, cfg
 )
 ```
+
+A zero `bulk_visc` selects the default bulk viscosity.
+Julia then warns that `bulk_visc` is not positive, which is expected here.
+Neither `solid0d` nor `fluid0d` has melt flow, so they ignore `rho_liq` and `bulk_liq`.
+For a [model with melt flow](../reference/rheology.md#Two-phase-layers), supply the melt density in kg/m³ and the melt modulus in Pa.
 
 !!! check 
     The filetree should look like this: 
@@ -199,17 +199,15 @@ julia --project run_moon.jl
 At this point, the function will return several outputs in the terminal:
 
 ```bash
-[ Info: Loading interior from JSON file: res/interior_data/0d_test_moon.json
+[ Info: Loading interior from JSON file: /path/to/Obliqua/res/interior_data/0d_test_moon.json
 [ Info: Using configuration 'Moon'
 [ Info: Using (n, m, k) = (2, 0, 1) for full spectrum.
-[ Info: Smoothing complex modulus profiles to avoid sharp jumps in viscosity...
-[ Info: Smoothing between indices 1 and 2 (r = 480000.0 to 995613.0 m)
-[ Info: Writing results to /out/0_obliqua.nc
-[ Info: Expected bulk heating: 2.9281844574776967e22
-[ Info: Obtained bulk heating: 0.0
+[ Info: Writing results to /path/to/Obliqua/out/0_obliqua.nc
+[ Info: Expected bulk heating: 4.6133451801284124e22
+[ Info: Obtained bulk heating: 4.613345180128411e22
 ```
 
-First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Next, the complex modulus profiles are smoothed to avoid sharp jumps in viscosity, which can cause numerical instabilities. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts, and should be zero for all zero-dimensional models.
+First, Obliqua will load the interior data and the configuration file. Next it will decide on which modes to include in the calculation. In this case, we are using the full spectrum, which restricts to the same mode for all forcing frequencies. Finally, the results are written to a NetCDF file in the `out` directory. The expected bulk heating is also printed to the terminal, which is the total tidal dissipation rate in Watts. However, this is not relevant for the full spectrum. The obtained bulk heating is also printed, which is the total radially integrated tidal dissipation rate from the heating profile in Watts. It should match the expected value: a zero-dimensional model does not resolve where in a layer the energy is dissipated, so the tidal work of the solid layer is spread evenly over its volume, and likewise for the fluid layer.
 
 Let us now run the `examples/visualize_output.ipynb` notebook to visualize the results. The output should look like this:
 
@@ -217,10 +215,4 @@ Let us now run the `examples/visualize_output.ipynb` notebook to visualize the r
 
 Here we see the imaginary part of the tidal ``k``-Love number as a function of the forcing frequency. We see both the solid and fluid contributions to the tidal response. The solid contribution is dominant at low frequencies, while the fluid contribution is dominant at high frequencies. This is the expected behaviour for a partially molten Moon. 
 
-```@raw html
-<div style="font-size: 0.85em; color: #777777; border-top: 1px solid #eee; padding-top: 10px; margin-top: 20px;">
-
-Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T., & Laskar, J. (2025). Tides on Lava Worlds: Application to Close-in Exoplanets and the Early Earth–Moon System. *The Astrophysical Journal*, 979(2), 133. DOI: 10.3847/1538-4357/ad9b93
-
-</div>
-```
+For the tidal response of a planet with a magma ocean, see [Farhat et al. (2025)](../reference/bibliography.md#Fluid-tides).

@@ -146,8 +146,8 @@ function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6,
                         visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls, viscous = viscous)
 end
 centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
-    CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
-                   s.κ_core; stack_kw(dmin, dmax)...))
+    CC.column_spec(ω, s.r, s.ρ, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                   s.μ_core, s.κ_core; stack_kw(dmin, dmax)...))   # no melt density given: equal phase densities
 
 """
 Core-resolved test interior `name` (res/interior_data/core_<name>.json): layers from a seed sphere through the core to

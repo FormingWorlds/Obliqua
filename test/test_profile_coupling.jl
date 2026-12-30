@@ -48,11 +48,14 @@ function pc_planet(; porous=0, lossy=0, lossy_kd=false)
     return phi, μc, κd, η, α, k
 end
 
+"""Melt density (kg/m³) at a given ratio of melt to grain density and fixed bulk density."""
+pc_melt(ρ, ϕ, ratio) = ρ .* (ratio ./ (1 .- (1 - ratio) .* ϕ))
+
 """Run the production driver and return (heating integrated over the input layers, P_love, kT)."""
-function pc_driver(; porous=0, lossy=0, lossy_kd=false, dr_min=1000, dr_max=2000)
+function pc_driver(; melt_ratio=1.0, porous=0, lossy=0, lossy_kd=false, dr_min=1000, dr_max=2000)
     phi, μc, κd, η, α, k = pc_planet(porous=porous, lossy=lossy, lossy_kd=lossy_kd)
-    prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(PC_OMEGA, copy(PC_RHO), copy(PC_RAD), zeros(3), η, μc, copy(PC_BULK),
-        κd, phi, α, k, PC_RP, PC_MCORE, 1.0e4, ComplexF64(0), ComplexF64(1.3e11);
+    prf, _, _, _, kT, _ = Obliqua.run_solid1d_mush_relax(PC_OMEGA, copy(PC_RHO), pc_melt(PC_RHO, phi, melt_ratio),
+        copy(PC_RAD), zeros(3), η, μc, copy(PC_BULK), κd, phi, α, k, PC_RP, PC_MCORE, 1.0e4, ComplexF64(0), ComplexF64(1.3e11);
         dr_min=dr_min, dr_max=dr_max, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9)
     dV = 4π/3 .* diff(PC_RAD.^3)
     P_love = -(2*2 + 1) * PC_RP / (8π*G) * PC_OMEGA * imag(kT)
@@ -60,16 +63,17 @@ function pc_driver(; porous=0, lossy=0, lossy_kd=false, dr_min=1000, dr_max=2000
 end
 
 """Same planet through the low-level pipeline: fine-grid heating density, its grid, and kT (for the sampling guard)."""
-function pc_fine(; porous=0, dr_min=1000, dr_max=2000)
+function pc_fine(; melt_ratio=1.0, porous=0, dr_min=1000, dr_max=2000)
     phi, μc, κd, η, α, k = pc_planet(porous=porous)
     nb = length(PC_RAD)
-    r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = Obliqua.solid1d_mush_relax.resample_profiles(
-        copy(PC_RAD), copy(PC_RHO), η, μc, copy(PC_BULK), fill(1e9, nb), κd, α, fill(1e2, nb), phi, k, PC_MCORE, dr_min, dr_max)
+    r_grid, ρ, ρl, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = Obliqua.solid1d_mush_relax.resample_profiles(
+        copy(PC_RAD), copy(PC_RHO), pc_melt(PC_RHO, phi, melt_ratio), η, μc, copy(PC_BULK), fill(1e9, nb), κd, α,
+        fill(1e2, nb), phi, k, PC_MCORE, dr_min, dr_max)
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-    y, _ = Obliqua.solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, PC_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
+    y, _ = Obliqua.solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [PC_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     SG = Obliqua.solid1d_mush_relax.define_spherical_grid(res, 2, 2)
-    Eμ, Eκ, El = Obliqua.solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, PC_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2, SG)
+    Eμ, Eκ, El = Obliqua.solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2, SG)
     return r_grid, Eμ .+ Eκ .+ El, y[5, end] - 1
 end
 
@@ -159,14 +163,20 @@ end
         H, P, kT = pc_driver(porous=3)
         @test imag(kT) < 0
         @test H / P ≈ 1.0 atol=0.03
-        # Guard: the former centre sampling of the same fine profile captures only a small part of it.
-        r_grid, E, kT2 = pc_fine(porous=3)
-        @test kT2 ≈ kT rtol=1e-10
+        @test last(pc_fine(porous=3)) ≈ kT rtol=1e-10
+
+        # A buried porous layer concentrates heat near both interfaces. A driver that takes the value at the
+        # layer centre in place of the volume integral misses that heat, and this control shows the miss.
+        H_buried, P_buried, k_buried = pc_driver(porous=2, melt_ratio=0.8)
+        @test imag(k_buried) < 0
+        @test H_buried / P_buried ≈ 1.0 atol=0.03
+        r_grid, E, kT2 = pc_fine(porous=2, melt_ratio=0.8)
+        @test kT2 ≈ k_buried rtol=1e-10
         centres = 0.5 .* (PC_RAD[1:end-1] .+ PC_RAD[2:end])
         rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
         sampled = [E[argmin(abs.(rc .- c))] for c in centres]
         H_sampled = sum(sampled .* (4π/3 .* diff(PC_RAD.^3)))
-        @test abs(H_sampled / P - 1) > 0.3
+        @test abs(H_sampled / P_buried - 1) > 0.3
 
         # Soft lossy shear layer sandwiched between stiff layers (sharp rigidity jumps on both sides).
         Hs, Ps, kTs = pc_driver(lossy=2)

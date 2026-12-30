@@ -16,8 +16,9 @@ dependence exp(iσt). With the unrelaxed modulus x, the viscosity η and s = iσ
 - `"newton"`: x̃ = iσ η, Newtonian fluid (x is not used).
 
 The models in series (Maxwell, Andrade, Burgers, Sundberg-Cooper) are fully relaxed at σ = 0, for x = 0 and for
-η = 0 (x̃ = 0); Maxwell, Burgers and Sundberg-Cooper are elastic for η = Inf. All models satisfy x̃(-σ) = conj(x̃(σ)), and
-Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
+η = 0 (x̃ = 0), and elastic for η = Inf, also at σ = 0. Voigt and Newton have no finite modulus for η = Inf: `solid0d`
+then takes the planet as rigid (k = 0) at σ ≠ 0 and stops at σ = 0, and `solid1d` and `solid1d-relax` stop at σ ≠ 0. All
+models satisfy x̃(-σ) = conj(x̃(σ)), and Im x̃ ≥ 0 for σ > 0 (no negative dissipation).
 
 # Arguments
 - `σ_range::AbstractVector`         : Forcing frequencies [rad/s].
@@ -62,16 +63,17 @@ function complex_modulus(σ_range::AbstractVector,
     if material == "maxwell"
         @inbounds for i in 1:nlayer
             x = x_profile[i]
-            if iszero(x)
-                for j in 1:nfreq
-                    xc[i,j] = zero(precc)
-                end
-                continue
-            end
+            # no unrelaxed modulus: nothing to relax (x̃ = 0)
+            iszero(x) && continue
 
             η = η_profile[i]
             # no viscosity: fully relaxed (x̃ = 0); x / η = Inf would give a NaN imaginary part
             iszero(η) && continue
+            # no creep: elastic; at σ = 0 the expression below would be 0/0
+            if isinf(η)
+                xc[i, :] .= x
+                continue
+            end
             μ_over_η = x / η
             for j in 1:nfreq
                 σ = σ_range[j]
@@ -84,14 +86,15 @@ function complex_modulus(σ_range::AbstractVector,
 
         @inbounds for i in 1:nlayer
             x = x_profile[i]
-            if iszero(x)
-                for j in 1:nfreq
-                    xc[i,j] = zero(precc)
-                end
-                continue
-            end
+            # no unrelaxed modulus: nothing to relax (x̃ = 0)
+            iszero(x) && continue
 
             η = η_profile[i]
+            # no creep: elastic (Inf / Inf below would be NaN)
+            if isinf(η)
+                xc[i, :] .= x
+                continue
+            end
             τM = η / x  # Maxwell time
 
             for j in 1:nfreq

@@ -102,7 +102,7 @@ liq(x) = fill(1e9, length(x))
         imag_k2_expt   = 0.0010975674744855479
 
         power_prf, power_blk, nmk, sigma_range, LNk = Obliqua.run_tides(
-            omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+            omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
@@ -142,7 +142,7 @@ liq(x) = fill(1e9, length(x))
         bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
         @test_throws ArgumentError Obliqua.run_tides(
-            omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+            omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
 
@@ -176,7 +176,7 @@ liq(x) = fill(1e9, length(x))
         imag_k2_expt   = 0.0015880279776708645
 
         _, power_blk, _, _, LNk = Obliqua.run_tides(
-            omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+            omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
@@ -216,7 +216,7 @@ liq(x) = fill(1e9, length(x))
         imag_k2_expt   = [0.003142770720683283, 0.003044131897194287, 0.002944671675195542, 0.002844422048201076, 0.0027434254231076946, 0.002641737075896859, 0.0025394283574769923, 0.0024365909517113605, 0.0023333426407409034]
 
         _, power_blk, _, _, LNk = Obliqua.run_tides(
-            omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+            omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
@@ -258,7 +258,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.0015880279776708645]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -282,7 +282,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.0013682745857252405]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -315,7 +315,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.0014603515101440801]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -339,7 +339,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.001212599139876233]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -368,14 +368,13 @@ liq(x) = fill(1e9, length(x))
             perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
             bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-            power_prf_expt = [6.603637767730829e-17, 3.571770478503037e-18, 3.522965536184631e-18, 3.3623462607302073e-18, 3.2650519410681068e-18, 3.1868016298015206e-18, 3.1172691806776446e-18, 3.0559103956608782e-18, 4.369740141629308e-18, 9.43761000734665e-19, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            power_blk_expt = 1.1286905442530464e6
-            imag_k2_expt    = [0.0015465160611466133]
+            power_prf_expt = [6.696482035972382e-17, 3.671711470149417e-18, 3.617882710757114e-18, 3.4487762281590952e-18, 3.344975849336448e-18, 3.2609572732838393e-18, 3.1861120870076588e-18, 3.1198667632379495e-18, 2.56087857257065e-17, 6.963854093542557e-17, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            power_blk_expt = 2359059.5580672855
+            imag_k2_expt    = [0.0032323505449111576]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), phi, perm, cfg
-            )
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                liq(rho), phi, perm, cfg)
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
@@ -392,14 +391,13 @@ liq(x) = fill(1e9, length(x))
             perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
             bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-            power_prf_expt = [7.876045951759971e-17, 8.815115299922489e-22, 8.735114488233781e-22, 7.958786252083756e-22, 7.664829034651009e-22, 7.477473033368469e-22, 7.312294113685989e-22, 7.166377405686856e-22, 1.7607339490038306e-21, 8.745399167231134e-20, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            power_blk_expt = 912492.8452275486
-            imag_k2_expt    = [0.0012502849855623444]
+            power_prf_expt = [8.202296613810074e-17, 9.526629271043586e-22, 9.413647216495458e-22, 8.548684699795613e-22, 8.205909468031893e-22, 7.979316796119474e-22, 7.778083454978953e-22, 7.598981285410783e-22, 3.3808468055651125e-20, 1.1642978030699616e-16, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            power_blk_expt = 2445021.991154282
+            imag_k2_expt    = [0.0033501350732756245]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), phi, perm, cfg
-            )
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                liq(rho), phi, perm, cfg)
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
@@ -429,14 +427,13 @@ liq(x) = fill(1e9, length(x))
             perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
             bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-            power_prf_expt = [6.33011526729793e-17, 3.489629952893154e-18, 3.441462179946195e-18, 3.290446311515891e-18, 3.1995336228591145e-18, 3.126039936005275e-18, 3.061311991118494e-18, 2.978940824682916e-18, 9.866755832352206e-19, 1.3684483519237692e-18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            power_blk_expt = 987722.2340916484
-            imag_k2_expt    = [0.0013533632462432374]
+            power_prf_expt = [6.21433932310218e-17, 3.3227840086164537e-18, 3.2827694804513703e-18, 3.1459431887907328e-18, 3.0659309891944732e-18, 3.0021062339353773e-18, 2.9462227282684396e-18, 3.2465753722438467e-18, 7.840747676522115e-17, 5.876672076230234e-17, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            power_blk_expt = 2689892.846499327
+            imag_k2_expt    = [0.0036856537082336494]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), phi, perm, cfg
-            )
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                liq(rho), phi, perm, cfg)
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
@@ -453,14 +450,13 @@ liq(x) = fill(1e9, length(x))
             perm, phi = Obliqua.interior.limit_porosity(perm, phi, cfg)
             bulkd     = Obliqua.interior.get_drained_bulk(bulk, phi, cfg)
 
-            power_prf_expt = [7.53295064481807e-17, 8.598753169153816e-22, 8.506642508308545e-22, 7.7757996711802065e-22, 7.50182022842248e-22, 7.323774689285769e-22, 7.170581662791695e-22, 7.244822809419244e-22, 9.017965441140445e-20, 7.672011461831307e-20, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            power_blk_expt = 808584.1416013801
-            imag_k2_expt    = [0.0011079107272955312]
+            power_prf_expt = [7.412502168396433e-17, 8.2287174708458915e-22, 8.1510559295904965e-22, 7.466130615679319e-22, 7.217603371899271e-22, 7.060196265216929e-22, 6.925739269953297e-22, 1.9873458975601993e-21, 4.574290997569816e-17, 2.899289192750943e-17, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            power_blk_expt = 1746306.1561797678
+            imag_k2_expt    = [0.002392764369261585]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
-                liq(rho), phi, perm, cfg
-            )
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                liq(rho), phi, perm, cfg)
             imag_k2 = -imag.(LNk)
             @test all(isapprox.(power_prf, power_prf_expt; rtol=rtol, atol=atol))
             @test isapprox(power_blk, power_blk_expt; rtol=rtol)
@@ -494,7 +490,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.0009642756039761013]
 
             _, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -518,7 +514,7 @@ liq(x) = fill(1e9, length(x))
             imag_k2_expt    = [0.0009642756039761013]
 
             power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-                omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+                omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
                 nul(rho), phi, perm, cfg
             )
             imag_k2 = -imag.(LNk)
@@ -552,7 +548,7 @@ liq(x) = fill(1e9, length(x))
         imag_k2_expt    = [0.003142770720683283, 0.003044131897194287, 0.002944671675195542, 0.002844422048201076, 0.0027434254231076946, 0.002641737075896859, 0.0025394283574769923, 0.0024365909517113605, 0.0023333426407409034]
 
         power_prf, power_blk, _, _, LNk = Obliqua.run_tides(
-            omega, axial, ecc, sma, S_mass, rho, radius, visc, nul(rho), shear, bulk, bulkd,
+            omega, axial, ecc, sma, S_mass, rho, rho, radius, visc, nul(rho), shear, bulk, bulkd,
             nul(rho), phi, perm, cfg
         )
         imag_k2 = -imag.(LNk)
@@ -627,7 +623,7 @@ liq(x) = fill(1e9, length(x))
                 # Fetch spectral frequency axis (sigma) and reference Love Numbers
                 _, power_blk_ref, _, sigma, LNk_ref = Obliqua.run_tides(
                     omega, axial, ecc, sma, S_mass,
-                    rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
+                    rho_homo, rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
                     nul(rho_homo), phi_homo, perm_homo, cfg
                 )
 
@@ -682,9 +678,8 @@ liq(x) = fill(1e9, length(x))
 
                         _, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
-                            rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            liq(rho_homo), phi_homo, perm_homo, cfg
-                        )
+                            rho_homo, rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
+                            liq(rho_homo), phi_homo, perm_homo, cfg)
 
                         # Load netCDF data for current model
                         nc_file_path = joinpath(OUT_DIR, "0_obliqua.nc")
@@ -823,7 +818,7 @@ liq(x) = fill(1e9, length(x))
                 # Fetch spectral frequency axis (sigma) and reference Love Numbers
                 power_prf_ref, power_blk_ref, _, sigma, LNk_ref = Obliqua.run_tides(
                     omega, axial, ecc, sma, S_mass,
-                    rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
+                    rho_homo, rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
                     nul(rho_homo), phi_homo, perm_homo, cfg
                 )
 
@@ -878,9 +873,8 @@ liq(x) = fill(1e9, length(x))
 
                         power_prf, power_blk, _, sigma, LNk = Obliqua.run_tides(
                             omega, axial, ecc, sma, S_mass,
-                            rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
-                            liq(rho_homo), phi_homo, perm_homo, cfg
-                        )
+                            rho_homo, rho_homo, radius_homo, visc_homo, nul(rho_homo), shear_homo, bulk_homo, bulkd_homo,
+                            liq(rho_homo), phi_homo, perm_homo, cfg)
 
                         # Cache heating data for current model
                         heating_data[(material_mu, model)] = (r_norm, power_prf, power_blk)

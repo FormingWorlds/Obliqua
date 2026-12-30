@@ -16,6 +16,8 @@ $$\mu_V = \sum_{i} f_i \mu_i^*, \quad \mu_R = \left( \sum_{i} \frac{f_i}{\mu_i^*
 
 $$\bar{\mu}^* = \frac{1}{2} \left( \mu_V + \mu_R \right)$$
 
+If any shell has zero shear modulus, its compliance is infinite. `solid0d` then sets ``\mu_R = 0``, the limit of the Reuss average, and uses ``\bar{\mu}^* = \mu_V/2``.
+
 ---
 
 ### Dimensionless Rigidity
@@ -36,6 +38,10 @@ The complex Love numbers are calculated using the transfer function factor $\mat
 The tidal Love number represents the potential modification due to an external body. For $n > 1$:
 
 $$k_n^T = \frac{1}{1 + \mu^*_n} \left( \frac{3}{2(n - 1)} \right)$$
+
+Without rigidity this gives ``k_2^T = 3/2``, the static Love number of a homogeneous fluid body.
+The Love number of `solid0d` depends on density only through the enclosed mass, so it has this limit for every density profile.
+The true static value of a planet with a dense core is lower.
 
 #### Load Love Number ($k_n^L$)
 The load Love number represents the response to a surface mass load:

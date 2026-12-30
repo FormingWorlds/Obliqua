@@ -12,8 +12,7 @@ for name in interiors()
 
     # the stages, as run_tides calls them
     config()      = Obliqua.read_config(cfg)
-    interior(c)   = (p = Obliqua.interior.prepare_profiles(a.rho, a.radius, a.visc, a.bulk_visc, a.shear, a.bulk, a.bulkd,
-                                                           a.bulk_liq, a.phi, a.perm; two_phase = Obliqua.uses_two_phase(c),
+    interior(c)   = (p = Obliqua.interior.prepare_profiles(profiles(a)...; two_phase = Obliqua.uses_two_phase(c),
                                                            porosity_thresh = c.porosity_thresh);
                      (p, Obliqua.interior.planet_structure(p, c),
                       Obliqua.interior.classify_layers(p.r, c.interfaces; η = p.η, ϕ = p.ϕ, K = p.K)))
