@@ -642,7 +642,7 @@ cplx1(v) = complex(v[1], v[2])
         @test cs4.fluid == [fl4[clamp(searchsortedfirst(s4.r, x) - 1, 1, 12)] for x in cs4.r_c]
         r1 = F1R.solve_column(cs1); r4 = F1R.solve_column(cs4)
         @test r4.passive && abs(r4.closure - 1) < 2e-3
-        @test abs(r4.k - r1.k) < 0.05 * abs(r1.k)
+        @test abs(r4.k - r1.k) < 0.05 * abs(r1.k)              # 3 % for layers of 1000 km and more
         # interface within one sub-layer (250 km) of the threshold crossing, not at the layer face (5000 km)
         @test abs(cs4.r_grid[findfirst(cs4.fluid)] - r_exp) < 250e3 + 3e3
         @test abs(cs1.r_grid[findfirst(cs1.fluid)] - r[3]) < 3e3

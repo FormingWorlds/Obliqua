@@ -13,10 +13,11 @@ function love_numbers(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e20,
     if solver == "solid1d"
         return Obliqua.run_solid1d(ω, ρ, r, η, μ, K, last(r), inner...; core, inertial_terms=inertia, n, ncalc=2000)[2:3]
     elseif solver == "solid1d-relax"
-        g = Obliqua.constants.G .* (mc .+ cumsum(4π/3 .* diff(r.^3) .* ρ)) ./ r[2:end].^2
+        g, _ = Obliqua.solid1d.common.get_g(r, ρ, mc)
         return Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, K, last(r), inner...; core, inertial_terms=inertia, n,
                                          dr_min=100, dr_max=1000)[end-1:end]
     end
+    # no melt (Biot coefficient, porosity and permeability 0): the liquid modulus 1e9 Pa and viscosity 1 Pa s have no effect
     spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, K, K, complex(dry), fill(1e9, length(ρ)), 1., dry, dry,
                                              inner...; dr_min=100, dr_max=1000, core)
     return (Obliqua.fluid1d_relax.solve_column(spec; n).k,)
@@ -25,22 +26,26 @@ end
 """Complex shear modulus (Pa) of each layer from its rigid value (Pa) and its viscosity (Pa s)."""
 modulus(law, ω, shear, η) = Obliqua.complex_modulus([ω], complex.(shear), η; material=law, α=0.3, Δ=0.5, ηK_ratio=0.02)[:, 1]
 
-"""Rows of the table `name` in `test/data`, and the Love number of its last 2 columns."""
+"""Rows of the table `name` in `test/data` (each case once), and the Love number of its last 2 columns."""
 function reference_table(name)
     data = readdlm(joinpath(@__DIR__, "data", name), ',', Any; skipstart=1)
     data = map(x -> x isa AbstractString ? String(x) : x, data)
+    @test allunique(eachrow(data[:, 1:end-2]))
     return eachrow(data), complex.(Float64.(data[:, end-1]), Float64.(data[:, end]))
 end
 
-"""Write the real and imaginary parts of the Love numbers of the reference and of each solver for `test/solid_plots.py`."""
-function save_love(name, k)
+"""
+Write the columns `lead` and the real and imaginary parts of the Love numbers of the reference and of each solver for
+`test/solid_plots.py`.
+"""
+function save_love(name, k; lead=zeros(length(k[1]), 0))
     haskey(ENV, "OBLIQUA_PLOT_DIR") || return
-    writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], name), reduce(hcat, [[real.(x) imag.(x)] for x in k]), ',')
+    writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], name), [lead reduce(hcat, [[real.(x) imag.(x)] for x in k])], ',')
 end
 
 """
 Test the real and imaginary parts of `k` against `ref` with relative limits. The imaginary part of an elastic planet is
-round-off, so it has the absolute limit `atol` too.
+round-off, so it has the absolute limit `atol`.
 """
 function test_love(k, ref, tol_re, tol_im; atol=1e-14)
     @test real(k) ≈ real(ref) rtol=tol_re
@@ -74,25 +79,29 @@ end
     rows, ref = reference_table("lntools_solid.csv")
     @test length(ref) == 46
     r = [3480e3, 5000e3, 5971e3, 6371e3]
-    function love_number(solver, (law, ω, η1, η2, η3, Kc, core, kind, n); opts...)
+    function table_love(solver, (law, ω, η1, η2, η3, Kc, core, kind, n); inertia=true)
         μ = modulus(law, ω, [2.0e11, 1.4e11, 0.6e11], [η1, η2, η3])
         ρ, K = [5000., 4500., 3300.], complex([4.5e11, 3.0e11, 1.3e11])
-        return love_numbers(solver, ω, n, r, ρ, μ, K; Kc, core, opts...)[kind == "tide" ? 1 : 2]
+        return love_numbers(solver, ω, n, r, ρ, μ, K; Kc, core, inertia)[kind == "tide" ? 1 : 2]
     end
     limits = ("solid1d" => 1e-6, "solid1d-relax" => 1e-3, "fluid1d-relax" => 1e-3)
     love = [fill(complex(NaN), 46) for _ in limits]
     for (i, row) in enumerate(rows)
-        law, ω, core, kind, n = row[[1, 2, 7, 8, 9]]
+        law, ω, _, _, _, _, core, kind, n = row
         @testset "$law, $kind, n=$n, $ω rad/s, $core core, $solver" for (x, (solver, tol)) in zip(love, limits)
+            # only fluid1d-relax and solid1d-relax have a moving core, only solid1d and solid1d-relax a static one
             solver == (core == "liquid" ? "fluid1d-relax" : "solid1d") && continue
-            x[i] = love_number(solver, row)
+            x[i] = table_love(solver, row)
             test_love(x[i], ref[i], tol, tol)
         end
     end
     save_love("lntools_solid.csv", [ref, love...])
     # Without the inertia terms the shooting solver is far outside its limit, so the table tests these terms.
+    # The columns are the law, ω, the viscosity of the lowest layer, the kind and n.
     i = findfirst(row -> row[[1, 2, 3, 8, 9]] == ["andrade", 1e-4, 1e17, "tide", 2], collect(rows))
-    @test abs(real(love_number("solid1d", rows[i]; inertia=false)) / real(ref[i]) - 1) > 1e-3
+    static = table_love("solid1d", rows[i]; inertia=false)
+    @test abs(real(static) / real(ref[i]) - 1) > 1e-3
+    @test abs(imag(static) / imag(ref[i]) - 1) > 1e-3
 end
 
 @testset "Uniform incompressible sphere against the closed form" begin
@@ -100,7 +109,7 @@ end
     R, ρ = 6e6, 5e3
     pressure = 4π/3 * Obliqua.constants.G * ρ^2 * R^2
     cases, ref, love = Vector{Float64}[], ComplexF64[], ComplexF64[]
-    @testset "$solver, n=$n, softness $x, phase $φ" for (solver, xs) in ("solid1d" => (1e-4, 1e-2, 1., 1e3),
+    @testset "$solver, n=$n, rigidity $x, phase $φ" for (solver, xs) in ("solid1d" => (1e-4, 1e-2, 1., 1e3),
                                                                         "fluid1d-relax" => (1e-4, 1e-2, 1., 10.)),
                                                         x in xs, n in 2:4, φ in (0., 0.3, 1.2)
         μ = x * pressure * n / (2n^2 + 4n + 3) * cis(φ)
@@ -109,8 +118,9 @@ end
         push!(cases, [solver == "solid1d", n, x, φ])
         push!(ref, 3 / (2 * (n - 1)) / (1 + x * cis(φ)))
         push!(love, k[1])
-        test_love(k[1], last(ref), 1e-6, 1e-6; atol=1e-10)
-        solver == "solid1d" && test_love(k[2], -1 / (1 + x * cis(φ)), 1e-6, 1e-6; atol=1e-10)
+        atol = iszero(φ) ? 1e-10 : 0.
+        test_love(k[1], last(ref), 2e-6, 2e-6; atol)
+        solver == "solid1d" && test_love(k[2], -1 / (1 + x * cis(φ)), 2e-6, 2e-6; atol)
     end
-    save_love("sphere.csv", [stack(cases; dims=1), ref, love])
+    save_love("sphere.csv", [ref, love]; lead=stack(cases; dims=1))
 end

@@ -144,19 +144,18 @@ end
     end
 
     @testset "angular quadrature at the configured resolution" begin
-        # Sphere area and the integral of |Y_22|^2 on the heating grid, against a 5 degree reference.
+        # Sphere area and the integral of |Y_22|^2 on the heating grid, against their exact values.
         quad(g, F) = sum(sin.(g.clats) .* F) * deg2rad(g.res)^2
-        G5  = Obliqua.solid1d_mush_relax.define_spherical_grid(5.0, 2, 2)
         Gr  = Obliqua.solid1d_mush_relax.define_spherical_grid(res, 2, 2)
         G60 = Obliqua.solid1d_mush_relax.define_spherical_grid(60.0, 2, 2)
         area(g) = quad(g, ones(length(g.clats), length(g.lons)))
         Y2(g) = quad(g, abs.(g.Y[1, :, :]).^2)
         @test res <= 20.0
-        @test isapprox(area(Gr), 4π; rtol=0.015)              # midpoint rule at 20 degrees: 1.0 %
-        @test isapprox(Y2(Gr), Y2(G5); rtol=1e-3)
+        @test isapprox(area(Gr), 4π; rtol=0.015)              # trapezoidal rule at 20 degrees: 1.0 %
+        @test isapprox(Y2(Gr), 1; rtol=1e-3)                  # Y_22 has unit norm
         # guard: the former 60 degree grid misses these by more than the tolerance
         @test abs(area(G60) / (4π) - 1) > 0.05
-        @test abs(Y2(G60) / Y2(G5) - 1) > 0.02
+        @test abs(Y2(G60) - 1) > 0.02
     end
 
     @testset "energy balance through run_solid1d_mush_relax" begin
@@ -190,7 +189,6 @@ end
         Hk, Pk, kTk = pc_driver(porous=3, lossy_kd=true)
         @test imag(kTk) < 0
         @test Hk / Pk ≈ 1.0 atol=1e-3
-        @test abs(1.094 - 1.0) > 5 * 1e-3                     # guard: the former value is far outside the tolerance
     end
 
     @testset "biot_bulk_dissipation follows the two-phase constitutive law" begin

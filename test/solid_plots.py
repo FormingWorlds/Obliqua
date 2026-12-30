@@ -22,12 +22,6 @@ COMMAND = "python test/solid_plots.py"
 LAWS = ("maxwell", "andrade", "burgers")
 
 
-def cases(name):
-    """Return the rows of a reference table in `test/data` as dictionaries."""
-    with open(ROOT / "test/data" / name, newline="") as f:
-        return list(csv.DictReader(f))
-
-
 def error(love, solver, part):
     """Return the relative error of the real (0) or imaginary (1) part. Solver 1 is the first after the reference."""
     with np.errstate(invalid="ignore"):  # an elastic case has no imaginary part
@@ -43,9 +37,13 @@ def set_fonts():
 
 
 def alma3(love):
-    """Plot the degree 2 tidal Love number against the period, and the largest relative errors of all 120 values."""
+    """Plot the degree 2 tidal Love number against the period, and the largest relative errors of all 120 values.
+
+    The limits are the tolerances in `test_solid_references.jl`.
+    """
     set_fonts()
-    rows = cases("alma3.csv")
+    with open(ROOT / "test/data/alma3.csv", newline="") as f:
+        rows = list(csv.DictReader(f))
     period = np.array([float(r["period_kyr"]) for r in rows])
     fig, axes = plt.subplots(2, 2, figsize=(7.6, 6.4), sharex=True)
     fig.subplots_adjust(
@@ -96,18 +94,21 @@ def alma3(love):
 
 
 def lntools(love):
-    """Plot the relative error of every Love number of the table of LNTools, with the limits of the test."""
+    """Plot the relative error of every Love number of the table of LNTools.
+
+    The limits are the tolerances in `test_solid_references.jl`; `fluid1d-relax` has the limit of `solid1d-relax`.
+    """
     set_fonts()
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2), sharey=True)
     fig.subplots_adjust(left=0.11, right=0.97, top=0.82, bottom=0.14, wspace=0.08)
     number = np.arange(1, len(love) + 1)
     for part, ax in enumerate(axes):
         dissipative = np.abs(love[:, 1]) > 1e-14 if part else np.full(len(love), True)
-        for solver, (name, marker, limit) in enumerate(
+        for solver, (name, marker, limit, limit_label) in enumerate(
             (
-                ("solid1d", "s", 1e-6),
-                ("solid1d-relax", "x", 1e-3),
-                ("fluid1d-relax", "o", 1e-3),
+                ("solid1d", "s", 1e-6, "Limit solid1d"),
+                ("solid1d-relax", "x", 1e-3, "Limit solid1d-relax and fluid1d-relax"),
+                ("fluid1d-relax", "o", None, None),
             )
         ):
             shown = dissipative & np.isfinite(love[:, 2 * solver + 2])
@@ -119,14 +120,8 @@ def lntools(love):
                 color=f"C{solver}",
                 label=name,
             )
-            if solver < 2:
-                ax.axhline(
-                    limit,
-                    color=f"C{solver}",
-                    ls=":",
-                    label=f"Limit {name}"
-                    + (" and fluid1d-relax" if solver == 1 else ""),
-                )
+            if limit:
+                ax.axhline(limit, color=f"C{solver}", ls=":", label=limit_label)
         ax.set(xlabel="Case", ylim=(1e-11, 1e-2))
         ax.set_title("Imaginary part" if part else "Real part", fontsize=11)
     axes[0].set_ylabel("Relative error")
@@ -144,14 +139,14 @@ def lntools(love):
 
 
 def sphere(love):
-    """Plot the tidal Love numbers of a uniform sphere against its softness, and the relative errors.
+    """Plot the tidal Love numbers of a uniform sphere against its rigidity, and the relative errors.
 
-    The columns are solver (1 for solid1d, 0 for fluid1d-relax), degree, softness and phase, each as a real part with
-    an empty imaginary part, then the closed form and the solver.
+    The columns are solver (1 for solid1d, 0 for fluid1d-relax), degree, rigidity and phase, then the real and
+    imaginary parts of the closed form and of the solver.
     """
     set_fonts()
-    shoot, degree, softness, phase = love[:, :4].T
-    values = love[:, 8:]
+    is_solid1d, degree, rigidity, phase = love[:, :4].T
+    values = love[:, 4:]
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2))
     fig.subplots_adjust(left=0.1, right=0.97, top=0.8, bottom=0.15, wspace=0.32)
     x = np.logspace(-4.5, 3.5, 200)
@@ -159,19 +154,19 @@ def sphere(love):
         axes[0].plot(
             x, 3 / (2 * (n - 1)) / (1 + x), color=f"C{i}", label=f"Closed form, n = {n}"
         )
-    for solver, marker in ((1, "s"), (0, "x")):
-        name = "solid1d" if solver else "fluid1d-relax"
-        case = (shoot == solver) & (phase == 0)
+    for flag, name, marker in ((1, "solid1d", "s"), (0, "fluid1d-relax", "x")):
+        own = is_solid1d == flag
+        case = own & (phase == 0)
         for i, n in enumerate((2, 3, 4)):
             pick = case & (degree == n)
             axes[0].plot(
-                softness[pick], values[pick, 2], marker, mfc="none", color=f"C{i}"
+                rigidity[pick], values[pick, 2], marker, mfc="none", color=f"C{i}"
             )
-        points = np.unique(softness[shoot == solver])
+        points = np.unique(rigidity[own])
         for part, face in ((0, "none"), (1, None)):
-            pick = (shoot == solver) & ((phase > 0) | (part == 0))
+            pick = own & ((phase > 0) | (part == 0))
             err = error(values, 1, part)
-            worst = [err[pick & (softness == p)].max() for p in points]
+            worst = [err[pick & (rigidity == p)].max() for p in points]
             axes[1].plot(
                 points,
                 worst,
@@ -180,12 +175,12 @@ def sphere(love):
                 color=f"C{3 + part}",
                 label=f"{name}, {'imaginary' if part else 'real'} part",
             )
-    axes[1].axhline(1e-6, color="0.5", ls=":", label="Test limit")
-    axes[0].set(xscale="log", xlabel="Softness x", ylabel="Tidal Love number")
+    axes[1].axhline(2e-6, color="0.5", ls=":", label="Test limit")
+    axes[0].set(xscale="log", xlabel="Effective rigidity x", ylabel="Tidal Love number")
     axes[1].set(
         xscale="log",
         yscale="log",
-        xlabel="Softness x",
+        xlabel="Effective rigidity x",
         ylabel="Largest relative error",
         ylim=(1e-13, 1e-5),
     )
@@ -212,7 +207,7 @@ def render(folder):
         (
             "sphere",
             sphere,
-            (72, 12),
+            (72, 8),
             "Uniform incompressible sphere against the closed form",
         ),
     )

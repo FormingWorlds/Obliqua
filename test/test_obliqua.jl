@@ -706,18 +706,20 @@ liq(x) = fill(1e9, length(x))
 
                             @test isapprox(power_blk, power_blk_ref; rtol=analytic_rtol)
                             @test length(imag_k2) == length(imag_k2_ref)
-                            # The sphere is nearly fluid at the lowest frequencies, where the relaxation solvers have
-                            # an absolute error of about 1e-5 in Im k: up to 4.5 % here.
-                            @test all(isapprox.(imag_k2, imag_k2_ref; rtol=0.1))
-
-                            # The load Love number follows the solid0d reference, and a passive body has
-                            # sign(sigma) * Im(k_load) >= 0, the opposite sign convention to the tidal Love number
-                            # (the closed-form solid0d reference satisfies it too).
-                            @test all(isapprox.(real.(k_load), real.(k_load_ref); rtol=analytic_rtol))
+                            # The sphere is nearly fluid at the lowest frequencies. There the shooting solvers have an
+                            # absolute error of 6.5e-5 in Im k and 1.6e-6 in Im k', the relaxation solvers 2.7e-5 and 6e-6.
+                            @test all(isapprox.(imag_k2, imag_k2_ref; rtol=5e-3, atol=1e-4))
+                            for (k, k_ref, atol) in ((k_tidal, k_tidal_ref, 1e-4), (k_load, k_load_ref, 1e-5))
+                                @test all(isapprox.(real.(k), real.(k_ref); rtol=analytic_rtol))
+                                @test all(isapprox.(imag.(k), imag.(k_ref); rtol=5e-3, atol))
+                            end
+                            # A passive body has sign(sigma) * Im(k_load) >= 0, the opposite sign to the tidal number.
                             @test all(sign.(sigma) .* imag.(k_load) .>= 0)
                         else
                             # The equilibrium tide of an incompressible fluid sphere.
-                            @test all(isapprox.(k_tidal, 1.5; rtol=1e-3))
+                            @test all(isapprox.(real.(k_tidal), 1.5; rtol=1e-3))
+                            @test all(iszero, imag.(k_tidal))
+                            @test all(isapprox.(k_load, -1; rtol=1e-12))
                         end
                     end
                 end
@@ -902,6 +904,9 @@ liq(x) = fill(1e9, length(x))
                         @test isapprox(power_blk, power_blk_ref; rtol=analytic_rtol)
                         @test length(imag_k2) == length(imag_k2_ref)
                         @test all(isapprox.(imag_k2, imag_k2_ref; rtol=analytic_rtol))
+                        for (k, k_ref) in ((k_tidal, k_tidal_ref), (k_load, k_load_ref)), part in (real, imag)
+                            @test all(isapprox.(part.(k), part.(k_ref); rtol=analytic_rtol))
+                        end
                     end
                 end
 
