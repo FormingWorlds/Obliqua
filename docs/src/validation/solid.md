@@ -36,8 +36,10 @@ The solvers `solid1d` and `fluid1d-relax` compute degrees ``n`` = 2, 3 and 4.
 The test has the tidal Love number for both, and the load Love number for `solid1d` only.
 
 **How we know the right answer.** The tidal Love number is ``k_n = \frac{3}{2(n-1)} \frac{1}{1 + \hat\mu}``, and the load Love number is ``k'_n = -\frac{1}{1 + \hat\mu}``.
-[Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides) give these formulas in equations 29 to 31 and 38.
-They hold for every rigidity, so the check covers nearly liquid and very stiff planets.
+Here ``\hat\mu = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``, with the rigidity ``\mu`` of the rock, the density ``\rho``, the gravity ``g`` at the surface and the radius ``R``.
+The first formula is equation 3 of [Efroimsky (2012)](../reference/bibliography.md#Viscoelastic-tides).
+The second follows from it: ``k'_n = k_n - h_n``, where ``h_n = \frac{2n+1}{3} k_n`` is the tidal Love number of the radial displacement of this sphere.
+Both hold for every rigidity, so the check covers nearly liquid and very stiff planets.
 
 **Why it matters.** The Love number sets how fast the orbit of a moon or a planet changes, for a soft body and for a stiff one.
 
@@ -63,16 +65,23 @@ Lines show the formula, squares `solid1d` and crosses `fluid1d-relax`; the colou
 The right panel gives the largest relative error over all degrees and phases at each ``x``.
 There green marks the real part and blue the imaginary part.
 The dotted line is the limit of the test: a point above it is a failed test.
+The blue points leave out the elastic sphere, whose imaginary part is 0.
 The load Love number has the same limit and is not drawn.
+
+**Known limit.** The grid of `solid1d-relax` is too coarse for a nearly liquid sphere, whose imaginary part is small.
+At degree 2 and steps of 100 m to 1 km, the absolute error of the imaginary part reaches 4 × 10⁻⁵, near ``x`` = 3 × 10⁻⁵.
+At the default steps of 300 m to 3 km it reaches 1.1 × 10⁻⁴, near ``x`` = 10⁻⁴.
+For ``x`` up to 3 × 10⁻⁵, and at the default steps up to 10⁻⁴, the error can therefore be larger than the imaginary part itself.
+For ``x`` of 10⁻³ or more it is below 0.03 % of the imaginary part at steps of 100 m to 1 km, and below 0.3 % at the default steps.
 
 ```@raw html
 <details><summary>Test details</summary>
 ```
 
-- Reference. [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides), equations 29 to 31 and 38, with ``\hat\mu = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``. Here ``\mu`` is the rigidity of the rock, ``\rho`` the density, ``g`` the gravity at the surface and ``R`` the radius.
-- Cases. ``x`` = 10⁻⁴, 10⁻², 1 and 1000. The frequency is 10⁻⁹ rad/s, without the inertia terms.
+- Reference. [Efroimsky (2012)](../reference/bibliography.md#Viscoelastic-tides), equation 3, for an elastic sphere. A complex rigidity gives the formula for rock that loses energy. [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides) print this form for degree 2 and the Maxwell law in equations 29 to 31.
+- Cases. ``x`` = 10⁻⁴, 10⁻², 1 and 1000. The frequency is 10⁻⁴ rad/s, without the inertia terms.
 - Tolerance. 2 × 10⁻⁶ for the real part and for the imaginary part. The imaginary part of the elastic sphere is 0, with an absolute limit of 10⁻¹⁰.
-- Relaxation solver. The testset `Analytical limit (homogeneous sphere)` in `test/test_obliqua.jl` compares `solid1d-relax` and the other solid solvers with `solid0d`, which uses this formula for degree 2. The limits are 10⁻³ for the heat and the real parts, and 5 × 10⁻³ for the imaginary parts. At the lowest frequency, 2 × 10⁻¹⁵ rad/s, the sphere is nearly liquid and the tidal imaginary part is only 0.0015, so its limit is 5 × 10⁻² there. Command: `julia --project=. test/runtests.jl obliqua`.
+- Relaxation solver. The testset `Analytical limit (homogeneous sphere)` in `test/test_obliqua.jl` compares `solid1d-relax` and the other solid solvers with `solid0d`, which uses this formula for degree 2. The limits are 10⁻³ for the heat and the real parts, and 5 × 10⁻³ for the imaginary parts. At the lowest frequency, 2 × 10⁻¹⁵ rad/s, the sphere is nearly liquid and the size of the tidal imaginary part is only 0.0015, so its limit is 5 × 10⁻² there. Command: `julia --project=. test/runtests.jl obliqua`.
 - Test id. `Uniform incompressible sphere against the closed form`.
 - Command. `julia --project=. test/test_solid_references.jl`.
 - Plot. `python test/solid_plots.py`, which needs `proteus-mpl`.
@@ -174,19 +183,24 @@ k.dat
 Neither effect is in the 2 checks above.
 
 **What it tests.** The planet has a liquid core and 3 mantle layers that can change their volume.
-The core is static, a liquid without inertia, or it is a moving core, a liquid that moves with the tide (`core = "inertial-liquid"`).
-Each case is 1 Love number, and there are 46 cases.
-Cases 1 to 32 have the static core, and give the tidal and the load Love number for degrees 2 and 3.
-They have the Maxwell or the Andrade law and 4 choices of viscosity and frequency, from 10⁻⁹ to 10⁻⁴ rad/s.
-One of these choices has viscosities of 10³⁰ Pa s, so its 4 cases with the Maxwell law (1 to 4) are elastic.
-Cases 33 to 46 have the moving core, the Maxwell law and the tide only, with frequencies from 10⁻⁵ to 5 × 10⁻⁴ rad/s.
-`solid1d` and `solid1d-relax` compute all cases, and `fluid1d-relax`, which has no static core, those with the moving core.
+The core is a liquid: a static core has no inertia, and a moving core follows the tide (`core = "inertial-liquid"`).
+Each of the 46 cases is 1 Love number of degree 2 or 3:
+
+| Cases | Core | Love number | Rheology | Frequency (rad/s) |
+|---|---|---|---|---|
+| 1 to 16 | Static | Tide and load | Maxwell | 10⁻⁹ to 10⁻⁴ |
+| 17 to 32 | Static | Tide and load | Andrade | 10⁻⁹ to 10⁻⁴ |
+| 33 to 46 | Moving | Tide | Maxwell | 10⁻⁵ to 5 × 10⁻⁴ |
+
+Cases 1 to 4 have viscosities of 10³⁰ Pa s, so they are practically elastic.
+`solid1d` and `solid1d-relax` compute all cases.
+`fluid1d-relax` takes a moving core where it can, so it computes cases 33 to 46 only.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same equations on its own grid.
 [Kamata (2023)](../reference/bibliography.md#Porous-tides) describes the program.
 
-**Why it matters.** At a period of 17 hours, the inertia terms change the real part of ``k`` by up to 0.21 % and the imaginary part by up to 0.42 %.
-They change ``k`` more at shorter periods.
+**Why it matters.** At a period of 17 hours, the inertia of the mantle changes the real part of the tidal ``k`` of cases 1 to 32 by up to about 0.2 % and the imaginary part by up to about 0.4 %.
+The change is larger at shorter periods.
 Close-in planets have such periods.
 
 ```@raw html
@@ -210,8 +224,8 @@ Close-in planets have such periods.
 The left panel gives the relative error of the real part and the right panel that of the imaginary part.
 Squares are `solid1d`, crosses `solid1d-relax` and circles `fluid1d-relax`.
 Each dotted line is a limit of the test, and a point above its limit is a failed test.
-The limit is 10⁻³ for the relaxation solvers and 10⁻⁶ for `solid1d`, or 3 × 10⁻⁵ in cases 37 to 40.
-The right panel leaves out the 4 elastic cases, which have no imaginary part.
+The relaxation solvers have the limit 10⁻³, and `solid1d` has 10⁻⁶ except in cases 37 and 38, where it has 3 × 10⁻⁵.
+The right panel leaves out cases 1 to 4, whose imaginary part is below 10⁻¹⁴.
 
 **Known limit.** With a moving core, LNTools is less exact for slower tides.
 The difference from `solid1d` therefore grows from case 46 to case 37, as the frequency falls.
@@ -227,9 +241,9 @@ At these 3 frequencies, the moving core is checked only with a nearly incompress
 - Reference. 46 Love numbers of LNTools, stored with 9 digits in `test/data/lntools_solid.csv`, with viscosities (Pa s) of the 3 mantle layers from the core up. The program is the one of the page [Melt flow in a porous layer](porous.md).
 - Planet. From the core up, outer radii of 3480, 5000, 5971 and 6371 km and densities of 10977, 5000, 4500 and 3300 kg/m³. The mantle layers have rigidities of 200, 140 and 60 GPa and bulk moduli of 450, 300 and 130 GPa. The core has a bulk modulus of 800 GPa, or of 10⁶ GPa in 10 of the 14 cases with a moving core.
 - Laws. Maxwell, and Andrade with an exponent of 0.3.
-- Tolerance. 10⁻⁶ for `solid1d` (3 × 10⁻⁵ at 10⁻⁵ and 5 × 10⁻⁵ rad/s with the moving core), and 10⁻³ for `solid1d-relax` and `fluid1d-relax` with steps of 100 m to 1 km. Both parts have the same limit, and an absolute difference of 10⁻¹⁴ also passes for the imaginary part.
+- Tolerance. 10⁻⁶ for `solid1d` (3 × 10⁻⁵ at 10⁻⁵ rad/s with the moving core), and 10⁻³ for `solid1d-relax` and `fluid1d-relax` with steps of 100 m to 1 km. Both parts have the same limit, and an absolute difference of 10⁻¹⁴ also passes for the imaginary part.
 - Stability of LNTools. Between its error limits of 10⁻⁶ and 10⁻⁹, the 14 cases with a moving core in the table change by at most 0.021 %. In each of the 6 others, one of the 2 parts changes by 2 % or more, and in the worst case by a factor of about 120.
-- Control. Without the inertia terms, both parts of `solid1d` must differ by more than 10⁻³ in 1 case.
+- Control. Without the inertia terms, both parts of `solid1d` must differ by more than 10⁻³ in 1 case. With a static core in place of the moving one, the real part of case 35 must differ by more than 1 %.
 - Test id. `Love numbers of a compressible planet with inertia against LNTools`.
 - Command. `julia --project=. test/test_solid_references.jl`.
 - Plot. `python test/solid_plots.py`, which needs `proteus-mpl`.
@@ -256,10 +270,6 @@ cv, cv, cv, cl_st               # Viscoelastic mantle, static liquid
 ```
 
 ## Limits of the comparison
-
-The grid of `solid1d-relax` gives an absolute error of about 10⁻⁵ in the imaginary part of ``k`` for a nearly liquid body, whose imaginary part is itself small.
-In the uniform sphere with ``x`` up to 10⁻⁵ this error is 7 × 10⁻⁶ to 1.3 × 10⁻⁵ at steps of 100 m to 1 km, and up to 3 × 10⁻⁵ at the default steps of 300 m to 3 km.
-For ``x`` of 10⁻³ or more the error is below 0.03 % of the imaginary part at steps of 100 m to 1 km.
 
 These checks cover the Love numbers, not the heating profile.
 ALMA3 and LNTools have no melt in these cases; [Melt flow in a porous layer](porous.md) has cases with melt.

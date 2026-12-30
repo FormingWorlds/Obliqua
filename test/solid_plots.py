@@ -68,8 +68,7 @@ def alma3(love):
         ("solid1d", "s", (1e-6, 1e-5)),
         ("solid1d-relax", "x", (1e-3, 5e-3)),
     )
-    for part in (0, 1):
-        ax = axes[1, part]
+    for part, ax in enumerate(axes[1]):
         for solver, (name, marker, limits) in enumerate(solvers, start=1):
             err = error(love, solver, part)
             worst = [err[period == p].max() for p in periods]
@@ -100,7 +99,7 @@ def lntools(love):
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2), sharey=True)
     fig.subplots_adjust(left=0.11, right=0.97, top=0.82, bottom=0.14, wspace=0.08)
     number = np.arange(1, len(love) + 1)
-    limit_shooting = np.where((number >= 37) & (number <= 40), 3e-5, 1e-6)
+    limit_shooting = np.where((number == 37) | (number == 38), 3e-5, 1e-6)
     for part, ax in enumerate(axes):
         for solver, (name, marker, limit, limit_label) in enumerate(
             (
