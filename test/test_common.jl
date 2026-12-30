@@ -39,6 +39,10 @@ using Obliqua.solid1d.common
         
         @test grid.res == 60.0
         @test size(grid.Y, 1) == 1
+        # an independent value per call (no module state), so different m can be solved on separate threads
+        Y1 = copy(grid.Y)
+        @test maximum(abs.(define_spherical_grid(60.0, 2, 2).Y .- Y1)) > 0.1
+        @test grid.Y == Y1
     end
 
     @testset "get_scales" begin
@@ -261,6 +265,39 @@ using Obliqua.solid1d.common
         
         @test size(ϵ) == (n_clats, n_lons, 6)
         @test !all(iszero, ϵ) 
+    end
+
+    @testset "heating profiles and maps" begin
+        # the exact angular integrals against the maps on a fine grid; cell 2 has no melt, cell 3 no dissipation
+        r = [2.0e6, 2.5e6, 3.0e6, 3.5e6]; ρ = fill(3000.0, 3); g = fill(2.0, 3)
+        μ = [3e10 + 1e8im, 4e10 + 2e8im, 5e10 + 0im]; Ks = fill(9e10 + 0im, 3); Kd = [6e10 + 1e8im, 9e10 + 0im, 9e10 + 0im]
+        α = 1 .- Kd ./ Ks; ϕ = [0.2, 0.0, 0.0]; k = [1e-9, 0.0, 0.0]; Kl = fill(1e9, 3); ηl = fill(1e2, 3)
+        y = [(0.3i + 0.2im * j) * (3 <= i <= 7 && i != 5 ? 1e6 : 1.0) for i in 1:8, j in 1:3]
+        y[7:8, 2:3] .= 0
+        two_phase = (ρ, g, μ, Ks, 1e-4, ρ, Kl, Kd, α, ηl, ϕ, k, 2)
+        for (profiles, map) in ((get_heating_profile(y, r, two_phase...), grid -> get_heating_map(y, r, two_phase..., grid)),
+                                (get_heating_profile(y, r, μ, Kd, 2, 1e-4), grid -> get_heating_map(y, r, ρ, g, μ, Kd, 2, 1e-4, grid)))
+            integral(E, grid) = vec(sum(sin.(grid.clats) .* E, dims=(1, 2))) .* deg2rad(grid.res)^2
+            fine, coarse = define_spherical_grid(1.0, 2, 2), define_spherical_grid(60.0, 2, 2)
+            @test all(isapprox.(integral.(map(fine), Ref(fine)), profiles; rtol=1e-3))
+            # the coarse maps miss the integral until they are scaled; the pattern of a cell stays
+            maps = map(coarse)
+            @test !isapprox(integral(maps[1], coarse), profiles[1]; rtol=1e-2)
+            pattern = maps[1][:, :, 1] ./ maximum(maps[1][:, :, 1])
+            scale_maps!(maps, profiles, coarse)
+            @test all(isapprox.(integral.(maps, Ref(coarse)), profiles; rtol=1e-12))
+            @test maps[1][:, :, 1] ./ maximum(maps[1][:, :, 1]) ≈ pattern
+            @test all(iszero, maps[1][:, :, 3])
+        end
+    end
+
+    @testset "shell_average" begin
+        @test shell_average(fill(4π, 3), [1.0, 1.1, 1.5, 2.0]) ≈ 1       # uniform heating, uneven sublayers
+        @test shell_average([4π], [1.0, 2.0]) ≈ 1
+        # q = r^2 between 1 and 2: the mean is 3 (2^5 - 1) / (5 (2^3 - 1)), with an error of second order
+        err(N) = (r = range(1.0, 2.0, N + 1); shell_average(4π .* r[2:end].^2, r) / (93 / 35) - 1)
+        @test abs(err(100)) < 1e-4
+        @test err(100) / err(200) ≈ 4 rtol=0.05
     end
 end
 

@@ -9,104 +9,7 @@ module solid1d
 
     using LinearAlgebra
     using DoubleFloats
-    using AssociatedLegendrePolynomials    
     using StaticArrays
-
-
-    """
-        Ynm(n, m, theta, phi)
-
-    Compute the spherical harmonic Ynm for given n, m, theta, and phi.
-
-    # Arguments
-    - `n::Int`                          : Tidal degree.
-    - `m::Int`                          : Tidal order.
-    - `theta::AbstractArray`            : Array of colatitudes in radians.
-    - `phi::LinearAlgebra.Adjoint`      : Array of longitudes in radians.
-
-    # Returns
-    - `Ynm::Array{ComplexF64,2}`        : 2D array of spherical harmonic values for each combination of theta and phi.
-    """
-    function Ynm(n::Int, m::Int, theta::AbstractArray, phi::LinearAlgebra.Adjoint)
-        return Plm.(n, m, cos.(theta)) .* exp.(1im * m .* phi)
-    end
-
-
-    """
-        define_spherical_grid(res, n, m)
-
-    Create the spherical grid of angular resolution `res` in degrees. This is used for 
-    numerical integrations over solid angle. A new grid can easily be defined by 
-    recalling the function with a new `res`.
-
-    # Arguments
-    - `res::Float64`                     : Desired angular resolution in degrees.
-    - `n::Int`                           : Tidal degree.
-    - `m::Int`                           : Tidal order.
-
-    # Returns
-    - `grid::NamedTuple`                 : `res`, colatitudes `clats`, longitudes `lons` (row) and the harmonic `Y` with
-                                           its derivatives `dYdθ`, `dYdϕ` and the combinations `Z`, `X` (1 x lat x lon),
-                                           passed to the strain and heating functions (no module state, thread-safe).
-    """
-    function define_spherical_grid(res::Float64, n::Int, m::Int)
-
-        # θ and φ grids
-        lons = deg2rad.(collect(0:res:360-0.001))'
-        clats = deg2rad.(collect(0:res:180))
-        clats[1] += 1e-6
-        clats[end] -= 1e-6
-
-        # allocate arrays
-        Y    = zeros(ComplexF64, 1, length(clats), length(lons))
-        dYdθ = similar(Y)
-        dYdϕ = similar(Y)
-        Z    = similar(Y)
-        X    = similar(Y)
-
-        sinθ = sin.(clats)
-        cosθ = cos.(clats)
-        cotθ = cosθ ./ sinθ
-        cscθ = csc.(clats)
-
-        # Normalization factor for spherical harmonics
-        norm = sqrt((2*n+1)  * factorial(n-m) / (4π * factorial(n+m)))
-        
-        i = 1
-
-        # Y
-        Y[i,:,:] = Ynm(n,m,clats,lons)
-
-        # ∂Y/∂θ
-        Pn = Plm.(n, m, cosθ)
-        if n > m
-            Pn_1 = Plm.(n-1, m, cosθ)
-            dPdθ = (n .* cosθ .* Pn .- (n + m) .* Pn_1) ./ (sinθ)
-        else
-            # m == n -> P_{n-1}^m = 0
-            dPdθ = (n .* cosθ .* Pn) ./ (sinθ)
-        end
-        dYdθ[i,:,:] .= dPdθ .* exp.(1im .* m .* lons)
-
-        # ∂Y/∂ϕ
-        dYdϕ[i,:,:] .= 1im * m .* Y[i,:,:]
-
-        # Z = 2 ((1/sinθ) ∂²Y/∂θ∂ϕ - cotθ cscθ ∂Y/∂ϕ)
-        Z[i,:,:] .= 2 .* (1im * m ./ sinθ .* dYdθ[i,:,:] .- cotθ .* cscθ .* dYdϕ[i,:,:])
-
-        # X = -2 (cotθ ∂Y/∂θ + csc²θ ∂²Y/∂ϕ²) - n(n+1)) Y
-        X[i,:,:] .= -2 .* (cotθ .* dYdθ[i,:,:] .- cscθ.^2 .* m^2 .* Y[i,:,:]) .- n*(n+1) .* Y[i,:,:]
-
-        # Normalize
-        Y[i,:,:]    .*= norm
-        dYdθ[i,:,:] .*= norm
-        dYdϕ[i,:,:] .*= norm
-        Z[i,:,:]    .*= norm
-        X[i,:,:]    .*= norm
-
-        return (res = res, clats = clats, lons = lons, Y = Y, dYdθ = dYdθ, dYdϕ = dYdϕ, Z = Z, X = X)
-
-    end
 
 
     """
@@ -349,7 +252,6 @@ module solid1d
     - `scale::Array{prec,1}`             : Vector of scaling parameters for non-dimensionalization.
 
     # Keyword Arguments
-    - `grid::NamedTuple`                 : Angular grid from `define_spherical_grid` (required).
     - `load::Bool=false`                 : If true, compute the solution for a loaded problem.
     
     # Returns
@@ -391,160 +293,29 @@ module solid1d
 
 
     """
-        compute_strain_ten!(ϵ, y, n, rr, ρr, gr, μr, Ksr, grid)
+        get_heating_profile(y, r, μ, κ, n, ω)
 
-    Calculate the strain tensor ϵ at a particular radial level. 
-
-    # Arguments
-    - `ϵ::SubArray`                     : 3D array to store the strain tensor at a particular radial level, with dimensions corresponding to latitude, longitude, and the 6 independent components of the strain tensor.
-    - `y::SubArray`                     : 1D array of the solution vector y at a particular radial level, with 6 components.
-    - `n::Int`                          : Tidal degree.
-    - `rr::Float64`                     : Radius at which to compute the strain tensor.
-    - `ρr::Float64`                     : Density at radius rr.
-    - `gr::Float64`                     : Gravity at radius rr.
-    - `μr::ComplexF64`                  : Shear modulus at radius rr.
-    - `Ksr::ComplexF64`                 : Bulk modulus at radius rr.
-    - `grid::NamedTuple`                : Angular grid from `define_spherical_grid`.
-    """
-    function compute_strain_ten!(ϵ::SubArray, y::SubArray, n::Int, rr::Float64, ρr::Float64, gr::Float64, μr::ComplexF64, Ksr::ComplexF64, grid)
-        i = 1
-
-        @views Y    = grid.Y[i,:,:]
-        @views dYdθ = grid.dYdθ[i,:,:]
-        @views dYdϕ = grid.dYdϕ[i,:,:]
-        @views Z    = grid.Z[i,:,:]
-        @views X    = grid.X[i,:,:]
-
-        y1 = y[1]
-        y2 = y[2]
-        y3 = y[3]
-        y4 = y[4]
-
-        λr = Ksr .- 2μr/3
-        βr = λr + 2μr
-
-        # Compute strain tensor
-        ϵ[:,:,1] = (-2λr*y1 + n*(n+1)λr*y2 + rr*y3)/(βr*rr)  * Y
-        ϵ[:,:,2] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y + 0.5y2*X)
-        ϵ[:,:,3] = 1/rr * ((y1 - 0.5n*(n+1)y2)Y - 0.5y2*X)
-        ϵ[:,:,4] = 0.5/μr * y4 * dYdθ        
-        ϵ[:,:,5] = 0.5/μr * y4 * dYdϕ .* 1.0 ./ sin.(grid.clats) 
-        ϵ[:,:,6] = 0.5 * y2/rr * Z
-    end
-
-
-    """
-        function get_heating_profile(y, r, ρ, g, μ, κ, n, ω; grid, lay=nothing)
-
-    Get the radial volumetric heating for solid-body tides and eccentricity forcing,
-    assuming synchronous rotation. Heating rate is computed with numerical integration 
-    using the solution `y` returned by [`compute_y`](@ref), using Eq. 2.39a/b integrated 
-    over solid angle. The heating profile for a specific layer is specified with `lay`, 
-    otherwise all layers will be caclulated.
+    Tidal heating of every layer, per unit forcing, for a single degree `n`: the exact angular integrals (`heating_density`)
+    of the solution at the outer face of each sublayer, averaged over the layer with `shell_average`.
 
     # Arguments
-    - `y::Array{ComplexF64}`             : 4D array of the solution vector y across the interior, returned by `compute_y`.
-    - `r::Matrix`                        : 2D array of layer boundaries.
-    - `ρ::AbstractVector`                : 1D array of layer densities.
-    - `g::Matrix`                        : 2D array of gravity values at the layer boundaries.
-    - `μ::AbstractVector`                : 1D array of layer shear moduli.
-    - `κ::AbstractVector`                : 1D array of layer bulk moduli.
+    - `y::Array{<:Complex,3}`            : Solution vector y (6 x sublayer x layer), returned by `compute_y`.
+    - `r::Matrix`                        : Faces of the sublayers (columns) of every layer [m].
+    - `μ::AbstractVector`                : Complex shear modulus of each layer [Pa].
+    - `κ::AbstractVector`                : Complex bulk modulus of each layer [Pa].
     - `n::Int`                           : Tidal degree.
-    - `ω::prec`                          : Tidal frequency in radians per second.
-
-    # Keyword Arguments
-    - `lay::Int=nothing`                 : If specified, compute the heating profile for only the layer corresponding to this index. Otherwise, compute for all layers.
+    - `ω::Real`                          : Forcing frequency [rad s^-1].
 
     # Returns
-    - `Eμ_tot::Array{Float64,1}`         : 1D array of total power dissipated in each primary layer due to shear, in W.
-    - `Eμ_vol::Array{Float64,2}`         : 2D array of angular averaged volumetric heating profiles in W/m^3 for dissipation due to shear, with dimensions corresponding to the secondary layer and primary layer indices.
-    - `Eκ_tot::Array{Float64,1}`         : 1D array of total power dissipated in each primary layer due to compaction, in W.
-    - `Eκ_vol::Array{Float64,2}`         : 2D array of angular averaged volumetric heating profiles in W/m^3 for dissipation due to compaction, with dimensions corresponding to the secondary layer and primary layer indices.
+    - `Eμ_tot, Eκ_tot`                   : Shear and compaction heating of each layer (W/m³ per unit forcing).
     """
-    function get_heating_profile(y::Array{ComplexF64}, r::Matrix, ρ::AbstractVector, g::Matrix, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec; grid, lay::Union{Int,Nothing}=nothing)
-
-        # convert to Float64 or ComplexF64 for heating calculations
-        r = Float64.(r)
-        ρ = Float64.(ρ)
-        g = Float64.(g)
-        μ = ComplexF64.(μ)
-        κ = ComplexF64.(κ)
-        ω = Float64(ω)
-
-        dres = deg2rad(grid.res)
-
-        @views clats = grid.clats[:]
-        @views lons  = grid.lons[:]
-
-        nsublay = size(r)[1]
-        nlay = size(r)[2]
-        nlats = length(clats)
-        nlons = length(lons)
-
-        ϵ       = zeros(ComplexF64, nlats, nlons, 6, nsublay, nlay)
-        ϵs      = zero(ϵ)
-
-        # Retrieve stain tensor 
-        for i in 1:nlay # Loop of layers
-            ρr = ρ[i]
-            κr = κ[i]
-            μr = μ[i]
-
-            for j in 1:nsublay-1 # Loop over sublayers 
-                @views yrr = y[1:6,j,i]
-                
-                rr = r[j,i]
-                gr = g[j,i]
-
-                compute_strain_ten!(@view(ϵ[:,:,:,j,i]), yrr, n, rr, ρr, gr, μr, κr, grid)
-            end
+    function get_heating_profile(y::Array{<:Complex,3}, r::Matrix, μ::AbstractVector, κ::AbstractVector, n::Int, ω::Real)
+        r = Float64.(r); ω = Float64(ω)
+        heating = map(axes(r, 2)) do j
+            density = [heating_density(@view(y[:, i, j]), r[i+1, j], n, ComplexF64(μ[j]), ComplexF64(κ[j]), ω) for i in axes(y, 2)]
+            return shell_average(first.(density), r[:, j]), shell_average(last.(density), r[:, j])
         end
-
-        ϵs .+= ϵ 
-
-        Eμ      = zeros(  (nlats, nlons, nsublay-1, nlay) )
-
-        Eμ_tot = zeros(  (nlay) )     # Total heating rate (W)
-        Eμ_vol = zeros(  size(r) )    # Spherical avg. volumetric heating rate in each layer (W/m^3)
-
-        Eκ = zero(Eμ)
-        Eκ_tot = zero( Eμ_tot )
-        Eκ_vol = zero( Eμ_vol )
-
-        if isnothing(lay)
-            rstart = 1
-            rend = nlay
-        else
-            rstart = lay
-            rend = lay
-        end
-
-        # Compute dissipation (volumetric heating in W/m^3)
-        for j in rstart:rend    
-            for i in 1:nsublay-1
-                dr = r[i+1, j] - r[i, j]                  # radial thickness of sublayer
-                dvol = 4π/3 * (r[i+1, j]^3 - r[i, j]^3)   # volume of spherical shell
-
-                Eμ[:,:,i, j] = sum(abs.(ϵs[:,:,1:3,i,j]).^2, dims=3) .+
-                                2sum(abs.(ϵs[:,:,4:6,i,j]).^2, dims=3) .-
-                                1/3 .* abs.(sum(ϵs[:,:,1:3,i,j], dims=3)).^2
-                Eμ[:,:,i, j] .*= ω * imag(μ[j])
-
-                Eκ[:,:,i, j] = ω/2 * imag(κ[j]) * abs.(sum(ϵs[:,:,1:3,i,j], dims=3)).^2
-
-                # Angular integration to get volumetric heating
-                Eμ_vol[i,j] = sum(sin.(clats) .* Eμ[:,:,i,j] * dres^2) * r[i,j]^2.0 * dr / dvol
-                Eκ_vol[i,j] = sum(sin.(clats) .* Eκ[:,:,i,j] * dres^2) * r[i,j]^2.0 * dr / dvol
-                
-            end
-
-            # Average over sublayers to get layer volumetric heating (W/m^3)
-            Eμ_tot[j] = sum(Eμ_vol[1:nsublay-1,j] .* diff(r[1:nsublay,j])) / (r[nsublay,j] - r[1,j])
-            Eκ_tot[j] = sum(Eκ_vol[1:nsublay-1,j] .* diff(r[1:nsublay,j])) / (r[nsublay,j] - r[1,j])
-        end
-
-
-        return (Eμ_tot, Eμ_vol), (Eκ_tot, Eκ_vol) 
+        return first.(heating), last.(heating)
     end
 
 end

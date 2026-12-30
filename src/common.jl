@@ -17,7 +17,7 @@ module common
     using LinearAlgebra
     using Optim
 
-    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, heating_density, shell_average, scale_maps!, shear_integral, strain_amplitudes, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
@@ -1831,83 +1831,52 @@ module common
    
 
     """
-        function get_heating_profile(y, r, ρ, g, μ, κ, n, ω, SphericalGrid)
+        get_heating_profile(y, r, μ, κ, n, ω)
 
-    Get the radial volumetric heating for solid-body tides and eccentricity forcing,
-    assuming synchronous rotation. Heating rate is computed with numerical integration 
-    using the solution `y`, using Eq. 2.39a/b integrated over solid angle.
+    Tidal heating of a one-phase solution `y` in every cell, per unit forcing, for a single degree `n`: shear
+    ω Im(μ) |ε_dev|^2 and compaction ω Im(κ) |tr ε|^2 / 2 with the exact angular integrals of `shear_integral`.
 
     # Arguments
-    - `y::Matrix`                        : Solution vector y across the interior, returned by `compute_y`.
-    - `r::AbstractVector`                : 1D vector of radial coordinates or shell boundaries.  
-    - `ρ::AbstractVector`                : 1D vector of densities at each radial shell.  
-    - `g::AbstractVector`                : 1D vector of gravitational acceleration values at each radial shell.  
-    - `μ::AbstractVector`                : 1D vector of complex shear moduli at each radial shell.  
-    - `κ::AbstractVector`                : 1D vector of complex bulk moduli at each radial shell.  
-    - `n::Int`                           : Tidal degree.  
-    - `ω::prec`                          : Tidal frequency in radians per second.  
-    - `SphericalGrid::NamedTuple`        : A struct containing the spherical grid information, including latitudes, longitudes, and the associated spherical harmonic functions.
+    - `y::AbstractMatrix`                : Solution vector y (6 x number of cells), returned by `compute_y`.
+    - `r::AbstractVector`                : Cell faces [m], one more than cells.
+    - `μ::AbstractVector`                : Complex shear modulus of each cell [Pa].
+    - `κ::AbstractVector`                : Complex bulk modulus of each cell [Pa].
+    - `n::Int`                           : Tidal degree.
+    - `ω::Real`                          : Forcing frequency [rad s^-1].
 
     # Returns
-    - `Eμ_tot::Array{Float64,1}`         : 1D array of total power dissipated in each radial shell due to shear, in W.
-    - `Eκ_tot::Array{Float64,1}`         : 1D array of total power dissipated in each radial shell due to compaction, in W.
+    - `Eμ_tot, Eκ_tot`                   : Shear and compaction heating of each cell (W/m³ per unit forcing).
     """
-    function get_heating_profile(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec, SphericalGrid::NamedTuple)
-
-        # convert to Float64 or ComplexF64 for heating calculations
+    function get_heating_profile(y::AbstractMatrix, r::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::Real)
         r = Float64.(r)
-        ρ = Float64.(ρ)
-        g = Float64.(g)
-        μ = ComplexF64.(μ)
-        κ = ComplexF64.(κ)
-        ω = Float64(ω)
+        density = [heating_density(@view(y[:, i]), r[i], n, ComplexF64(μ[i]), ComplexF64(κ[i]), Float64(ω)) for i in eachindex(μ)]
+        weight = 3 / 4π .* r[1:end-1].^2 .* diff(r) ./ diff(r.^3)
+        return first.(density) .* weight, last.(density) .* weight
+    end
 
-        dres = deg2rad(SphericalGrid.res)
 
-        clats = SphericalGrid.clats
-        lons  = SphericalGrid.lons
+    """
+        heating_density(y, r, n, μ, κ, ω)
 
-        Nr = length(r)
-        nlats = length(clats)
-        nlons = length(lons)
+    Shear and compaction heating of the one-phase solution vector `y` at radius `r`, integrated over solid angle
+    (W/m³ per unit forcing). Arguments as in `get_heating_profile`, for one radius.
+    """
+    function heating_density(y::AbstractVector, r::Real, n::Int, μ::Number, κ::Number, ω::Real)
+        e, s, a, b = strain_amplitudes(y, r, n, μ, κ)
+        return ω * imag(μ) * shear_integral(e, s, a, b, n * (n + 1)), ω / 2 * imag(κ) * abs2(e + 2a)
+    end
 
-        # strain tensor per radius
-        ϵ = zeros(ComplexF64, nlats, nlons, 6)
 
-        # outputs
-        Eμ_tot = zeros(Float64, Nr-1)
-        Eκ_tot = zeros(Float64, Nr-1)
+    """
+        shell_average(q, r)
 
-        for i in 1:Nr-1
-
-            rr = r[i]
-            dr = r[i+1] - r[i]
-
-            dvol = 4π/3 * (r[i+1]^3 - r[i]^3)
-
-            yrr = y[:, i]
-
-            compute_strain_ten!(ϵ, yrr, n, rr, ρ[i], g[i], μ[i], κ[i], SphericalGrid)
-
-            # shear heating
-            Eμ_loc = sum(abs.(ϵ[:,:,1:3]).^2, dims=3) .+
-                    2sum(abs.(ϵ[:,:,4:6]).^2, dims=3) .-
-                    1/3 .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
-
-            Eμ_loc .*= ω * imag(μ[i])
-
-            # bulk heating
-            Eκ_loc = ω/2 * imag(κ[i]) .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
-
-            # angular integration
-            weight = sin.(clats)
-
-            Eμ_tot[i] = sum(weight .* Eμ_loc * dres^2) * rr^2 * dr / dvol
-            Eκ_tot[i] = sum(weight .* Eκ_loc * dres^2) * rr^2 * dr / dvol
-
-        end
-
-        return Eμ_tot, Eκ_tot
+    Volume mean, over the shell from `r[1]` to `r[end]` and over solid angle, of a heating density that is known at the outer
+    face of each sublayer: `q[i]` is its integral over solid angle at `r[i+1]`. A sublayer takes the mean of its 2 faces,
+    the lowest one the value at its outer face. The error falls with the square of the sublayer thickness.
+    """
+    function shell_average(q::AbstractVector, r::AbstractVector)
+        inner = vcat(q[1], q[1:end-1])
+        return sum((inner .+ q) ./ 2 .* diff(r.^3)) / (r[end]^3 - r[1]^3) / 4π
     end
 
 
@@ -1938,117 +1907,16 @@ module common
 
 
     """
-        get_heating_profile(y, r, ρ, g, μ, Ks, ω, ρl, Kl, Kd, α, ηl, ϕ, k, n, SphericalGrid; lay=nothing)
+        get_heating_profile(y, r, ρ, g, μ, Ks, ω, ρl, Kl, Kd, α, ηl, ϕ, k, n)
 
-    Get the radial volumetric heating for two-phase tides and eccentricity forcing,
-    assuming synchronous rotation. Heating rate is computed with numerical integration 
-    using the solution `y`, using Eq. 2.39a/b/c integrated over solid angle. 
-
-    # Arguments
-    - `y::Matrix`                        : Solution vector.
-    - `r::AbstractVector`                : 1D vector of radial boundaries/shell coordinates.
-    - `ρ::AbstractVector`                : 1D vector of layer densities.
-    - `g::AbstractVector`                : 1D vector of gravity values.
-    - `μ::AbstractVector`                : 1D vector of complex shear moduli.
-    - `Ks::AbstractVector`               : 1D vector of bulk moduli for shear dissipation.
-    - `ω::prec`                          : Tidal frequency in radians per second.
-    - `ρl::AbstractVector`               : 1D vector of liquid densities.
-    - `Kl::AbstractVector`               : 1D vector of liquid bulk moduli.
-    - `Kd::AbstractVector`               : 1D vector of drained bulk moduli.
-    - `α::AbstractVector`                : 1D vector of Biot coefficients.
-    - `ηl::AbstractVector`               : 1D vector of liquid viscosities.
-    - `ϕ::AbstractVector`                : 1D vector of porosities.
-    - `k::AbstractVector`                : 1D vector of permeabilities.
-    - `n::Int`                           : Tidal degree.
-    - `SphericalGrid::NamedTuple`        : A struct containing the spherical grid information (Y, dYdθ, dYdϕ) for the current radial level.
-
-    # Returns
-    - `Eμ_tot::Vector{Float64}`          : Total power dissipated due to shear (W/m³).
-    - `Eκ_tot::Vector{Float64}`          : Total power dissipated due to compaction (W/m³).
-    - `El_tot::Vector{Float64}`          : Total power dissipated due to Darcy flow (W/m³).
-    """    
-    function get_heating_profile(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::prec, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int, SphericalGrid::NamedTuple)
-
-        # convert to Float64 or ComplexF64 for heating calculations
-        r = Float64.(r)
-        ρ = Float64.(ρ)
-        g = Float64.(g)
-        μ = ComplexF64.(μ)
-        Ks = ComplexF64.(Ks)
-        ω = Float64(ω)
-        ρl = Float64.(ρl)
-        Kl = Float64.(Kl)
-        Kd = ComplexF64.(Kd)
-        α = ComplexF64.(α)
-        ηl = Float64.(ηl)
-        ϕ = Float64.(ϕ)
-        k = Float64.(k)
-
-        dres = deg2rad(SphericalGrid.res)
-        clats = SphericalGrid.clats
-        lons = SphericalGrid.lons
-        
-        # Reference spherical harmonic Y if needed globally
-        # (Assuming the logic uses the same spatial resolution as the first example)
-        Y = SphericalGrid.Y[1, :, :] 
-
-        Nr = length(r)
-        nlats = length(clats)
-        nlons = length(lons)
-
-        # Pre-allocate spatial buffers
-        ϵ = zeros(ComplexF64, nlats, nlons, 6)
-        d_disp = zeros(ComplexF64, nlats, nlons, 3)
-        p = zeros(ComplexF64, nlats, nlons)
-
-        # Output vectors (per radial shell)
-        Eμ_tot = zeros(Float64, Nr - 1)
-        Eκ_tot = zeros(Float64, Nr - 1)
-        El_tot = zeros(Float64, Nr - 1)
-
-        for i in 1:Nr-1
-            rr = r[i]
-            dr = r[i+1] - r[i]
-            dvol = 4π/3 * (r[i+1]^3 - r[i]^3)
-            yrr = y[:, i]
-
-            # 1. Compute Tensors/Fields
-            # bulk modulus of the node's own motion matrix: the drained K_d for a porous node, the grain K_s for a
-            # non-porous node (solved with the 6x6 matrix and K_s); see biot_bulk_dissipation
-            Kb = k[i] > 0 ? Kd[i] : Ks[i]
-            compute_strain_ten!(ϵ, yrr, n, rr, ρ[i], g[i], μ[i], Ks[i], ω, ρl[i], Kl[i], Kb, α[i], ηl[i], ϕ[i], k[i], SphericalGrid)
-            
-            if ϕ[i] > 0
-                compute_darcy_flux!(d_disp, yrr, n, rr, ω, ϕ[i], ηl[i], k[i], g[i], ρl[i], SphericalGrid)
-                p .= yrr[7] .* Y 
-            else
-                p .= 0.0
-            end
-
-            # 2. Shear Heating (Solid)
-            Eμ_loc = sum(abs.(ϵ[:,:,1:3]).^2, dims=3) .+ 
-                     2sum(abs.(ϵ[:,:,4:6]).^2, dims=3) .- 
-                     1/3 .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
-            Eμ_loc .*= ω * imag(μ[i])
-
-            # 3. Compaction Heating (Bulk): drained-frame / Biot dissipation, see biot_bulk_dissipation
-            Eκ_loc = biot_bulk_dissipation(sum(ϵ[:,:,1:3], dims=3)[:,:,1], p, ω, Kb, α[i], ϕ[i], Kl[i], Ks[i])
-
-            # 4. Darcy Dissipation (Liquid)
-            El_loc = zeros(nlats, nlons)
-            if ϕ[i] > 0
-                El_loc .= 0.5 * ω^2 * (ηl[i] / k[i]) .* (abs.(d_disp[:,:,1]).^2 .+ abs.(d_disp[:,:,2]).^2 .+ abs.(d_disp[:,:,3]).^2)   # d_disp: melt flux w
-            end
-
-            # 5. Angular Integration and Volume Averaging
-            weight = sin.(clats)
-            
-            Eμ_tot[i] = sum(weight .* Eμ_loc .* dres^2) * rr^2 * dr / dvol
-            Eκ_tot[i] = sum(weight .* Eκ_loc .* dres^2) * rr^2 * dr / dvol
-            El_tot[i] = sum(weight .* El_loc .* dres^2) * rr^2 * dr / dvol
-        end
-
-        return Eμ_tot, Eκ_tot, El_tot
+    Shear, compaction and Darcy heating (W/m³ per unit forcing) of a two-phase solution `y` (8 x number of cells) in every
+    cell between the faces `r`: `get_heating_profile_nodal` with the strain from the stresses and without drag. A cell is
+    porous where its permeability `k` is above 0.
+    """
+    function get_heating_profile(y::AbstractMatrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::Real, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int)
+        Nc = length(ϕ)
+        return get_heating_profile_nodal(y, r[1:end-1], r, ρ, g, μ, Ks, Kd, α, ϕ, Kl, ηl, k, ρl, zeros(Nc), k .> 0, n, ω;
+                                         disp=falses(Nc), jump=falses(Nc - 1))[1:3]
     end
 
 
@@ -2242,6 +2110,22 @@ module common
 
 
     """
+        scale_maps!(maps, profiles, SphericalGrid)
+
+    Scale each cell of the heating maps (lat x lon x cell) to its value in the profile of the same channel, the exact
+    integral over solid angle. The coarse angular grid gives the pattern of a map but not its integral.
+    """
+    function scale_maps!(maps, profiles, SphericalGrid::NamedTuple)
+        weight = sin.(SphericalGrid.clats) .* deg2rad(SphericalGrid.res)^2
+        for (E_map, E_prf) in zip(maps, profiles)
+            E_int = dropdims(sum(E_map .* weight, dims=(1, 2)), dims=(1, 2))
+            E_map .*= reshape(ifelse.(iszero.(E_int), 0.0, E_prf ./ E_int), 1, 1, :)
+        end
+        return maps
+    end
+
+
+    """
         shear_integral(e, s, a, b, L)
 
     Angular integral of |ε_dev|^2 for a strain field of a single degree n with orthonormal harmonics (integral |Y|^2 dΩ = 1,
@@ -2256,6 +2140,21 @@ module common
     function shear_integral(e::Number, s::Number, a::Number, b::Number, L::Int)
         tot = abs2(e) + 2L * abs2(s) + 2abs2(a) + 0.5L * (L - 2) * abs2(b)
         return tot - abs2(e + 2a) / 3
+    end
+
+
+    """
+        strain_amplitudes(y, r, n, μ, K, αp=0)
+
+    Strain amplitudes (e, s, a, b) of `shear_integral` from the solution vector `y` at radius `r`, with e and s from the
+    stresses y3 and y4: `compute_strain_ten!` without the angular functions. `K` is the bulk modulus of the motion matrix
+    [Pa] and `αp` the Biot coefficient times the pore pressure y7 (0 without melt).
+    """
+    function strain_amplitudes(y::AbstractVector, r::Real, n::Int, μ::Number, K::Number, αp::Number=0)
+        L = n * (n + 1)
+        λ = K - 2μ / 3; β = λ + 2μ
+        e = (-2λ * y[1] + L * λ * y[2] + r * y[3] + r * αp) / (β * r)
+        return e, 0.5 / μ * y[4], (y[1] - 0.5L * y[2]) / r, y[2] / r
     end
 
 
@@ -2342,15 +2241,13 @@ module common
             end
         end
 
-        # stress-based node strain (compute_strain_ten! in closed form)
+        # stress-based node strain
         for q in 1:Nc
             disp[q] && continue
             rr = rg[q]
-            μq, Kq, αq = ComplexF64(μ[q]), ComplexF64(Kb[q]), ComplexF64(α[q])
-            λ = Kq - 2μq / 3; β = λ + 2μq
             yq = ComplexF64.(y[:, q])
-            e = (-2λ * yq[1] + L * λ * yq[2] + rr * yq[3] + rr * αq * yq[7]) / (β * rr)
-            add!(q, e, 0.5 / μq * yq[4], (yq[1] - 0.5L * yq[2]) / rr, yq[2] / rr, yq, rr, rr^2 * (rg[q+1] - rg[q]))
+            amplitudes = strain_amplitudes(yq, rr, n, ComplexF64(μ[q]), ComplexF64(Kb[q]), ComplexF64(α[q]) * yq[7])
+            add!(q, amplitudes..., yq, rr, rr^2 * (rg[q+1] - rg[q]))
         end
 
         return (q = q_, e = e_, s = s_, a = a_, b = b_, y = y_, r = r_, w = w_)

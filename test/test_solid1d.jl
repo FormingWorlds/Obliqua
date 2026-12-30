@@ -36,44 +36,6 @@ using Obliqua.constants: prec, precc
         @test g[1, 2] == g[end, 1]    # Internal boundary continuity verification
     end
 
-    @testset "3. Spherical Harmonics (Ynm)" begin
-        theta = [0.1, 0.5, 1.0]
-        phi = [0.0, 0.5, 1.0]'
-        n, m = 2, 1
-        
-        Y = solid1d.Ynm(n, m, theta, phi)
-        
-        @test size(Y) == (3, 3)
-        @test eltype(Y) == ComplexF64
-    end
-
-    @testset "4. Spherical Grid Allocations (define_spherical_grid)" begin
-        res = 45.0 # Large resolution step for lightweight test performance
-        n, m = 2, 0
-        
-        grid = solid1d.define_spherical_grid(res, n, m)
-        
-        @test grid.res == 45.0
-        @test length(grid.clats) == length(0:45:180)
-        @test length(grid.lons) == length(0:45:360-0.001)
-        
-        # Verify internal structural allocations match dimensional tensors
-        nlats = length(grid.clats)
-        nlons = length(grid.lons)
-        @test size(grid.Y) == (1, nlats, nlons)
-        @test size(grid.dYdθ) == (1, nlats, nlons)
-        @test size(grid.Z) == (1, nlats, nlons)
-
-        # grids of different orders are independent values (no module state): building the m = 2 grid leaves the
-        # m = 0 grid unchanged, which lets frequencies of different m run on separate threads
-        Y0 = copy(grid.Y)
-        grid2 = solid1d.define_spherical_grid(res, 2, 2)
-        @test grid.Y == Y0
-        @test maximum(abs.(grid2.Y .- grid.Y)) > 0.1    # Y_22 and Y_20 differ at O(1)
-        @test !isdefined(solid1d, :Y)
-        @test size(grid.X) == (1, nlats, nlons)
-    end
-
     @testset "5. Precision Casts (convert_params_to_prec)" begin
         r = rand(Float64, 4, 2)
         ρ = rand(Float64, 2)
@@ -140,39 +102,27 @@ using Obliqua.constants: prec, precc
         @test eltype(y) == ComplexF64
     end
 
-    @testset "8. Tensors and Volumetric Heating Profiles" begin
-        # Setup spherical grids for structural evaluations
-        grid = solid1d.define_spherical_grid(90.0, 2, 0)
-        
-        # Mocking values for a single point boundary calculation
-        nlats = length(grid.clats)
-        nlons = length(grid.lons)
-        ϵ_mock = zeros(ComplexF64, nlats, nlons, 6)
-        ϵ_view = view(ϵ_mock, :, :, :)
-        
-        y_mock = zeros(ComplexF64, 6)
-        y_mock[1:4] .= [0.01, 0.005, 1e5, 2e5]
-        y_view = view(y_mock, :)
-        
-        solid1d.compute_strain_ten!(ϵ_view, y_view, 2, 2000.0, 3000.0, 2.5, complex(1e10), complex(5e10), grid)
-        @test any(ϵ_mock .!= 0.0)
-        
-        # Comprehensive Integration Test: heating profile distribution
-        y_profile = rand(ComplexF64, 6, 2, 2)
+    @testset "8. Heating of each layer" begin
+        # one layer of 2 sublayers and one of 1, against the strain on a fine angular grid
         r = [1000.0 2000.0; 1500.0 3500.0; 2000.0 5000.0]
-        ρ = [3000.0, 4000.0]
-        g = [1.0 2.0; 1.5 3.0; 2.0 4.0]
-        μ = [complex(1e10, 1e8), complex(2e10, 1e8)]
-        κ = [complex(5e10, 1e8), complex(6e10, 1e8)]
-        
-        shear_out, comp_out = solid1d.get_heating_profile(y_profile, r, ρ, g, μ, κ, 2, 1e-4; grid=grid)
-        
-        # Verify Shear Outputs
-        @test length(shear_out[1]) == 2 # Eμ_tot length matches nlayers
-        @test size(shear_out[2]) == (3, 2) # Eμ_vol dimensions match r Matrix
-        
-        # Verify Compaction Outputs
-        @test length(comp_out[1]) == 2 # Eκ_tot length matches nlayers
-        @test size(comp_out[2]) == (3, 2) # Eκ_vol dimensions match r Matrix
+        μ = [complex(1e10, 1e8), complex(2e10, 3e8)]
+        κ = [complex(5e10, 2e8), complex(6e10, 1e8)]
+        y = [(0.3i + 0.2im * j + k) * (i > 2 ? 1e6 : 1.0) for i in 1:6, k in 1:2, j in 1:2]
+        ω = 1e-4
+        grid = define_spherical_grid(1.0, 2, 2)
+        quad(F) = sum(sin.(grid.clats) .* F) * deg2rad(1.0)^2
+        ϵ = zeros(ComplexF64, length(grid.clats), length(grid.lons), 6)
+        function density(k, j)          # angular integrals at the outer face of sublayer k
+            compute_strain_ten!(ϵ, y[:, k, j], 2, r[k+1, j], 0.0, 0.0, μ[j], κ[j], grid)
+            tr = abs2.(sum(ϵ[:, :, 1:3], dims=3))
+            shear = sum(abs2.(ϵ[:, :, 1:3]), dims=3) .+ 2sum(abs2.(ϵ[:, :, 4:6]), dims=3) .- tr ./ 3
+            return quad(ω * imag(μ[j]) .* shear), quad(ω / 2 * imag(κ[j]) .* tr)
+        end
+        Eμ, Eκ = solid1d.get_heating_profile(y, r, μ, κ, 2, ω)
+        for (c, E) in enumerate((Eμ, Eκ)), j in 1:2
+            q1, q2 = density(1, j)[c], density(2, j)[c]
+            v1, v2 = 4π / 3 .* diff(r[:, j].^3)
+            @test E[j] ≈ (q1 * v1 + (q1 + q2) / 2 * v2) / (v1 + v2) / 4π rtol=1e-3
+        end
     end
 end

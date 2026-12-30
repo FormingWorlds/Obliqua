@@ -46,43 +46,6 @@ using Obliqua.constants
     end
 
     # -------------------------------------------------------------------------
-    # Test 3: Ynm
-    # -------------------------------------------------------------------------
-    @testset "Ynm" begin
-        theta = [0.0, π/4, π/2]
-        phi = [0.0, π/2, π]'
-        n = 2
-        m = 1
-        
-        y_harmonics = solid1d_mush.Ynm(n, m, theta, phi)
-        
-        @test size(y_harmonics) == (3, 3)
-        @test eltype(y_harmonics) <: ComplexF64
-    end
-
-    # -------------------------------------------------------------------------
-    # Test 4: define_spherical_grid
-    # -------------------------------------------------------------------------
-    @testset "define_spherical_grid" begin
-        res_deg = 45.0
-        n = 2
-        m = 2
-        
-        grid = solid1d_mush.define_spherical_grid(res_deg, n, m)
-        
-        @test grid.res == res_deg
-        @test length(grid.clats) == length(0.0:res_deg:180.0)
-        @test length(grid.lons) == length(0.0:res_deg:360.0-0.001)
-        @test size(grid.Y, 2) == length(grid.clats)
-        @test size(grid.Y, 3) == length(grid.lons)
-        # an independent value per call (no module state), so different m can be solved on separate threads
-        Y2 = copy(grid.Y)
-        grid0 = solid1d_mush.define_spherical_grid(res_deg, 2, 0)
-        @test grid.Y == Y2 && maximum(abs.(grid0.Y .- grid.Y)) > 0.1
-        @test !isdefined(solid1d_mush, :Y)
-    end
-
-    # -------------------------------------------------------------------------
     # Test 5: convert_params_to_prec
     # -------------------------------------------------------------------------
     @testset "convert_params_to_prec" begin
@@ -182,37 +145,32 @@ using Obliqua.constants
     end
 
     # -------------------------------------------------------------------------
-    # Test 9: Physical Property Tensors (Strain, Displacement, Pore Pressure)
+    # Test 9: Heating of each layer
     # -------------------------------------------------------------------------
-    @testset "Physical Properties Evaluators" begin
-        # Setup grid configuration dynamically
-        grid = solid1d_mush.define_spherical_grid(45.0, 2, 2)
-        n_lats = length(grid.clats)
-        n_lons = length(grid.lons)
-        
-        # Allocations
-        ϵ = zeros(ComplexF64, n_lats, n_lons, 6)
-        dis_rel = zeros(ComplexF64, n_lats, n_lons, 3)
-        p = zeros(ComplexF64, n_lats, n_lons)
-        
-        # Slice views
-        ϵ_view = view(ϵ, :, :, :)
-        dis_view = view(dis_rel, :, :, :)
-        p_view = view(p, :, :)
-        
-        y_dummy = view(ones(ComplexF64, 8), :)
-        
-        # Evaluate Strain Tensor
-        solid1d_mush.compute_strain_ten!(ϵ_view, y_dummy, 2, 15.0, 3000.0, 1.5, 1e10+0im, 2e10+0im, 1e-3, 1000.0, 2e9, 1e10+0im, 0.5+0im, 1.0, 0.1, 1e-12, grid)
-        @test any(ϵ .!= 0.0)
-        
-        # Evaluate the melt flux vector: radial component y8 = W, tangential from Darcy's law (common.darcy_w9)
-        solid1d_mush.compute_darcy_flux!(dis_view, y_dummy, 2, 15.0, 1e-3, 0.1, 1.0, 1e-12, 1.5, 1000.0, grid)
-        @test any(dis_rel .!= 0.0)
-        @test dis_rel[:, :, 1] ≈ grid.Y[1, :, :] .* y_dummy[8]
-        
-        # Evaluate Fluid Pore Pressure
-        solid1d_mush.compute_pore_pressure!(p_view, y_dummy, 2, grid)
-        @test any(p .!= 0.0)
+    @testset "Heating of each layer" begin
+        # a layer without melt below a porous one, 1 sublayer each, against the strain and melt flux on a fine angular grid
+        r = [1000.0 2000.0; 2000.0 5000.0]; g = [1.0 2.0; 2.0 4.0]
+        μ = [complex(1e10, 1e8), complex(2e10, 3e8)]; Ks = [complex(9e10), complex(8e10)]
+        Kd = [complex(9e10, 2e8), complex(6e10, 1e8)]; α = [complex(0.0), 1 - Kd[2] / Ks[2]]
+        ρl, ηl, ϕ, k = [3000.0, 2800.0], [1e2, 1e2], [0.0, 0.2], [0.0, 1e-9]
+        y = [(0.3i + 0.2im * j) * (3 <= i <= 7 && i != 5 ? 1e6 : 1.0) for i in 1:8, _ in 1:1, j in 1:2]
+        y[7:8, 1, 1] .= 0
+        ω = 1e-4
+        grid = define_spherical_grid(1.0, 2, 2)
+        quad(F) = sum(sin.(grid.clats) .* F) * deg2rad(1.0)^2 / 4π
+        ϵ = zeros(ComplexF64, length(grid.clats), length(grid.lons), 6); w = ϵ[:, :, 1:3]
+        heating = solid1d_mush.get_heating_profile(y, r, g, μ, Ks, ω, ρl, Kd, α, ηl, ϕ, k, 2)
+        @test heating[3][1] == 0
+        for j in 1:2
+            yj, rj = y[:, 1, j], r[2, j]
+            compute_strain_ten!(ϵ, yj, 2, rj, 0.0, 0.0, μ[j], Ks[j], ω, 0.0, 0.0, Kd[j], α[j], 0.0, 0.0, 0.0, grid)
+            tr = abs2.(sum(ϵ[:, :, 1:3], dims=3))
+            shear = sum(abs2.(ϵ[:, :, 1:3]), dims=3) .+ 2sum(abs2.(ϵ[:, :, 4:6]), dims=3) .- tr ./ 3
+            @test heating[1][j] ≈ quad(ω * imag(μ[j]) .* shear) rtol=1e-3
+            pore = ϕ[j] > 0 ? abs2.(yj[7] / Ks[j] .* grid.Y[1, :, :]) : 0.0
+            @test heating[2][j] ≈ quad(ω / 2 * imag(Kd[j]) .* (tr .+ pore)) rtol=1e-3
+        end
+        compute_darcy_flux!(w, y[:, 1, 2], 2, r[2, 2], ω, ϕ[2], ηl[2], k[2], g[2, 2], ρl[2], grid)
+        @test heating[3][2] ≈ quad(ω^2 / 2 * ηl[2] / k[2] .* sum(abs2.(w), dims=3)) rtol=1e-3
     end
 end

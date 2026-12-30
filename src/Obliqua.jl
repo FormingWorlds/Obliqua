@@ -38,7 +38,7 @@ module Obliqua
 
     # Import submodules
     using  .constants
-    import .common: cell_average, cell_average_map
+    import .common: cell_average, cell_average_map, scale_maps!
     import .common.helper: check_arg, check_option, config_real
     import .solid0d
     import .solid1d
@@ -536,9 +536,6 @@ module Obliqua
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end
 
-        # create grid
-        grid = solid1d.define_spherical_grid(res, n, m)
-
         # get y-functions
         M, y1_4, S, scale = solid1d.compute_M(omega, rr, ρ, g, μc, κc, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms)
         # Tidal
@@ -550,11 +547,8 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
         
-        # Get profile power output (W m-3), converted to W/kg
-        Eμ, Eκ = solid1d.get_heating_profile(tidal_solution_T, rr, ρ, g, μc, κc, n, omega; grid=grid, lay=nothing)
-
-        Eμ_tot, _ = Eμ   # shear       (W), (W/m3)
-        Eκ_tot, _ = Eκ   # compaction  (W), (W/m3)
+        # shear and compaction heating of each layer (W/m3)
+        Eμ_tot, Eκ_tot = solid1d.get_heating_profile(tidal_solution_T, rr, μc, κc, n, omega)
 
         # Renormalization factor
         power_prf = (Eμ_tot .+ Eκ_tot) .* (R ./ maximum(r)) # Compute total volumetric heating (W/m3)
@@ -661,12 +655,12 @@ module Obliqua
 
         # heating profile
         Eμ_tot, Eκ_tot = solid1d_relax.get_heating_profile(
-            y_t, r_grid, ρ, g_grid, μc, κc, n, ω, SphericalGrid
+            y_t, r_grid, μc, κc, n, ω
         )
 
-        Eμ_glb, Eκ_glb = solid1d_mush_relax.get_heating_map(
+        Eμ_glb, Eκ_glb = scale_maps!(solid1d_mush_relax.get_heating_map(
             y_t, r_grid, ρ, g_grid, μc, κc, n, ω, SphericalGrid
-        )
+        ), (Eμ_tot, Eκ_tot), SphericalGrid)
 
         power_prf = nonnegative_heating(Eμ_tot .+ Eκ_tot, r_grid)
 
@@ -811,9 +805,6 @@ module Obliqua
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end
 
-        # create grid
-        grid = solid1d_mush.define_spherical_grid(res, n, m)
-
         # get y-functions
         M, y1_4, S, scale = solid1d_mush.compute_M(omega, rr, ρ, g, μc, κs, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms)
         #   Tidal
@@ -825,15 +816,9 @@ module Obliqua
         kn_T = tidal_solution_T[5, end, end] - 1
         kn_L = tidal_solution_L[5, end, end] - 1
 
-        # Get profile power output (W m-3), converted to W/kg
-        Eμ, Eκ, El = solid1d_mush.get_heating_profile(tidal_solution_T,
-                               rr, ρ, g, μc, κs,
-                               omega, ρl, κl, κd, 
-                               α, ηl, ϕ, k, n; grid=grid)
-
-        Eμ_tot, _ = Eμ   # shear       (W), (W/m3)
-        Eκ_tot, _ = Eκ   # compaction  (W), (W/m3)
-        El_tot, _ = El   # fluid       (W), (W/m3)
+        # shear, compaction and Darcy heating of each layer (W/m3)
+        Eμ_tot, Eκ_tot, El_tot = solid1d_mush.get_heating_profile(tidal_solution_T, rr, g, μc, κs, omega, ρl, κd,
+                                                                  α, ηl, ϕ, k, n)
 
         # Renormalization factor
         power_prf = (Eμ_tot .+ Eκ_tot .+ El_tot) .* (R ./ maximum(r)) # Compute total volumetric heating (W/m3)
@@ -980,12 +965,12 @@ module Obliqua
 
         # heating profile
         Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(
-            y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, SphericalGrid
+            y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n
         )
 
-        Eμ_glb, Eκ_glb, El_glb = solid1d_mush_relax.get_heating_map(
+        Eμ_glb, Eκ_glb, El_glb = scale_maps!(solid1d_mush_relax.get_heating_map(
             y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, SphericalGrid
-        )
+        ), (Eμ_tot, Eκ_tot, El_tot), SphericalGrid)
 
         power_prf = nonnegative_heating(Eμ_tot .+ Eκ_tot .+ El_tot, r_grid)
 
@@ -1532,15 +1517,10 @@ module Obliqua
         power_prf = nonnegative_heating(h.shear .+ h.bulk .+ h.darcy .+ h.drag, cs.r_grid)
         power_prf = cell_average(cs.r_grid, power_prf, radius)
 
-        # global maps of the same strain recovery; each cell is rescaled to the analytic angular integral of its channel,
-        # which the angular grid (res) under-integrates by a few per cent
+        # global maps of the same strain recovery; each cell keeps the exact angular integral of its channel
         SphericalGrid = fluid1d_relax.define_spherical_grid(res, n, m)
-        maps = fluid1d_relax.column_heating_map(cs, sol.sol.y, n, omega, SphericalGrid; solid=h.solid_method)
-        weight = sin.(SphericalGrid.clats) .* deg2rad(res)^2
-        for (E_map, E_prf) in zip(maps, (h.shear, h.bulk, h.darcy, h.drag))
-            E_int = dropdims(sum(E_map .* weight, dims=(1, 2)), dims=(1, 2))
-            E_map .*= reshape(ifelse.(E_int .> 0, E_prf ./ E_int, 0.0), 1, 1, :)
-        end
+        maps = scale_maps!(fluid1d_relax.column_heating_map(cs, sol.sol.y, n, omega, SphericalGrid; solid=h.solid_method),
+                           (h.shear, h.bulk, h.darcy, h.drag), SphericalGrid)
         Eμ_glb, Eκ_glb, El_glb, Ed_glb = (cell_average_map(cs.r_grid, E_map, radius) for E_map in maps)
 
         @debug @sprintf("fluid1d_relax ω=%.3e: k=%.6f%+.3ei, closure %.5f, %d nodes, core %s", omega, real(k), imag(k),

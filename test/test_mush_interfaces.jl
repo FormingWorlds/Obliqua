@@ -55,8 +55,7 @@ function mi_solve(pos::Int; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     kT = y[5, end] - 1
-    SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)
-    Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2, SG)
+    Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2)
     dv = 4π/3 .* diff(r_grid.^3)
     P_love = -(2*2 + 1) * MI_RP / (8π*G) * ω * imag(kT)
     return kT, P_love, sum((Eμ .+ Eκ .+ El) .* dv), rc, y, ϕ
@@ -204,8 +203,7 @@ function mi_two(phi2, phi3; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     kT = y[5, end] - 1
-    SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)
-    Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2, SG)
+    Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2)
     P_love = -(2*2 + 1) * MI_RP / (8π*G) * ω * imag(kT)
     return P_love / sum((Eμ .+ Eκ .+ El) .* (4π/3 .* diff(r_grid.^3))), kT, y, ϕ
 end
@@ -247,8 +245,7 @@ end
         y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
             1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
         kT = y[5, end] - 1
-        SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)
-        Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2, SG)
+        Eμ, Eκ, El = solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2)
         P_love = -(2*2 + 1) * MI_RP / (8π*G) * MI_OMEGA * imag(kT)
         return P_love / sum((Eμ .+ Eκ .+ El) .* (4π/3 .* diff(r_grid.^3))), kT
     end
