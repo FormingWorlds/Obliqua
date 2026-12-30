@@ -1863,8 +1863,8 @@ module common
     - `Eμ_tot, Eκ_tot`                   : Shear and compaction heating of each cell (W/m³ per unit forcing).
     """
     function get_heating_profile(y::AbstractMatrix, r::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::Real)
-        centre(i) = (Float64(r[i]) + Float64(r[i+1])) / 2
-        density = [heating_density(@view(y[:, i]), centre(i), n, ComplexF64(μ[i]), ComplexF64(κ[i]), Float64(ω)) for i in eachindex(μ)]
+        r_c = (Float64.(r[1:end-1]) .+ r[2:end]) ./ 2
+        density = heating_density.(eachcol(y), r_c, n, ComplexF64.(μ), ComplexF64.(κ), Float64(ω))
         return first.(density) ./ 4π, last.(density) ./ 4π
     end
 
@@ -1886,8 +1886,8 @@ module common
 
     Volume mean, over the shell from `r[1]` to `r[end]` and over solid angle, of a heating density that is known at the outer
     face of each sublayer: `q[i]` is its integral over solid angle at `r[i+1]`. A sublayer takes the mean of its 2 faces,
-    the lowest one the value at its outer face. In a layer, the error falls with the square of the sublayer thickness; with 1
-    sublayer per layer it falls with the layer thickness only.
+    the lowest one the value at its outer face. The error in a layer falls with the square of the number of sublayers. With a
+    fixed number of sublayers it falls with the layer thickness only.
     """
     function shell_average(q::AbstractVector, r::AbstractVector)
         inner = vcat(q[1], q[1:end-1])
@@ -1930,8 +1930,10 @@ module common
     """
     function get_heating_profile(y::AbstractMatrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::Real, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int)
         Nc = length(ϕ)
-        return get_heating_profile_nodal(y, (r[1:end-1] .+ r[2:end]) ./ 2, r, ρ, g, μ, Ks, Kd, α, ϕ, Kl, ηl, k, ρl, zeros(Nc),
-                                         (ϕ .> 0) .& (k .> 0), n, ω; disp=falses(Nc), jump=falses(Nc - 1))[1:3]
+        r_c = (r[1:end-1] .+ r[2:end]) ./ 2
+        porous = (ϕ .> 0) .& (k .> 0)
+        return get_heating_profile_nodal(y, r_c, r, ρ, g, μ, Ks, Kd, α, ϕ, Kl, ηl, k, ρl, zeros(Nc), porous, n, ω;
+                                         disp=falses(Nc), jump=falses(Nc - 1))[1:3]
     end
 
 
@@ -1939,8 +1941,8 @@ module common
         function get_heating_map(y, r, ρ, g, μ, κ, n, ω, SphericalGrid)
 
     Get the surface heating map for solid-body tides, assuming synchronous rotation. 
-    The heating rate is computed by radially integrating the local volumetric 
-    dissipation rates determined from the solution `y` and Eq. 2.39a/b.
+    The local volumetric dissipation rate of each cell follows from the solution `y`
+    and equations 2.39a and 2.39b of Hay et al. (2025).
 
     # Arguments
     - `y::Matrix`                        : Solution vector.
@@ -1955,8 +1957,8 @@ module common
                                            the geographic grid and spherical harmonic derivatives.
 
     # Returns
-    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (W/m²).
-    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction/bulk dissipation (W/m²).
+    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
+    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction/bulk dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
     """
     function get_heating_map(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::prec, SphericalGrid::NamedTuple)
 
@@ -1991,11 +1993,7 @@ module common
             compute_strain_ten!(ϵ, yrr, n, rr, ρ[i], g[i], μ[i], κ[i], SphericalGrid)
 
             # 2. Local Volumetric Shear Heating (W/m³)
-            Eμ_loc = sum(abs.(ϵ[:,:,1:3]).^2, dims=3) .+
-                     2sum(abs.(ϵ[:,:,4:6]).^2, dims=3) .-
-                     1/3 .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
-
-            Eμ_loc .*= ω * imag(μ[i])
+            Eμ_loc = ω * imag(μ[i]) .* deviatoric_square(ϵ)
 
             # 3. Local Volumetric Bulk Heating (W/m³)
             Eκ_loc = ω/2 * imag(κ[i]) .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
@@ -2016,7 +2014,7 @@ module common
     Get the surface heating map for two-phase tides, assuming synchronous rotation. 
     The local volumetric heating rates (W/m³) are computed from the solution `y` 
     using the rheological parameters for both the solid matrix and the melt, then 
-    radially integrated to obtain surface maps in W/m².
+    kept for each cell.
 
     # Arguments
     - `y::Matrix`                        : Solution vector.
@@ -2037,9 +2035,9 @@ module common
     - `SphericalGrid::NamedTuple`        : A struct containing geographic grid and spherical harmonic data.
 
     # Returns
-    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (W/m²).
-    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction dissipation (W/m²).
-    - `El_3d::Array{Float64,3}`          : 3D map of Darcy (percolation) dissipation (W/m²).
+    - `Eμ_3d::Array{Float64,3}`          : 3D map of shear dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
+    - `Eκ_3d::Array{Float64,3}`          : 3D map of compaction dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
+    - `El_3d::Array{Float64,3}`          : 3D map of Darcy (percolation) dissipation (lat x lon x cell), divided by 4π (W/m³ per unit forcing).
     """
     function get_heating_map(y::Matrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::prec, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int, SphericalGrid::NamedTuple)
 
@@ -2096,10 +2094,7 @@ module common
             end
 
             # 2. Local Volumetric Shear Heating (Solid)
-            Eμ_loc = sum(abs.(ϵ[:,:,1:3]).^2, dims=3) .+ 
-                     2sum(abs.(ϵ[:,:,4:6]).^2, dims=3) .- 
-                     1/3 .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
-            Eμ_loc .*= ω * imag(μ[i])
+            Eμ_loc = ω * imag(μ[i]) .* deviatoric_square(ϵ)
 
             # 3. Local Volumetric Compaction Heating (Bulk): drained-frame / Biot dissipation, see biot_bulk_dissipation
             Eκ_loc = biot_bulk_dissipation(sum(ϵ[:,:,1:3], dims=3)[:,:,1], p, ω, Kb, α[i], ϕ[i], Kl[i], Ks[i])
@@ -2134,6 +2129,18 @@ module common
             E_map .*= reshape(ifelse.(iszero.(E_int), 0.0, E_prf ./ E_int), 1, 1, :)
         end
         return maps
+    end
+
+
+    """
+        deviatoric_square(ϵ)
+
+    |ε_dev|^2 at each point of the angular grid from the strain components (rr, θθ, ϕϕ, rθ, rϕ, θϕ), as a sum of squares,
+    so that round-off cannot make it negative.
+    """
+    function deviatoric_square(ϵ::AbstractArray)
+        diagonal = ϵ[:, :, 1:3] .- sum(ϵ[:, :, 1:3], dims=3) ./ 3
+        return dropdims(sum(abs2, diagonal, dims=3) .+ 2sum(abs2, ϵ[:, :, 4:6], dims=3), dims=3)
     end
 
 
@@ -2376,8 +2383,7 @@ module common
             tr = sum(ϵ[:,:,1:3], dims=3)[:,:,1]
 
             # 1. Local Volumetric Shear Heating
-            Eμ_loc = sum(abs.(ϵ[:,:,1:3]).^2, dims=3)[:,:,1] .+ 2sum(abs.(ϵ[:,:,4:6]).^2, dims=3)[:,:,1] .- 1/3 .* abs.(tr).^2
-            Eμ_3d[:, :, q] .+= ω * imag(μ[q]) .* Eμ_loc .* w
+            Eμ_3d[:, :, q] .+= ω * imag(μ[q]) .* deviatoric_square(ϵ) .* w
 
             # 2. Local Volumetric Bulk Heating
             p = porous[q] ? yp[7] .* Y : zeros(ComplexF64, nlats, nlons)

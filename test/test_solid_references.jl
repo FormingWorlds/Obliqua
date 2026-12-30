@@ -24,6 +24,7 @@ function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e2
     spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, K, K, complex(dry), fill(1e9, length(ρ)), 1., dry, dry,
                                              inner...; dr_min=100, dr_max=1000, core, inertial_terms=inertia)
     column = Obliqua.fluid1d_relax.solve_column(spec; n, solid=strain)
+    @assert strain in (:auto, column.heating.solid_method)
     return Obliqua.fluid1d_relax.cell_average(spec.r_grid, column.heating.shear .+ column.heating.bulk, r), column.k
 end
 
@@ -129,23 +130,26 @@ const LN_MANTLES = ((1e-4, 1e30, 1e30, 1e30), (1e-4, 1e17, 1e16, 1e18), (1e-6, 1
 end
 
 @testset "Heating of each layer against LNTools" begin
-    # The table has the share of each layer in the tidal work, which follows from Im k (Kamata 2023, equation 179).
+    # The table has the share of each layer in the tidal work, which follows from Im k (Kamata 2023, equation 177).
     data = readdlm(joinpath(@__DIR__, "data", "lntools_heat.csv"), ',', Any; skipstart=1)
     @test Tuple.(eachrow(data[:, 1:5])) == vec([(law, m...) for m in LN_MANTLES[2:4], law in ("maxwell", "andrade")])
-    share = [zeros(6, 3) for _ in 1:4]
+    variants = ("solid1d" => :auto, "solid1d-relax" => :auto, "fluid1d-relax" => :stress, "fluid1d-relax" => :displacement)
+    share = [zeros(6, 3) for _ in variants]
+    volume = 4π/3 .* diff(LN_R.^3)
     for (i, (law, ω, η1, η2, η3, ref...)) in enumerate(eachrow(data)),
-        (x, solver, strain) in zip(share, ("solid1d", "solid1d-relax", "fluid1d-relax", "fluid1d-relax"),
-                                   (:auto, :auto, :stress, :displacement))
+        (x, (solver, strain)) in zip(share, variants)
         @testset "$law, $ω rad/s, $solver, strain $strain" begin
-            shares(n) = begin
-                heating, k = tidal_response(solver, ω, n, LN_R, LN_ρ, modulus(String(law), ω, LN_μ, [η1, η2, η3]), LN_K;
-                                            Kc=8e11, strain)
+            μ = modulus(String(law), ω, LN_μ, [η1, η2, η3])
+            shares(n; solver=solver, strain=strain) = begin
+                heating, k = tidal_response(solver, ω, n, LN_R, LN_ρ, μ, LN_K; Kc=8e11, strain)
                 work = (2n + 1) * last(LN_R) * ω / (8π * Obliqua.constants.G) * -imag(k)
-                heating .* (4π/3 .* diff(LN_R.^3)) ./ work
+                heating .* volume ./ work
             end
             x[i, :] = shares(2)
             @test sum(x[i, :]) ≈ 1 rtol=1e-3
+            # at degree 4 LNTools has no table: the work of the tide, and the layers of the shooting solver
             @test sum(shares(4)) ≈ 1 rtol=1e-3
+            @test shares(4) ≈ shares(4; solver="solid1d", strain=:auto) rtol=1e-2
             @testset "layer $j" for j in 1:3
                 @test x[i, j] ≈ ref[j] rtol=1e-2
             end
