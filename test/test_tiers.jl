@@ -155,7 +155,7 @@ end
 end
 
 @testset "Time per file and total time for the fast suite" begin
-    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:8]
+    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:9]
     results = [Main.RecordedSet(f.name) for f in files]
     for result in results
         result.pass = 1
