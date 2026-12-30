@@ -294,12 +294,12 @@ function midpoint_cell_heating(fs, sol, i::Int, ch, ω::Real)
 end
 
 """
-    face_solve_column(fs; n=2, cell_rule=:trapezoid, kwargs...) -> NamedTuple
+    face_solve_column(fs; n=2, cell_rule=:slaved, kwargs...) -> NamedTuple
 
 One frequency of the face-node column: `face_solve` (keyword arguments passed on, `degrees` and `forced` included),
 heating and energy closure (P_total over the tidal work of every forced degree).
 """
-function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
+function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :slaved, core_route::Symbol = :auto,
                            layer_tol::Real = 1e-12, kwargs...)
     sol = face_solve(fs, n; cell_rule = cell_rule, core_route = core_route, kwargs...)
     h = face_heating(fs, sol, sol.chain; layer_tol = layer_tol)

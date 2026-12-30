@@ -340,7 +340,7 @@ function toroidal_states(fs, z, ch::Chain; tang = nothing)
 end
 
 """
-    face_solve(fs, n=2; cell_rule=:trapezoid, core_route=:auto, kwargs...)
+    face_solve(fs, n=2; cell_rule=:slaved, core_route=:auto, kwargs...)
 
 Response of the face-node column `fs` (face_spec) to a unit degree-n tidal potential, in five stages: node matrices
 (`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block elimination
@@ -365,7 +365,7 @@ for a chain of degrees (`degrees`, with the unit-forced ones in `forced`, defaul
 `chain`, `ks`, `hs`, `ys`, `ws` per degree, `ts` (toroidal W and T per toroidal degree, 2 x N), and `k`, `h`, `y`,
 `w` are those of degree n.
 """
-function face_solve(fs, n::Int = 2; cell_rule::Symbol = :trapezoid, core_route::Symbol = :auto,
+function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Symbol = :auto,
                     degrees = nothing, forced = nothing, chain = nothing, timer = nothing,
                     work = nothing, kwargs...)
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))

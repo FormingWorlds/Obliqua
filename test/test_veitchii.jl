@@ -433,7 +433,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         ω = 1e-5
         kex = sphere_face_exact(sphere_face(10e3, ω))
         hs = [300e3, 100e3, 30e3]
-        et = [abs(FC.face_solve(sphere_face(h, ω), 2).k - kex) / abs(kex) for h in hs]
+        et = [abs(FC.face_solve(sphere_face(h, ω), 2; cell_rule = :trapezoid).k - kex) / abs(kex) for h in hs]
         es = [abs(FC.face_solve(sphere_face(h, ω), 2; cell_rule = :simpson).k - kex) / abs(kex) for h in hs]
         @test all(1.9 .< orderf(hs, et) .< 2.1)
         @test all(3.7 .< orderf(hs, es) .< 4.2)
@@ -446,8 +446,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
     @testset "solid | mush | fluid stack: interfaces, energy theorem, passivity" begin
         for ω in (1e-7, 1e-5, 1e-3)
             fs = face_stack(ω, 300, 3000)
-            sol = FC.face_solve(fs, 2)
-            s = FC.face_solve_column(fs; n = 2)
+            sol = FC.face_solve(fs, 2; cell_rule = :trapezoid)
+            s = FC.face_solve_column(fs; n = 2, cell_rule = :trapezoid)
             @test sol.finite
             @test abs(s.closure - 1) < 2e-3
             @test s.passive
@@ -472,7 +472,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         # same continuous problem: the centre-node solver on a fine grid against the face-node solver on a grid ten
         # times coarser (measured 5e-7 and 2e-6 at the two frequencies)
         for ω in (1e-6, 1e-4)
-            kf = FC.face_solve(face_stack(ω, 300, 3000; profile = :layers), 2).k
+            kf = FC.face_solve(face_stack(ω, 300, 3000; profile = :layers), 2; cell_rule = :trapezoid).k
             kc = CC.column_solve(centre_stack(ω, 30, 300), 2).k
             @test abs(kf - kc) / abs(kc) < 2e-5
             @test sign(imag(kf)) == sign(imag(kc)) == -1
@@ -489,7 +489,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
                                   s.μ_core, s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...)
         fss = [spec(a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
         @test all(fs -> !any(==(:mush), fs.grid.types), fss)
-        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        kt = [FC.face_solve(fs, 2; cell_rule = :trapezoid).k for fs in fss]
         ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
         et = abs(kt[1] - kt[3]) / abs(kt[3]); es = abs(ks[1] - ks[3]) / abs(ks[3])
         @test es < 3e-8
@@ -508,7 +508,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         fss = [face_stack(ω, a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
         @test all(fs -> count(==(:mush), fs.grid.types) > 10, fss)
         ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
-        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        kt = [FC.face_solve(fs, 2; cell_rule = :trapezoid).k for fs in fss]
         es = abs(ks[1] - ks[3]) / abs(ks[3]); et = abs(kt[1] - kt[3]) / abs(kt[3])
         @test es < 1e-7
         @test et > 100 * es
@@ -1255,11 +1255,11 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         # only the rates of the dragged layers enter: rates changed four layers and more below them (beyond the reach
         # of the limited faces) leave the solve unchanged, rates doubled in the dragged layers change it
         jd = jl(minimum(fv.grid.r[dr]))
-        k0 = FC.face_solve(fv, 2).k
+        k0 = FC.face_solve(fv, 2; cell_rule = :trapezoid).k
         lo = copy(rt); lo[1:jd-4] .= 1.0
-        @test jd > 8 && FC.face_solve(spec(merge(kw, (σ_R = lo, σ_Rr = 0.5 .* lo))), 2).k == k0
+        @test jd > 8 && FC.face_solve(spec(merge(kw, (σ_R = lo, σ_Rr = 0.5 .* lo))), 2; cell_rule = :trapezoid).k == k0
         hi = copy(rt); hi[jd:end] .*= 2
-        k2 = FC.face_solve(spec(merge(kw, (σ_R = hi, σ_Rr = 0.5 .* hi))), 2).k
+        k2 = FC.face_solve(spec(merge(kw, (σ_R = hi, σ_Rr = 0.5 .* hi))), 2; cell_rule = :trapezoid).k
         @info "drag rates per layer: relative change of k with doubled rates" abs(k2 / k0 - 1)
         @test abs(k2 / k0 - 1) > 1e-4
     end
