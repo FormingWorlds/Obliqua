@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the tidal spectrum (src/spectrum.jl): symmetry factors, forcing amplitudes, Hansen symmetry of the m = 0
 # modes that the folding relies on, and the classical eccentricity-tide heating of a synchronous body.
 

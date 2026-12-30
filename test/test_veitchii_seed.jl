@@ -1,3 +1,5 @@
+const TIER = :slow
+
 using Test
 using LinearAlgebra
 using Obliqua

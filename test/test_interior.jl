@@ -1,3 +1,5 @@
+const TIER = :unit
+
 using Test
 using Obliqua
 
@@ -13,6 +15,18 @@ ir_cfg(; b=0.5, phicrit=nothing) = begin
     phicrit === nothing || (solid["dbulk_phi_crit"] = phicrit)
     Dict{String,Any}("orbit" => Dict{String,Any}("obliqua" => Dict{String,Any}("solid" => solid)),
                      "interior_energetics" => Dict{String,Any}("grain_size" => 1e-3))
+end
+
+@testset "Melt below the permeability threshold" begin
+    cfg = Obliqua.open_config(joinpath(TEST_DIR, "test.toml"))
+    thr = 0.03
+    cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"] = thr
+    path = joinpath(RES_DIR, "interior_data", "runtests_mantle.json")
+    _, _, _, _, _, _, _, _, _, _, phi, _ = Obliqua.load.load_interior_mush_full(path, false)
+    perm, phi_l = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phi, cfg), copy(phi), cfg)
+    @test count(0 .< phi .< thr) == 2
+    @test phi_l == phi
+    @test all(iszero, perm[phi .< thr]) && all(perm[phi .>= thr] .> 0)
 end
 
 @testset "interior: drained bulk modulus and skeleton collapse" begin

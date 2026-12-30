@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the spectrum driver (src/driver.jl): distinct modes, copies of repeated modes, and the threaded loop.
 
 using Test

@@ -1,3 +1,5 @@
+const TIER = :unit
+
 using Test
 using Obliqua
 using Obliqua.solid1d_equil_relax
@@ -5,10 +7,6 @@ using LinearAlgebra
 using DoubleFloats
 using Obliqua.constants
 
-ROOT_DIR = abspath(joinpath(dirname(abspath(@__FILE__)),"../"))
-RES_DIR         = joinpath(ROOT_DIR,"res/")
-OUT_DIR         = joinpath(ROOT_DIR,"out/")
-TEST_DIR        = joinpath(ROOT_DIR,"test/")
 
 # ==========================================
 # Analytical reference: Love (1911), homogeneous sphere of rigidity μc.

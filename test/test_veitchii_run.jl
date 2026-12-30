@@ -1,3 +1,5 @@
+const TIER = :slow
+
 # Tests of Veitchii through run_tides (src/segments.jl, src/driver.jl): agreement with the Paper I column model
 # (fluid1d_relax) on a fine grid, energy consistency and passivity, frequency tables against direct solves, the
 # previous call's grid and table, the heating channels in the netCDF output, and the assignment checks.

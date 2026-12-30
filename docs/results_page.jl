@@ -1,5 +1,5 @@
 # The page "Latest results": tests and benchmarks of run_tides, of its parts and of the solvers, one card each.
-# Included by make.jl. Inputs are the files of the test and benchmark runs; what is missing is left out of the page.
+# Included by make.jl. Inputs are the files of the test and benchmark runs.
 
 include(joinpath(@__DIR__, "..", "bench", "history.jl"))
 
@@ -17,18 +17,27 @@ const STAGES = [
      ["clamps", "obliqua:cap_lovenumber", "profile_coupling:nonnegative_heating: clamp and report, never flip"], ["clamps"]),
     ("Output", "Heating, power and netCDF file", ["output"], ["output"]),
 ]
+const WHOLE_COLUMN = "fluid_column:run_tides: whole column and new profiles"
+const MELT = "fluid_column:run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"
+const ZERO_FREQUENCY = "fluid_column:run_tides: zero-frequency switch stays local"
 const SOLVERS = [
     ("solid1d", "Propagator matrix", ["solid1d", "obliqua:solid1d module"], ["solid1d"]),
-    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module"], ["solid1d_relax"]),
-    ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module"], ["solid1d_mush"]),
-    ("solid1d-mush-relax", "Relaxation, two-phase", ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module"],
-     ["solid1d_mush_relax"]),
-    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax"], ["fluid1d_relax"]),
+    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module", WHOLE_COLUMN, ZERO_FREQUENCY], ["solid1d_relax"]),
+    ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module", MELT], ["solid1d_mush"]),
+    ("solid1d-mush-relax", "Relaxation, two-phase",
+     ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module", WHOLE_COLUMN], ["solid1d_mush_relax"]),
+    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax", WHOLE_COLUMN, MELT], ["fluid1d_relax"]),
     ("veitchii", "Face nodes and adapted grid, whole column", ["veitchii", "veitchii_run"], ["veitchii"]),
-    ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax"], String[]),
+    ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
     ("solid0d", "Homogeneous sphere", ["solid0d"], String[]),
-    ("fluid0d, fluid1d", "Magma ocean", ["fluid0d", "obliqua:Fluid module models"], String[]),
+    ("fluid0d, fluid1d", "Magma ocean",
+     ["fluid0d", "fluid_heating", "obliqua:Fluid module models", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
+    ("interp", "Interpolation between segments", String[], String[]),
 ]
+# the smoke test runs every model with an entry in MODEL_INPUTS
+for (models, _, tests, _) in SOLVERS
+    append!(tests, ["smoke:Tidal response of $m" for m in split(models, ", ") if haskey(Obliqua.MODEL_INPUTS, m)])
+end
 
 const HISTORY_SHOWN = 100            # changes of main in the charts
 
@@ -89,16 +98,21 @@ end
 """One card: a summary line (check mark, name, tests, time, change; open when something failed), and the chart, cases and testsets when opened."""
 function card(io, (title, about, tests, suites), d; open = false, chart = true)
     found = find_tests(d.files, tests)
+    absent = unique(first(split(spec, ":"; limit = 2)) for spec in tests)
+    filter!(file -> !haskey(d.files, file), absent)
     pass, fail = (sum(c -> c[k], found; init = 0) for k in ("pass", "fail"))
     recs = [r for s in suites for r in d.records if r["suite"] == s]
     rows = [r for s in suites for r in d.rows if r[1] == s]
     timed = filter(r -> haskey(r, "time_min_s"), recs)
     broken = length(timed) < length(recs)                  # a benchmark case that does not run
 
+    if !isempty(found) && !isempty(absent)
+        about *= length(absent) == 1 ? " (1 file not run)" : " ($(length(absent)) files not run)"
+    end
     println(io, "<details class=\"ob-card\"", open || fail > 0 || broken ? " open" : "", "><summary>")
-    println(io, mark(fail > 0 || broken ? false : isempty(found) ? nothing : true))
+    println(io, mark(fail > 0 || broken ? false : isempty(found) || !isempty(absent) ? nothing : true))
     println(io, "<span class=\"ob-name\"><b>", esc(title), "</b><small>", esc(about), "</small></span>")
-    println(io, "<span class=\"ob-tests\">", isempty(found) ? "" : fail > 0 ? "$fail of $(fmt_count(pass + fail)) failed" : "$(fmt_count(pass)) checks", "</span>")
+    println(io, "<span class=\"ob-tests\">", fail > 0 ? "$fail of $(fmt_count(pass + fail)) failed" : isempty(found) ? "not run" : "$(fmt_count(pass)) checks", "</span>")
     print(io, "<span class=\"ob-time\">")
     if !isempty(timed)
         t = timed[1]["time_min_s"]
@@ -133,8 +147,11 @@ function card(io, (title, about, tests, suites), d; open = false, chart = true)
     for (s, c, n, va, vb, _) in d.diffs
         s in suites && println(io, "<p class=\"ob-note\">Result changed: ", esc("$c, $n: $(fmt(va)) → $(fmt(vb))"), "</p>")
     end
-    if !isempty(found)
+    if !isempty(found) || !isempty(absent)
         println(io, "<ul class=\"ob-checks\">")
+        for file in absent
+            println(io, "<li>", mark(nothing), esc(file), " (not run)</li>")
+        end
         for c in found
             println(io, "<li>", mark(c["fail"] == 0), esc(c["name"]), " <small>", c["pass"] + c["fail"], "</small></li>")
         end
@@ -218,9 +235,10 @@ function results_page(; tests = "", bench = "", abba = "", history = "")
     # test files that no card shows
     shown = Set(first(split(t, ":")) for c in vcat(RUN_TIDES, STAGES, SOLVERS) for t in c[3])
     rest = sort(setdiff(collect(keys(files)), shown))
+    haskey(files, "smoke") && push!(rest, "smoke:Equilibrium and dissipative limits")
     if !isempty(rest)
         println(io, "### Shared code\n")
-        raw(() -> card(io, ("Numerics and helpers", join(rest, ", "), rest, String[]), d))
+        raw(() -> card(io, ("Numerics and helpers", join((first(split(t, ":"; limit = 2)) for t in rest), ", "), rest, String[]), d))
     end
     return String(take!(io))
 end

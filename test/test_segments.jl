@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the model assignment (src/segments.jl): model per phase, merging of neighbouring segments that share a
 # model able to span phases, the checks on the assignment, the load rule of the stacking, and a whole-column run
 # configured per phase against the earlier one-segment set-up.
