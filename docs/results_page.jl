@@ -11,7 +11,7 @@ const STAGES = [
     ("Spectrum", "Tidal modes and Hansen coefficients", ["spectrum", "hansen"], ["spectrum", "hansen"]),
     ("Rheology", "Complex moduli per frequency", ["rheology", "gassmann"], ["rheology"]),
     ("Segments", "Layers to segments, a model for each", ["segments"], ["segments"]),
-    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling", "smoke:Equilibrium and dissipative limits"], ["solver"]),
+    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling"], ["solver"]),
     ("Stacking", "Segments to one planet", ["stacking", "segments:load rule of the stacking"], ["stacking"]),
     ("Clamps", "Passivity and Love number limits",
      ["clamps", "obliqua:cap_lovenumber", "profile_coupling:nonnegative_heating: clamp and report, never flip"], ["clamps"]),
@@ -27,7 +27,7 @@ const SOLVERS = [
     ("solid1d-mush-relax", "Relaxation, two-phase",
      ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module", WHOLE_COLUMN], ["solid1d_mush_relax"]),
     ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax", WHOLE_COLUMN, MELT], ["fluid1d_relax"]),
-    ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax"], String[]),
+    ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
     ("solid0d", "Homogeneous sphere", ["solid0d"], String[]),
     ("fluid0d, fluid1d", "Magma ocean",
      ["fluid0d", "fluid_heating", "obliqua:Fluid module models", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
@@ -104,6 +104,9 @@ function card(io, (title, about, tests, suites), d; open = false, chart = true)
     timed = filter(r -> haskey(r, "time_min_s"), recs)
     broken = length(timed) < length(recs)                  # a benchmark case that does not run
 
+    if !isempty(found) && !isempty(absent)
+        about *= length(absent) == 1 ? " (1 file not run)" : " ($(length(absent)) files not run)"
+    end
     println(io, "<details class=\"ob-card\"", open || fail > 0 || broken ? " open" : "", "><summary>")
     println(io, mark(fail > 0 || broken ? false : isempty(found) || !isempty(absent) ? nothing : true))
     println(io, "<span class=\"ob-name\"><b>", esc(title), "</b><small>", esc(about), "</small></span>")
@@ -230,9 +233,10 @@ function results_page(; tests = "", bench = "", abba = "", history = "")
     # test files that no card shows
     shown = Set(first(split(t, ":")) for c in vcat(RUN_TIDES, STAGES, SOLVERS) for t in c[3])
     rest = sort(setdiff(collect(keys(files)), shown))
+    haskey(files, "smoke") && push!(rest, "smoke:Equilibrium and dissipative limits")
     if !isempty(rest)
         println(io, "### Shared code\n")
-        raw(() -> card(io, ("Numerics and helpers", join(rest, ", "), rest, String[]), d))
+        raw(() -> card(io, ("Numerics and helpers", join((first(split(t, ":"; limit = 2)) for t in rest), ", "), rest, String[]), d))
     end
     return String(take!(io))
 end
