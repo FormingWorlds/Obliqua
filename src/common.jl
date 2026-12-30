@@ -1671,12 +1671,13 @@ module common
 
 
     """
-        solve_surface(X, r, g, n, free; G0=1, Y=[1,2,3,4,5,6])
+        solve_surface(X, r, g, n; G0=1, Y=[1,2,3,4,5,6])
 
     Tidal solution at the surface node. The boundary condition gives y3, y4, y6 (and y8) exactly. The rows `X` of the
-    last recursion step without this condition (`X * y = 0`) then give the components `free`.
+    last recursion step without this condition (`X * y = 0`) then give y1, y2, y5 (and y7). `Y[i]` is the place of yi in `y`.
     """
-    function solve_surface(X, r, g, n, free; G0=1, Y=[1,2,3,4,5,6])
+    function solve_surface(X, r, g, n; G0=1, Y=[1,2,3,4,5,6])
+        free = Y[size(X, 1) == 4 ? [1, 2, 5, 7] : [1, 2, 5]]
         _, y = get_surface_bc!(r, g, n, 1, 0, 0, 0; G0=G0, Y=Y)
         y[free] = -(X[:, free] \ (X * y))
         return y
