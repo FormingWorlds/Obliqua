@@ -3,25 +3,31 @@ const TIER = :integration
 using DelimitedFiles, Obliqua, Test
 
 """
-Tidal and load Love number of the layers `r`, `ρ`, `μ`, `K` (from the core boundary up) over a core with the density `ρc`,
-shear modulus `μc` and bulk modulus `Kc`. SI units; the moduli are complex and hold for the forcing frequency `ω`. The
-solver is "solid1d", "solid1d-relax" or, for the tide only and always with the inertia terms, "fluid1d-relax".
+Heating per layer (W/m³ at unit forcing), tidal and load Love number of the layers `r`, `ρ`, `μ`, `K` (from the core
+boundary up) over a core with the density `ρc`, shear modulus `μc` and bulk modulus `Kc`. SI units; the moduli are complex
+and hold for the forcing frequency `ω`. The solver is "solid1d", "solid1d-relax" or, for the tide only and always with the
+inertia terms, "fluid1d-relax".
 """
-function love_numbers(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e20, core="liquid", inertia=true)
+function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e20, core="liquid", inertia=true)
     dry, mc = zeros(length(ρ)), 4π/3 * r[1]^3 * ρc
     η, inner = fill(1e20, length(ρ)), (mc, ρc, ComplexF64(μc), complex(Kc))      # only the fluid search of the column reads η
     if solver == "solid1d"
-        return Obliqua.run_solid1d(ω, ρ, r, η, μ, K, last(r), inner...; core, inertial_terms=inertia, n, ncalc=2000)[2:3]
+        return Obliqua.run_solid1d(ω, ρ, r, η, μ, K, last(r), inner...; core, inertial_terms=inertia, n, ncalc=2000)
     elseif solver == "solid1d-relax"
         g, _ = Obliqua.solid1d.common.get_g(r, ρ, mc)
-        return Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, K, last(r), inner...; core, inertial_terms=inertia, n,
-                                         dr_min=100, dr_max=1000)[end-1:end]
+        heating, _, _, k... = Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, K, last(r), inner...; core,
+                                                        inertial_terms=inertia, n, dr_min=100, dr_max=1000)
+        return heating, k...
     end
     # no melt (Biot coefficient, porosity and permeability 0): the liquid modulus 1e9 Pa and viscosity 1 Pa s have no effect
     spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, K, K, complex(dry), fill(1e9, length(ρ)), 1., dry, dry,
                                              inner...; dr_min=100, dr_max=1000, core)
-    return (Obliqua.fluid1d_relax.solve_column(spec; n).k,)
+    column = Obliqua.fluid1d_relax.solve_column(spec; n)
+    return Obliqua.fluid1d_relax.cell_average(spec.r_grid, column.heating.shear .+ column.heating.bulk, r), column.k
 end
+
+"""Tidal and load Love number, see `tidal_response`."""
+love_numbers(args...; kwargs...) = tidal_response(args...; kwargs...)[2:end]
 
 """Complex shear modulus (Pa) of each layer from its rigid value (Pa) and its viscosity (Pa s)."""
 modulus(law, ω, shear, η) = Obliqua.complex_modulus([ω], complex.(shear), η; material=law, α=0.3, Δ=0.5, ηK_ratio=0.02)[:, 1]
@@ -75,14 +81,16 @@ end
     save_love("alma3.csv", [ref, love...])
 end
 
+# the planet of the LNTools tables: layers from the core boundary up
+const LN_R, LN_ρ, LN_μ, LN_K = [3480e3, 5000e3, 5971e3, 6371e3], [5000., 4500., 3300.], [2.0e11, 1.4e11, 0.6e11],
+                               complex([4.5e11, 3.0e11, 1.3e11])
+
 @testset "Love numbers of a compressible planet with inertia against LNTools" begin
     rows, ref = reference_table("lntools_solid.csv")
     @test length(ref) == 46
-    r = [3480e3, 5000e3, 5971e3, 6371e3]
     function table_love(solver, (law, ω, η1, η2, η3, Kc, core, kind, n); inertia=true)
-        μ = modulus(law, ω, [2.0e11, 1.4e11, 0.6e11], [η1, η2, η3])
-        ρ, K = [5000., 4500., 3300.], complex([4.5e11, 3.0e11, 1.3e11])
-        return love_numbers(solver, ω, n, r, ρ, μ, K; Kc, core, inertia)[kind == "tide" ? 1 : 2]
+        μ = modulus(law, ω, LN_μ, [η1, η2, η3])
+        return love_numbers(solver, ω, n, LN_R, LN_ρ, μ, LN_K; Kc, core, inertia)[kind == "tide" ? 1 : 2]
     end
     limits = ("solid1d" => 1e-6, "solid1d-relax" => 1e-3, "fluid1d-relax" => 1e-3)
     love = [fill(complex(NaN), 46) for _ in limits]
@@ -102,6 +110,26 @@ end
     static = table_love("solid1d", rows[i]; inertia=false)
     @test abs(real(static) / real(ref[i]) - 1) > 1e-3
     @test abs(imag(static) / imag(ref[i]) - 1) > 1e-3
+end
+
+@testset "Heating of each layer against LNTools" begin
+    # The table has the share of each layer in the tidal work, which follows from Im k (Kamata 2023, equation 179).
+    data = readdlm(joinpath(@__DIR__, "data", "lntools_heat.csv"), ',', Any; skipstart=1)
+    @test size(data) == (6, 8)
+    share = [zeros(6, 3) for _ in 1:3]
+    for (i, (law, ω, η1, η2, η3, ref...)) in enumerate(eachrow(data)),
+        (x, solver) in zip(share, ("solid1d", "solid1d-relax", "fluid1d-relax"))
+        @testset "$law, $ω rad/s, $solver" begin
+            heating, k = tidal_response(solver, ω, 2, LN_R, LN_ρ, modulus(String(law), ω, LN_μ, [η1, η2, η3]), LN_K; Kc=8e11)
+            work = 5 * last(LN_R) * ω / (8π * Obliqua.constants.G) * -imag(k)
+            x[i, :] = heating .* (4π/3 .* diff(LN_R.^3)) ./ work
+            @test sum(x[i, :]) ≈ 1 rtol=1e-3
+            @testset "layer $j" for j in 1:3
+                @test x[i, j] ≈ ref[j] rtol=1e-2
+            end
+        end
+    end
+    save_love("heating.csv", []; lead=[data[:, 6:8] reduce(hcat, share)])
 end
 
 @testset "Uniform incompressible sphere against the closed form" begin
