@@ -758,22 +758,17 @@ module solid1d_mush_relax
 
     Keyword Arguments
     - `G0::prec=1`                      : Gravitational constant used for non-dimensional scaling.
-    - `Y::Vector{Int}=[1,2,3,4,5,6,7,8]`: Ordering of the solution vector components.
+    - `Y::Vector{Int}=[1,2,3,4,5,6]`    : Ordering of the solution vector components.
     - `Pn_extra=nothing`                : 3x6 term returned by `interface_mush_solid` when the surface node lies directly above it, added to the upper half of X_N.
 
     # Returns
-    - `y_t::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the tidal problem.
+    - `y_t::Vector{precc}`              : Tidal solution at the surface, 6 components in the order `Y`.
     """
-    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8], Pn_extra=nothing)
+    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6], Pn_extra=nothing)
 
-        # the boundary condition gives y3, y4 and y6, the lower half of the recursion the other values
-        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
-        D = CNm_l * R[first(ids)] + DN_l
-        Pn_extra === nothing || (D += Pn_extra)      # surface node directly above a mush -> solid interface
-        free = Y[[1, 2, 5]]
-        y_t[free] = -(D[:, free] \ (D * y_t))
-
-        return y_t
+        X = CNm_l * R[first(ids)] + DN_l
+        Pn_extra === nothing || (X += Pn_extra)      # surface node directly above a mush -> solid interface
+        return solve_surface(X, r[end], g[end], n, Y[[1, 2, 5]]; G0=G0, Y=Y)
 
     end
 
@@ -804,17 +799,11 @@ module solid1d_mush_relax
     - `Y::Vector{Int}=[1,2,3,4,5,6,7,8]`: Ordering of the solution vector components.
 
     # Returns
-    - `y_t::Matrix{precc}`              : 8x1 matrix representing the solution at the surface for the tidal problem.
+    - `y_t::Vector{precc}`              : Tidal solution at the surface, 8 components in the order `Y`.
     """
     function surface_boundary_mush(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8])
 
-        # the boundary condition gives y3, y4, y6 and y8, the lower half of the recursion the other values
-        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
-        D = CNm_l * R[first(ids)] + DN_l
-        free = Y[[1, 2, 5, 7]]
-        y_t[free] = -(D[:, free] \ (D * y_t))
-
-        return y_t
+        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n, Y[[1, 2, 5, 7]]; G0=G0, Y=Y)
 
     end
 
@@ -923,10 +912,7 @@ module solid1d_mush_relax
             y_t[:, i] = S * y_t[:, i]
         end
 
-        # convert to ComplexF64
-        y_t = ComplexF64.(y_t)
-
-        return y_t
+        return ComplexF64.(y_t)
     end
 
 end

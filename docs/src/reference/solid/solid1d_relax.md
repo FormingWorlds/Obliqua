@@ -39,7 +39,7 @@ Similarly, at the surface ($r = a^-$), we define the $3 \times 6$ matrix $B_N$:
 
 $$B_N = \begin{pmatrix} 0 & 0 & 1 & 0 & 0 & 0 \\ 0 & 0 & 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 0 & 0 & 1 \end{pmatrix}$$
 
-This satisfies $B_N \mathbf{y} = b$, where $b$ contains the surface forcing terms (see [Solid-Phase - solid1d](@ref) for the explicit tidal/load values of $b$). No $y_5$ coefficient appears in the third row: $y_6$ is already the combined potential-stress variable, so matching to the exterior vacuum solution is a direct condition on $y_6(a^-)$ alone.
+This satisfies $B_N \mathbf{y} = b$, where $b$ contains the surface forcing terms (see [Solid-Phase - solid1d](@ref) for the explicit values of $b$; this solver uses the tidal ones). No $y_5$ coefficient appears in the third row: $y_6$ is already the combined potential-stress variable, so matching to the exterior vacuum solution is a direct condition on $y_6(a^-)$ alone.
 
 ---
 
@@ -66,9 +66,10 @@ The system is then solved in two passes:
 2.  **Backward Sweep (Solution):**
     Determine the surface solution:
 
-    $$y_N = X_N^{-1} b$$
+    $$X_N y_N = b, \quad X_N = P_N R_{N-1} + S_N$$
 
-    The surface condition gives $y_3$, $y_4$ and $y_6$ of $y_N$, so the solver solves only for $y_1$, $y_2$ and $y_5$.
+    The surface condition in the lower half of $X_N$ gives $y_3$, $y_4$ and $y_6$ of $y_N$ directly.
+    The upper half, where $b$ is 0, then gives $y_1$, $y_2$ and $y_5$ as the solution of 3 equations.
 
     Then propagate the solution back down to the CMB:
 
@@ -77,7 +78,8 @@ The system is then solved in two passes:
 3.  **Love numbers:**
     The surface values give the tidal Love numbers $k_n = y_5(a) - 1$ and $h_n = g(a)\, y_1(a)$.
     The load Love number follows without a second solve: $k'_n = k_n - h_n$, equation 7 of [Saito (1978)](../bibliography.md#Viscoelastic-tides).
-    Saito proves it for a static elastic planet. With inertia, dissipation and melt (`solid1d-mush-relax`) it agrees with a direct load solve to $3 \times 10^{-5}$.
+    Saito proves it for a static elastic planet, from a symmetry of the equations that the inertia terms and complex moduli keep.
+    With steps of 100 m to 1 km, $k'_n$ agrees with the load solve of the shooting solvers `solid1d` and `solid1d-mush` within 0.2 %, at the frequencies from $10^{-9}$ to $10^{-3}$ rad/s of `test/test_surface_solve.jl`.
 
 > **Conceptual Analogy:** Imagine a string in a river tied to two endpoints. The river's flow (the physics/differential equations) dictates the string's curve, while the endpoints (boundaries) fix its absolute position. If a rock (internal boundary) is in the river, the string naturally bends around it. 
 
