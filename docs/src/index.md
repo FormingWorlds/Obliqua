@@ -25,8 +25,8 @@
 
 ### Documentation
 
-The guides explain how to install Obliqua, choose a tidal model and interpret its results.
-The tutorials calculate tidal deformation and heating for the Moon and Earth.
+The guides explain how to [install Obliqua](@ref "Quick installation"), [choose a tidal model](@ref "Configuration file") and [interpret its results](@ref "Running and output").
+The tutorials calculate tidal deformation and heating for [the Moon](@ref "Zero-dimensional test case: The Moon") and [the Earth](@ref "One-dimensional test case: The Earth").
 [Testing and profiling](@ref) explains the four test tiers in the badges above.
 
 ```@raw html
@@ -156,8 +156,8 @@ Obliqua/
 │   └── 📂 interior_data
 ├── 📂 test/
 │   ├── 📂 data/
-│   │   ├── 📄 hay2025.csv
-│   │   └── 📄 lntools.csv
+│   │   ├── 📊 hay2025.csv
+│   │   └── 📊 lntools.csv
 │   ├── 📄 counts.jl
 │   ├── 📄 model_profiles.jl
 │   ├── 📄 porous_plots.py
@@ -199,6 +199,7 @@ Obliqua/
 │   ├── 📄 test_solid1d_mush_relax.jl
 │   ├── 📄 test_solid1d_relax.jl
 │   ├── 📄 test_spectrum.jl
+│   ├── 📄 test_stacked_heating.jl
 │   ├── 📄 test_stacking.jl
 │   ├── 📄 test_tiers.jl
 │   ├── 📄 test_two_phase.jl
