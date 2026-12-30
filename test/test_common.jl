@@ -553,9 +553,9 @@ end
                     @test sign(real(k2_T_manual)) == sign(real(k2_T_ref))
                     @test sign(real(k2_L_manual)) == sign(real(k2_L_ref))
 
-                    # Quantitative match against analytical limits (within 5%)
-                    @test isapprox(real(k2_T_manual), real(k2_T_ref); rtol=0.05)
-                    @test isapprox(real(k2_L_manual), real(k2_L_ref); rtol=0.05)
+                    # Quantitative match against analytical limits
+                    @test isapprox(real(k2_T_manual), real(k2_T_ref); rtol=1e-12)
+                    @test isapprox(real(k2_L_manual), real(k2_L_ref); rtol=1e-12)
 
                     # Physical boundary constraints
                     @test 0 <= real(k2_T_manual) <= fluid_limit

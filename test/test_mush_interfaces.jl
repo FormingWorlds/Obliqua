@@ -104,8 +104,8 @@ end
             err1, err2 = abs(PL1/E1 - 1), abs(PL2/E2 - 1)
             @test err2 < 5e-3                        # budget closes on the 1 km grid (observed 1.8e-4, 2.8e-4)
             @test err2 < 0.7 * err1                  # and converges (first order: ~0.5)
-            # Im(k2) converged to better than 2 % between the two grids
-            @test isapprox(imag(k2), imag(k1); rtol=2e-2)
+            # Im(k2) converged between the two grids (observed 1.6e-3)
+            @test isapprox(imag(k2), imag(k1); rtol=5e-3)
         end
     end
 
@@ -173,7 +173,7 @@ end
         end
         # A surface porous layer has no buried interface and is unaffected by the closure.
         kT, _, _, _, _, _ = mi_solve(3; dr=1000)
-        @test isapprox(imag(kT), -1.2897119681e-06; rtol=2e-2)
+        @test isapprox(imag(kT), -1.2897119681e-06; rtol=1e-6)
     end
 
     @testset "under-resolved poroelastic boundary layer (documents the failure mode)" begin

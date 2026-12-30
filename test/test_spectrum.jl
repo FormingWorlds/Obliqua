@@ -91,7 +91,7 @@ end
         @test nmk == [(2, 0, 1), (2, 2, 1), (2, 2, 3)]
         @test σs == fill(2e-7, 3)
         @test Nσ == 3
-        # Hansen coefficients at e = 0.1: X_1^{-3,0} ~ 3e/2, X_1^{-3,2} ~ -e/2, X_3^{-3,2} ~ 7e/2 (to O(e^3))
-        @test X ≈ [0.15, -0.05, 0.35] rtol=0.05
+        # Hansen coefficients X_1^{-3,0}, X_1^{-3,2} and X_3^{-3,2} at e = 0.1, from their integral over the orbit
+        @test all(isapprox.(X, [0.15170813, -0.04993763, 0.34235062]; rtol=1e-6))
     end
 end

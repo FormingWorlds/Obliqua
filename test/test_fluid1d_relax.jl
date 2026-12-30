@@ -275,7 +275,7 @@ cplx1(v) = complex(v[1], v[2])
             # ratio (the node values sit half a cell from the jump, the pressure-diffusion length is ~ 20 km)
             j = findfirst(up) - 1
             W1, W2 = res.sol.y[8, j], res.sol.y[8, j+1]
-            @test abs(W1 / W2 - 1) < 0.25
+            @test abs(W1 / W2 - 1) < 0.05
             @test abs((W1 / 0.2) / (W2 / ϕ2)) > 1 + 0.5 * (ϕ2 / 0.2 - 1)
             if ϕ2 == 0.4
                 # same solution as the R state with its flux condition (rounding: 4e-14 in k, 4e-13 in heating)
@@ -642,7 +642,7 @@ cplx1(v) = complex(v[1], v[2])
         @test cs4.fluid == [fl4[clamp(searchsortedfirst(s4.r, x) - 1, 1, 12)] for x in cs4.r_c]
         r1 = F1R.solve_column(cs1); r4 = F1R.solve_column(cs4)
         @test r4.passive && abs(r4.closure - 1) < 2e-3
-        @test abs(r4.k - r1.k) < 0.2 * abs(r1.k)
+        @test abs(r4.k - r1.k) < 0.05 * abs(r1.k)              # 3 % for layers of 1000 km and more
         # interface within one sub-layer (250 km) of the threshold crossing, not at the layer face (5000 km)
         @test abs(cs4.r_grid[findfirst(cs4.fluid)] - r_exp) < 250e3 + 3e3
         @test abs(cs1.r_grid[findfirst(cs1.fluid)] - r[3]) < 3e3

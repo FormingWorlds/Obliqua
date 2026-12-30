@@ -144,19 +144,18 @@ end
     end
 
     @testset "angular quadrature at the configured resolution" begin
-        # Sphere area and the integral of |Y_22|^2 on the heating grid, against a 5 degree reference.
+        # Sphere area and the integral of |Y_22|^2 on the heating grid, against their exact values.
         quad(g, F) = sum(sin.(g.clats) .* F) * deg2rad(g.res)^2
-        G5  = Obliqua.solid1d_mush_relax.define_spherical_grid(5.0, 2, 2)
         Gr  = Obliqua.solid1d_mush_relax.define_spherical_grid(res, 2, 2)
         G60 = Obliqua.solid1d_mush_relax.define_spherical_grid(60.0, 2, 2)
         area(g) = quad(g, ones(length(g.clats), length(g.lons)))
         Y2(g) = quad(g, abs.(g.Y[1, :, :]).^2)
         @test res <= 20.0
-        @test isapprox(area(Gr), 4π; rtol=0.015)
-        @test isapprox(Y2(Gr), Y2(G5); rtol=0.02)
+        @test isapprox(area(Gr), 4π; rtol=0.015)              # trapezoidal rule at 20 degrees: 1.0 %
+        @test isapprox(Y2(Gr), 1; rtol=1e-3)                  # Y_22 has unit norm
         # guard: the former 60 degree grid misses these by more than the tolerance
         @test abs(area(G60) / (4π) - 1) > 0.05
-        @test abs(Y2(G60) / Y2(G5) - 1) > 0.02
+        @test abs(Y2(G60) - 1) > 0.02
     end
 
     @testset "energy balance through run_solid1d_mush_relax" begin
@@ -164,14 +163,14 @@ end
         # 1000 km layer. The returned layer heating must close the Love-number budget.
         H, P, kT = pc_driver(porous=3)
         @test imag(kT) < 0
-        @test H / P ≈ 1.0 atol=0.03
+        @test H / P ≈ 1.0 atol=2e-3
         @test last(pc_fine(porous=3)) ≈ kT rtol=1e-10
 
         # A buried porous layer concentrates heat near both interfaces. A driver that takes the value at the
         # layer centre in place of the volume integral misses that heat, and this control shows the miss.
         H_buried, P_buried, k_buried = pc_driver(porous=2, melt_ratio=0.8)
         @test imag(k_buried) < 0
-        @test H_buried / P_buried ≈ 1.0 atol=0.03
+        @test H_buried / P_buried ≈ 1.0 atol=1e-3
         r_grid, E, kT2 = pc_fine(porous=2, melt_ratio=0.8)
         @test kT2 ≈ k_buried rtol=1e-10
         centres = 0.5 .* (PC_RAD[1:end-1] .+ PC_RAD[2:end])
@@ -183,14 +182,13 @@ end
         # Soft lossy shear layer sandwiched between stiff layers (sharp rigidity jumps on both sides).
         Hs, Ps, kTs = pc_driver(lossy=2)
         @test imag(kTs) < 0
-        @test Hs / Ps ≈ 1.0 atol=0.03
+        @test Hs / Ps ≈ 1.0 atol=5e-3
 
         # Porous layer with a lossy drained bulk modulus (complex alpha): compaction dissipation. With the Eq. 39b form of
         # Hay et al. (2025), |tr eps|^2 + |p/K_s|^2 without the cross term, this ratio was 1.094.
         Hk, Pk, kTk = pc_driver(porous=3, lossy_kd=true)
         @test imag(kTk) < 0
-        @test Hk / Pk ≈ 1.0 atol=0.01
-        @test abs(1.094 - 1.0) > 5 * 0.01                     # guard: the former value is far outside the tolerance
+        @test Hk / Pk ≈ 1.0 atol=1e-3
     end
 
     @testset "biot_bulk_dissipation follows the two-phase constitutive law" begin

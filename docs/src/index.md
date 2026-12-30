@@ -156,8 +156,10 @@ Obliqua/
 │   └── 📂 interior_data
 ├── 📂 test/
 │   ├── 📂 data/
+│   │   ├── 📄 alma3.csv
 │   │   ├── 📄 hay2025.csv
-│   │   └── 📄 lntools.csv
+│   │   ├── 📄 lntools.csv
+│   │   └── 📄 lntools_solid.csv
 │   ├── 📄 counts.jl
 │   ├── 📄 model_profiles.jl
 │   ├── 📄 porous_plots.py
@@ -165,6 +167,7 @@ Obliqua/
 │   ├── 📄 runcoverage.jl
 │   ├── 📄 runprofiler.jl
 │   ├── 📄 runtests.jl
+│   ├── 📄 solid_plots.py
 │   ├── 📄 test_clamps.jl
 │   ├── 📄 test_common.jl
 │   ├── 📄 test_config.jl
@@ -198,6 +201,7 @@ Obliqua/
 │   ├── 📄 test_solid1d_mush.jl
 │   ├── 📄 test_solid1d_mush_relax.jl
 │   ├── 📄 test_solid1d_relax.jl
+│   ├── 📄 test_solid_references.jl
 │   ├── 📄 test_spectrum.jl
 │   ├── 📄 test_stacking.jl
 │   ├── 📄 test_surface_solve.jl
