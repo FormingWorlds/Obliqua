@@ -296,15 +296,29 @@ using Obliqua.solid1d.common
         r = [1e3, 3e3, 4e3, 9e3]; x = (r[1:3] .+ r[2:4]) ./ 2; A = 1e-7; ω = 1e-4
         μ, K = fill(5e10 + 1e9im, 3), fill(1e11 + 2e9im, 3)
         y = zeros(ComplexF64, 8, 3); y[1, :] = A .* x; y[3, :] = 3A .* K
-        # solid cells and, with a permeability but no melt or with melt that cannot move, cells without Darcy flow
-        two_phase = (zeros(3), zeros(3), μ, K, ω, zeros(3), fill(1e9, 3), K, zeros(3), ones(3), [0., 0., .1], [0., 1e-9, 0.], 2)
-        for heat in (get_heating_profile(y, r, μ, K, 2, ω), get_heating_profile(y, r, two_phase...))
-            @test heat[2] ≈ fill(ω / 2 * 2e9 * (3A)^2 / 4π, 3) rtol=1e-12
-            @test all(abs.(heat[1]) .< 1e-12 .* heat[2])
+        # solid cells and, with a permeability but no melt or with melt that cannot move, cells that act as grains (K, not K/2)
+        two_phase = (zeros(3), zeros(3), μ, K, ω, zeros(3), fill(1e9, 3), K ./ 2, fill(0.5, 3), ones(3), [0., 0., .1],
+                     [0., 1e-9, 0.], 2)
+        bulk = ω / 2 * 2e9 * (3A)^2 / 4π
+        solid, mush = get_heating_profile(y, r, μ, K, 2, ω), get_heating_profile(y, r, two_phase...)
+        for heat in (solid, mush)
+            @test heat[2] ≈ fill(bulk, 3) rtol=1e-12
+            @test all(0 .<= heat[1] .< 1e-28 * bulk)
         end
-        @test get_heating_profile(y, r, two_phase...)[3] == zeros(3)
+        @test mush[3] == zeros(3)
         grid = define_spherical_grid(20.0, 2, 2)
-        @test all(iszero, get_heating_map(y, r, two_phase..., grid)[3])
+        for heat in (get_heating_map(y, r, zeros(3), zeros(3), μ, K, 2, ω, grid), get_heating_map(y, r, two_phase..., grid))
+            @test heat[2] ≈ bulk .* abs2.(grid.Y[1, :, :]) .* ones(1, 1, 3) rtol=1e-12
+            @test all(0 .<= heat[1] .< 1e-28 * bulk)
+            @test length(heat) == 2 || all(iszero, heat[3])
+        end
+        @test_throws DimensionMismatch get_heating_profile(y, r[1:3], μ, K, 2, ω)
+    end
+
+    @testset "shear_integral of a nearly uniform expansion" begin
+        for δ in (2.0^-30, 2.0^-30 * im)                    # the difference of the squares gives 0 or a negative number
+            @test shear_integral(1 + δ, 0, 1, 0, 6) ≈ 2 / 3 * 2.0^-60 rtol=1e-12
+        end
     end
 
     @testset "shell_average" begin
