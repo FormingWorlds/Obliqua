@@ -156,21 +156,21 @@ using Obliqua.constants
         y = [(0.3i + 0.2im * j) * (3 <= i <= 7 && i != 5 ? 1e6 : 1.0) for i in 1:8, _ in 1:1, j in 1:2]
         y[7:8, 1, 1] .= 0
         ω = 1e-4
-        grid = define_spherical_grid(1.0, 2, 2)
+        grid = solid1d_mush.common.define_spherical_grid(1.0, 2, 2)
         quad(F) = sum(sin.(grid.clats) .* F) * deg2rad(1.0)^2 / 4π
         ϵ = zeros(ComplexF64, length(grid.clats), length(grid.lons), 6); w = ϵ[:, :, 1:3]
         heating = solid1d_mush.get_heating_profile(y, r, g, μ, Ks, ω, ρl, Kd, α, ηl, ϕ, k, 2)
         @test heating[3][1] == 0
         for j in 1:2
             yj, rj = y[:, 1, j], r[2, j]
-            compute_strain_ten!(ϵ, yj, 2, rj, 0.0, 0.0, μ[j], Ks[j], ω, 0.0, 0.0, Kd[j], α[j], 0.0, 0.0, 0.0, grid)
+            solid1d_mush.common.compute_strain_ten!(ϵ, yj, 2, rj, 0.0, 0.0, μ[j], Ks[j], ω, 0.0, 0.0, Kd[j], α[j], 0.0, 0.0, 0.0, grid)
             tr = abs2.(sum(ϵ[:, :, 1:3], dims=3))
             shear = sum(abs2.(ϵ[:, :, 1:3]), dims=3) .+ 2sum(abs2.(ϵ[:, :, 4:6]), dims=3) .- tr ./ 3
             @test heating[1][j] ≈ quad(ω * imag(μ[j]) .* shear) rtol=1e-3
             pore = ϕ[j] > 0 ? abs2.(yj[7] / Ks[j] .* grid.Y[1, :, :]) : 0.0
             @test heating[2][j] ≈ quad(ω / 2 * imag(Kd[j]) .* (tr .+ pore)) rtol=1e-3
         end
-        compute_darcy_flux!(w, y[:, 1, 2], 2, r[2, 2], ω, ϕ[2], ηl[2], k[2], g[2, 2], ρl[2], grid)
+        solid1d_mush.common.compute_darcy_flux!(w, y[:, 1, 2], 2, r[2, 2], ω, ϕ[2], ηl[2], k[2], g[2, 2], ρl[2], grid)
         @test heating[3][2] ≈ quad(ω^2 / 2 * ηl[2] / k[2] .* sum(abs2.(w), dims=3)) rtol=1e-3
     end
 end

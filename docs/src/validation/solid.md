@@ -1,17 +1,29 @@
 # Solid layers
 
-### What this page checks
+## What this page checks
 
-A tide bends the rock of a planet, and the moved mass changes the gravity of the planet.
-The tidal Love number ``k`` is this change divided by the tide itself.
-The load Love number ``k'`` is the same ratio for a mass that lies on the surface, such as an ocean tide.
-Both depend on the degree ``n``: degree 2 is a planet with 2 opposite bulges, and higher degrees have shorter waves.
-The real part of ``k`` is in phase with the tide, and the imaginary part gives the energy that the rock turns into heat.
+This page checks how a planet with solid layers and no melt deforms under a tide or a surface load.
 We compare the Love numbers of 3 solvers with a closed formula and with 2 programs of other authors, and the heat of each layer with one of them.
 An error here would give a wrong orbit evolution and a wrong tidal heat.
-The planets on this page have solid layers over a liquid or solid core, without melt.
+The cases go from a uniform sphere to a layered planet, and then to a compressible planet with inertia and the heat in its layers.
+Each case says why it exists, what it tests, where the right answer comes from and how to read its plot.
 
-### Uniform sphere
+## Love numbers and solvers
+
+A tide bends the rock of a planet, and the moved mass has its own gravitational potential.
+The tidal Love number ``k`` is this new potential at the surface divided by the potential of the tide.
+The load Love number ``k'`` is the same ratio for a mass that lies on the surface, such as an ocean tide.
+The potential of the load itself does not count in ``k'``.
+Both depend on the degree ``n``: degree 2 is a planet with 2 opposite bulges, and higher degrees have shorter waves.
+The real part of ``k`` is in phase with the tide, and the imaginary part gives the energy that the rock turns into heat.
+
+The 3 solvers are:
+
+- [`solid1d`](../reference/solid/solid1d.md) steps through the layers from the core to the surface (shooting method).
+- [`solid1d-relax`](../reference/solid/solid1d_relax.md) solves the same equations on all grid points at once (relaxation method).
+- [`fluid1d-relax`](../reference/solid/fluid1d_relax.md) solves the whole interior as 1 column, which can also have liquid layers.
+
+## Uniform sphere
 
 **Why this check exists.** A wrong factor in the gravity or in the elastic equations changes the Love number of every planet.
 A uniform sphere has an exact formula, so no error of a second program enters the comparison.
@@ -19,13 +31,15 @@ A uniform sphere has an exact formula, so no error of a second program enters th
 **What it tests.** The sphere has a radius of 6000 km and a density of 5000 kg/m³, and it does not change its volume.
 Its effective rigidity ``\hat\mu`` is the rigidity of the rock divided by a pressure from its own gravity.
 The size ``x`` of this complex number is small for a nearly liquid sphere and large for a stiff one.
-The solvers are `solid1d` and `fluid1d-relax`, for degrees ``n`` = 2, 3 and 4.
-The phase ``φ`` of ``\hat\mu = x e^{iφ}`` is 0 for elastic rock, and 0.3 or 1.2 rad for rock that loses energy.
+Its phase is 0 for elastic rock, and 0.3 or 1.2 rad for rock that loses energy.
+The solvers `solid1d` and `fluid1d-relax` compute degrees ``n`` = 2, 3 and 4.
+The test has the tidal Love number for both, and the load Love number for `solid1d` only.
 
 **How we know the right answer.** The tidal Love number is ``k_n = \frac{3}{2(n-1)} \frac{1}{1 + \hat\mu}``, and the load Love number is ``k'_n = -\frac{1}{1 + \hat\mu}``.
 [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides) give these formulas in equations 29 to 31 and 38.
+They hold for every rigidity, so the check covers nearly liquid and very stiff planets.
 
-**Why it matters.** The formula holds for every rigidity, so the check covers nearly liquid and very stiff planets.
+**Why it matters.** The Love number sets how fast the orbit of a moon or a planet changes, for a soft body and for a stiff one.
 
 ```@raw html
 <div class="display-light-only" style="width:100%">
@@ -44,19 +58,21 @@ The phase ``φ`` of ``\hat\mu = x e^{iφ}`` is 0 for elastic rock, and 0.3 or 1.
 </div>
 ```
 
-**How to read the plot.** The left panel gives the Love number of the elastic sphere against ``x``.
-Lines show the formula, squares `solid1d` and crosses `fluid1d-relax`.
-The right panel gives the largest relative error over all degrees and phases, with the same symbols.
+**How to read the plot.** The left panel gives the tidal Love number of the elastic sphere against ``x``; both have no unit.
+Lines show the formula, squares `solid1d` and crosses `fluid1d-relax`; the colour gives the degree.
+The right panel gives the largest relative error over all degrees and phases at each ``x``.
+There green marks the real part and blue the imaginary part.
 The dotted line is the limit of the test: a point above it is a failed test.
+The load Love number has the same limit and is not drawn.
 
 ```@raw html
 <details><summary>Test details</summary>
 ```
 
-- Reference. [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides), equations 29 to 31 and 38, with ``\hat\mu = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``.
-- Cases. ``x`` = 10⁻⁴, 10⁻² and 1 for both solvers, 1000 for `solid1d` and 10 for `fluid1d-relax`. The test has the load Love number for `solid1d` only.
+- Reference. [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides), equations 29 to 31 and 38, with ``\hat\mu = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``. Here ``\mu`` is the rigidity of the rock, ``\rho`` the density, ``g`` the gravity at the surface and ``R`` the radius.
+- Cases. ``x`` = 10⁻⁴, 10⁻², 1 and 1000. The frequency is 10⁻⁹ rad/s, without the inertia terms.
 - Tolerance. 2 × 10⁻⁶ for the real part and for the imaginary part. The imaginary part of the elastic sphere is 0, with an absolute limit of 10⁻¹⁰.
-- Relaxation solver. The testset `Analytical limit (homogeneous sphere)` in `test/test_obliqua.jl` compares `solid1d-relax` and the other solid solvers with `solid0d`, which uses this formula for degree 2. The limits are 10⁻³ for the heat and the real parts, and 5 × 10⁻³ for the imaginary parts. An absolute difference of 10⁻⁴ (tide) or 10⁻⁵ (load) also passes for the imaginary part, because the sphere is nearly liquid at the lowest frequencies and the imaginary part is small there.
+- Relaxation solver. The testset `Analytical limit (homogeneous sphere)` in `test/test_obliqua.jl` compares `solid1d-relax` and the other solid solvers with `solid0d`, which uses this formula for degree 2. The limits are 10⁻³ for the heat and the real parts, and 5 × 10⁻³ for the imaginary parts. At the lowest frequency, 2 × 10⁻¹⁵ rad/s, the sphere is nearly liquid and the tidal imaginary part is only 0.0015, so its limit is 5 × 10⁻² there. Command: `julia --project=. test/runtests.jl obliqua`.
 - Test id. `Uniform incompressible sphere against the closed form`.
 - Command. `julia --project=. test/test_solid_references.jl`.
 - Plot. `python test/solid_plots.py`, which needs `proteus-mpl`.
@@ -65,7 +81,7 @@ The dotted line is the limit of the test: a point above it is a failed test.
 </details>
 ```
 
-### Layered planet at periods from 30 seconds to 100 000 years
+## Layered planet at periods from 30 seconds to 100 000 years
 
 **Why this check exists.** Rock reacts like a spring to a fast tide and like a thick liquid to a slow load.
 A wrong rheology or a wrong condition between 2 layers shows only at some periods.
@@ -98,11 +114,12 @@ The solvers are `solid1d` and `solid1d-relax`.
 </div>
 ```
 
-**How to read the plot.** The top panels show the degree 2 tidal Love number: the real part on the left and minus the imaginary part on the right.
+**How to read the plot.** The top panels show the degree 2 tidal Love number against the period in kyr (1000 years).
+The real part is on the left and minus the imaginary part on the right.
 Circles are ALMA3 and lines are `solid1d`; the colour gives the rheology.
-A circle off its line is an error.
-The bottom panels give the largest relative error at each period over all 12 combinations of rheology, degree and type.
-Each dotted line is the limit of the solver with the same colour: a point above it is a failed test.
+The bottom panels give the largest relative error at each period over all 12 combinations of rheology, degree, and tide or load.
+Squares are `solid1d` and crosses `solid1d-relax`, and each dotted line is the limit of the solver with the same colour.
+A point above its limit is a failed test; the limits are too small to see in the top panels.
 
 ```@raw html
 <details><summary>Test details</summary>
@@ -151,22 +168,24 @@ k.dat
 </details>
 ```
 
-### Compressible planet with inertia
+## Compressible planet with inertia
 
 **Why this check exists.** Rock changes its volume under pressure, and at short periods its inertia adds to the forces.
 Neither effect is in the 2 checks above.
 
 **What it tests.** The planet has a liquid core and 3 mantle layers that can change their volume.
-The core is a liquid without inertia, or a liquid that moves with the tide (`core = "inertial-liquid"`).
-Cases 1 to 32 have the core without inertia, and give the tidal and the load Love number for degrees 2 and 3.
+The core is static, a liquid without inertia, or it is a moving core, a liquid that moves with the tide (`core = "inertial-liquid"`).
+Each case is 1 Love number, and there are 46 cases.
+Cases 1 to 32 have the static core, and give the tidal and the load Love number for degrees 2 and 3.
 They have the Maxwell or the Andrade law and 4 choices of viscosity and frequency, from 10⁻⁹ to 10⁻⁴ rad/s.
+One of these choices has viscosities of 10³⁰ Pa s, so its 4 cases with the Maxwell law (1 to 4) are elastic.
 Cases 33 to 46 have the moving core, the Maxwell law and the tide only, with frequencies from 10⁻⁵ to 5 × 10⁻⁴ rad/s.
-The solvers are `solid1d` and `solid1d-relax` for the first core, and `solid1d-relax` and `fluid1d-relax` for the second.
+`solid1d` and `solid1d-relax` compute all cases, and `fluid1d-relax`, which has no static core, those with the moving core.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same equations on its own grid.
 [Kamata (2023)](../reference/bibliography.md#Porous-tides) describes the program.
 
-**Why it matters.** At a period of 17 hours, the inertia terms change the real part of ``k`` by up to 0.2 % and the imaginary part by up to 0.5 %.
+**Why it matters.** At a period of 17 hours, the inertia terms change the real part of ``k`` by up to 0.21 % and the imaginary part by up to 0.42 %.
 They change ``k`` more at shorter periods.
 Close-in planets have such periods.
 
@@ -187,36 +206,38 @@ Close-in planets have such periods.
 </div>
 ```
 
-**How to read the plot.** The horizontal axis counts the 46 Love numbers in the order of the table.
+**How to read the plot.** The horizontal axis gives the case number, which is the row in `test/data/lntools_solid.csv`.
 The left panel gives the relative error of the real part and the right panel that of the imaginary part.
 Squares are `solid1d`, crosses `solid1d-relax` and circles `fluid1d-relax`.
-Each dotted line is a limit of the test: 10⁻⁶ for `solid1d` and 10⁻³ for the other 2 solvers.
-A point above its limit is a failed test.
-The right panel leaves out 4 elastic cases without an imaginary part.
+Each dotted line is a limit of the test, and a point above its limit is a failed test.
+The limit is 10⁻³ for the relaxation solvers and 10⁻⁶ for `solid1d`, or 3 × 10⁻⁵ in cases 37 to 40.
+The right panel leaves out the 4 elastic cases, which have no imaginary part.
 
-**Known limit.** With a moving core and a real compressibility of iron, LNTools finds no stable result for the slower tides.
-Its result then depends on its own error limit.
+**Known limit.** With a moving core, LNTools is less exact for slower tides.
+The difference from `solid1d` therefore grows from case 46 to case 37, as the frequency falls.
+With a bulk modulus of 800 GPa, a real compressibility of iron, the result for the slower tides depends on the error limit of LNTools.
 We ran 20 cases with a moving core, and the table has the 14 that are stable.
 The 6 others have a core bulk modulus of 800 GPa at 10⁻⁵, 5 × 10⁻⁵ and 10⁻⁴ rad/s.
+At these 3 frequencies, the moving core is checked only with a nearly incompressible core of 10⁶ GPa.
 
 ```@raw html
 <details><summary>Test details</summary>
 ```
 
 - Reference. 46 Love numbers of LNTools, stored with 9 digits in `test/data/lntools_solid.csv`, with viscosities (Pa s) of the 3 mantle layers from the core up. The program is the one of the page [Melt flow in a porous layer](porous.md).
-- Planet. The input file below gives the layers. The core has a bulk modulus of 800 GPa, or of 10⁶ GPa in 10 of the 14 cases with a moving core.
+- Planet. From the core up, outer radii of 3480, 5000, 5971 and 6371 km and densities of 10977, 5000, 4500 and 3300 kg/m³. The mantle layers have rigidities of 200, 140 and 60 GPa and bulk moduli of 450, 300 and 130 GPa. The core has a bulk modulus of 800 GPa, or of 10⁶ GPa in 10 of the 14 cases with a moving core.
 - Laws. Maxwell, and Andrade with an exponent of 0.3.
-- Tolerance. 10⁻⁶ for `solid1d`, and 10⁻³ for `solid1d-relax` and `fluid1d-relax` with steps of 100 m to 1 km. Both parts have the same limit, and an absolute difference of 10⁻¹⁴ also passes for the imaginary part.
-- Stability of LNTools. Between its error limits of 10⁻⁶ and 10⁻⁹, the 14 cases with a moving core in the table change by at most 0.021 %. In each of the 6 others, one of the 2 parts changes by 2 % or more, and in the worst case by a factor of 120.
+- Tolerance. 10⁻⁶ for `solid1d` (3 × 10⁻⁵ at 10⁻⁵ and 5 × 10⁻⁵ rad/s with the moving core), and 10⁻³ for `solid1d-relax` and `fluid1d-relax` with steps of 100 m to 1 km. Both parts have the same limit, and an absolute difference of 10⁻¹⁴ also passes for the imaginary part.
+- Stability of LNTools. Between its error limits of 10⁻⁶ and 10⁻⁹, the 14 cases with a moving core in the table change by at most 0.021 %. In each of the 6 others, one of the 2 parts changes by 2 % or more, and in the worst case by a factor of about 120.
 - Control. Without the inertia terms, both parts of `solid1d` must differ by more than 10⁻³ in 1 case.
 - Test id. `Love numbers of a compressible planet with inertia against LNTools`.
 - Command. `julia --project=. test/test_solid_references.jl`.
 - Plot. `python test/solid_plots.py`, which needs `proteus-mpl`.
 
-Each list in the file runs from the surface down.
+Save the block below as `model.txt`; each list in the file runs from the surface down.
 The run `prog_vargrid.exe model.txt TOL=1e-6 MIN_GRID=2001 MAX_GRID=400001` gives `Re[k] = 3.49339846E-01` and `Im[k] = -8.61370028E-03`.
 For the moving core, `cl_st` becomes `cl_dy`, with `TOL=1e-9` and `MIN_GRID=20001`.
-With a core bulk modulus of `1e6` this gives `Re[k] = 3.49658066E-01` and `Im[k] = -8.62760384E-03`.
+With a core bulk modulus of 10⁶ GPa (`1e6` in the file) this gives `Re[k] = 3.49658066E-01` and `Im[k] = -8.62760384E-03`.
 
 ```text
 4                               # Number of layers
@@ -234,12 +255,12 @@ cv, cv, cv, cl_st               # Viscoelastic mantle, static liquid
 </details>
 ```
 
-### Heat in each layer
+## Heat in each layer
 
 **Why this check exists.** The Love number gives the total heat, but not the depth at which it appears.
 A solver can have the right Love number and still put the heat in the wrong layer.
 
-**What it tests.** The planet is the one of the check above, with the core without inertia and degree 2.
+**What it tests.** The planet is the one of the check above, with the static core and degree 2.
 Its 3 mantle layers have very different viscosities, so their shares of the heat differ by up to a factor of 8000.
 Cases 1 to 3 have the Maxwell law and cases 4 to 6 the Andrade law, at 10⁻⁴, 10⁻⁶ and 10⁻⁹ rad/s.
 The solvers are `solid1d`, `solid1d-relax` and `fluid1d-relax`.
@@ -272,10 +293,11 @@ Each short line is LNTools and the cross on it is `solid1d-relax`.
 The right panel gives the relative errors: open symbols and crosses for the worst layer, faint symbols with a dotted line for the sum of the layers.
 A layer must stay below the dashed line and a sum below the dotted grey line.
 
-**Known limit.** The heat of `solid1d-relax` can differ from the work of its own Love number when a planet has many thin layers.
-We measured it on a rock mantle of 98 layers of 29 km, with a soft layer at the core, at 1.2 × 10⁻⁶ rad/s.
-With the default steps of 300 m to 3 km, the imaginary part of ``k`` is 2.0 % too small, while the total heat is right within 0.2 %.
-The error of ``k`` falls to 0.7 % with steps of 100 m to 1 km, and to 0.2 % with 30 m to 300 m.
+**Known limit.** The imaginary part of ``k`` of `solid1d-relax` is too small when the planet has thin layers.
+The grid of this solver starts half a step above the core and ends half a step below the surface, and its points do not lie on the layer boundaries.
+A mantle of 98 layers of 29 km with a soft layer at the core gives 2.0 % less than `solid1d` at the default steps of 300 m to 3 km, and 0.7 % less with steps of 100 m to 1 km.
+A solid shell of 170 km directly above the core, in layers of 21 km, gives 3.5 % to 11 % less at the default steps, and 0.9 % to 2.6 % less with 100 m to 1 km.
+The heat has a smaller error, so it is larger than the work of this ``k``.
 With `enforce_ec = true` the heat is scaled to the work, so it takes over the error of ``k``.
 `solid1d` with 1000 sublayers has no such difference: its heat and its work agree within 0.02 %.
 
@@ -294,7 +316,11 @@ With `enforce_ec = true` the heat is scaled to the work, so it takes over the er
 </details>
 ```
 
-### Limits of the comparison
+## Limits of the comparison
+
+The grid of `solid1d-relax` gives an absolute error of about 10⁻⁵ in the imaginary part of ``k`` for a nearly liquid body, whose imaginary part is itself small.
+In the uniform sphere with ``x`` up to 10⁻⁵ this error is 7 × 10⁻⁶ to 1.3 × 10⁻⁵ at steps of 100 m to 1 km, and up to 3 × 10⁻⁵ at the default steps of 300 m to 3 km.
+For ``x`` of 10⁻³ or more the error is below 0.03 % of the imaginary part at steps of 100 m to 1 km.
 
 These checks cover 1 depth profile of the heat, not the pattern of the heat over the surface.
 ALMA3 and LNTools have no melt in these cases; [Melt flow in a porous layer](porous.md) has cases with melt.

@@ -109,11 +109,11 @@ using Obliqua.constants: prec, precc
         κ = [complex(5e10, 2e8), complex(6e10, 1e8)]
         y = [(0.3i + 0.2im * j + k) * (i > 2 ? 1e6 : 1.0) for i in 1:6, k in 1:2, j in 1:2]
         ω = 1e-4
-        grid = define_spherical_grid(1.0, 2, 2)
+        grid = solid1d.common.define_spherical_grid(1.0, 2, 2)
         quad(F) = sum(sin.(grid.clats) .* F) * deg2rad(1.0)^2
         ϵ = zeros(ComplexF64, length(grid.clats), length(grid.lons), 6)
         function density(k, j)          # angular integrals at the outer face of sublayer k
-            compute_strain_ten!(ϵ, y[:, k, j], 2, r[k+1, j], 0.0, 0.0, μ[j], κ[j], grid)
+            solid1d.common.compute_strain_ten!(ϵ, y[:, k, j], 2, r[k+1, j], 0.0, 0.0, μ[j], κ[j], grid)
             tr = abs2.(sum(ϵ[:, :, 1:3], dims=3))
             shear = sum(abs2.(ϵ[:, :, 1:3]), dims=3) .+ 2sum(abs2.(ϵ[:, :, 4:6]), dims=3) .- tr ./ 3
             return quad(ω * imag(μ[j]) .* shear), quad(ω / 2 * imag(κ[j]) .* tr)

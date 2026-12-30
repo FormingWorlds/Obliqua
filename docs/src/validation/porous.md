@@ -1,14 +1,15 @@
 # Melt flow in a porous layer
 
-### What this page checks
+## What this page checks
 
 A tide can force melt through the spaces between solid grains.
 Friction then converts part of the tidal energy into heat.
 We compare the tidal response with a second program, the heat with a published figure and the permeability with 2 published laws.
 An error here would give a wrong Love number and a wrong heating profile.
 All checks use the same [layer inputs](../reference/rheology.md#Two-phase-layers) as the solvers.
+Each case says why it exists, what it tests, where the right answer comes from and how to read its plot.
 
-### Tidal response of a buried porous layer
+## Tidal response of a buried porous layer
 
 **Why this check exists.** In a porous layer the melt flows relative to the grains.
 That flow carries melt mass, which changes the gravity of the layer, and its friction turns tidal energy into heat.
@@ -108,7 +109,7 @@ This case gives `Re[k] = 3.67812473E-02` and `Im[k] = -3.96409508E-04` under `Ti
 </details>
 ```
 
-### Heat from melt flow at different mobilities
+## Heat from melt flow at different mobilities
 
 **Why this check exists.** The heat from melt flow is largest at one mobility.
 A wrong melt density in the flow equations changes the height of this peak.
@@ -116,6 +117,7 @@ A wrong melt density in the flow equations changes the height of this peak.
 **What it tests.** The model is a moon like Io with a 50 km porous layer beneath a 20 km solid lid.
 The porosity is 0.1 and both melt and grains have a density of 3300 kg/m³.
 The grains are elastic, so all heat comes from friction in the moving melt (Darcy heat).
+The mobility is the Darcy permeability divided by the melt viscosity, in m²/(Pa s).
 The solver `solid1d-mush-relax` gives the imaginary part of the tidal Love number ``k_2``.
 The heat in watts is ``-\frac{21}{2} \, \mathrm{Im}(k_2) \, (ωR)^5 e^2 / G``.
 This holds for a moon that always turns the same side to its planet, with a small eccentricity and no tilt of its axis.
@@ -123,6 +125,7 @@ Here ``ω`` is the orbital frequency in rad/s, ``R`` the radius in m, ``e`` the 
 The 6 curves combine 2 Biot coefficients ``α`` with 3 bulk moduli of the melt ``K_l``.
 The Biot coefficient sets how strongly the pressure in the melt acts on the rock.
 In a real rock it is at least as large as the porosity, so the 3 curves with a Biot coefficient of 0.01 only compare the 2 programs.
+Each peak must lie at the published mobility, and its height must differ from the published height by a known amount (see Known limit).
 
 **How we know the right answer.** Figure 4a of [Hay et al. (2025)](../reference/bibliography.md#Porous-tides) shows these curves.
 The authors published the values in a [data archive](https://doi.org/10.5281/zenodo.17048152).
@@ -130,9 +133,10 @@ The figure also has 2 curves for an incompressible melt, one for each Biot coeff
 Obliqua and Love.jl, the program of the authors, have a common origin.
 This case is therefore not independent and cannot find an error that both programs share.
 LNTools, used in the section above, is an independent program.
-ALMA3 ([Melini et al., 2022](../reference/bibliography.md#Viscoelastic-tides)) is another one, for layers without melt.
+The page [Solid layers](solid.md) compares layers without melt with 2 other programs.
 
 **Why it matters.** The peak is the largest heat that melt flow can supply in this layer.
+An error in it would give a wrong heating profile.
 
 ```@raw html
 <div class="display-light-only" style="width:100%">
@@ -152,25 +156,17 @@ ALMA3 ([Melini et al., 2022](../reference/bibliography.md#Viscoelastic-tides)) i
 ```
 
 **How to read the plot.** The left panel gives the heat in W against mobility in m²/(Pa s).
-Lines show Obliqua.
-Dots show every third value of the authors and the highest value of each curve.
+Lines show Obliqua: the line style gives the Biot coefficient and the colour the bulk modulus of the melt.
+Dots show every third value of the authors and the highest value of each curve; the curves away from the peaks are context.
 The right panel gives the difference of each Obliqua peak from the published height in percent.
 The short horizontal marks are the test range, 1 percentage point above and below the known difference of each peak.
-The test also asserts that the mobility of each peak agrees within 1 %.
-The curves away from the peaks are context.
+The test also asserts, without a mark, that the mobility of each peak agrees with the published one within 1 %.
 
 **Known limit.** The Obliqua peaks are 0.1 % to 11.8 % higher than the published peaks.
 Away from the peaks the difference reaches 24 %, where the heat is about 3700 times below the peak.
 
 The cause is a sign convention for the gravitational potential at the surface of the liquid core.
-Equations S4.6 and S5.15 in the supplement of the paper take the potential with opposite signs.
-Both programs use S4.6 in the mantle.
-With S4.6, the 3 potential terms at the core need a minus sign.
-The [core matrix](../reference/solid-phase.md) of Obliqua has these minus signs, and Love.jl uses the plus signs of S5.15.
-
-Two calculations show the effect.
-With plus signs, Obliqua gives the published peaks to 0.05 % but fails the comparison with LNTools above.
-With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 m²/(Pa s).
+Obliqua uses the signs that agree with LNTools, and the program of the authors uses the other signs (see Test details).
 
 ```@raw html
 <details><summary>Test details</summary>
@@ -184,6 +180,8 @@ With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 
 - Control. At the mobility of each published peak, a melt density multiplied by the porosity must give less than 80 % of the published height. Over the full curves, the highest value with this density is 1 % to 12 % of the published height.
 - Heat profile. At each published peak, the heat of all layers must agree with the work of the tide within 0.1 %. Each elastic layer must hold less than 0.3 % of this work. This is about the share of 1 solver cell, because the solver grid has no point at the layer boundary.
 - Melt viscosity. A viscosity of 10 Pa s with 10 times the permeability must give the same heat.
+- Peak mobility. The points are a factor of 1.58 apart. The peak is the top of a parabola through the largest heat and its 2 neighbours, all on logarithmic scales.
+- Sign convention. Equations S4.6 and S5.15 in the supplement of the paper take the potential with opposite signs. Both programs use S4.6 in the mantle. With S4.6, the 3 potential terms at the core need a minus sign. The [core matrix](../reference/solid-phase.md) of Obliqua has these minus signs, and Love.jl uses the plus signs of S5.15. Two calculations show the effect. With plus signs, Obliqua gives the published peaks to 0.05 % but fails the comparison with LNTools above. With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 m²/(Pa s).
 - Test id. `Darcy heat against the mobility of the melt`.
 - Command. `julia --project=. test/test_two_phase.jl`.
 
@@ -191,7 +189,7 @@ With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 
 </details>
 ```
 
-### Permeability from low porosity to pure melt
+## Permeability from low porosity to pure melt
 
 **Why this check exists.** The permeability sets how easily melt flows through the pores, so it scales the Darcy friction and the heat.
 It must follow the published laws for a packing of grains.
@@ -244,7 +242,7 @@ The differences at the reference points are too small to see on the logarithmic 
 </details>
 ```
 
-### Limits of the comparison
+## Limits of the comparison
 
 The LNTools comparison covers the buried layer in `solid1d-mush-relax` and in `fluid1d-relax` without a molten layer.
 The comparison with the published figure covers the buried layer in `solid1d-mush-relax`.
