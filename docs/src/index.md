@@ -1,13 +1,15 @@
 ```@raw html
     <div align="center">
     <h1>Obliqua</h1>
-    <p><i>A Julia package to calculate the tidal deformation (i.e., tidal Love numbers) of solid, partially-solid, and liquid planetary mantles and the associated volumetric tidal dissipation and global heating rates.</i></p>
+    <p><i>Obliqua calculates tidal Love numbers, local dissipation and total heating in solid, partially molten and liquid mantles.</i></p>
     <p>
         <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
         <a href="https://codecov.io/gh/FormingWorlds/Obliqua"><img src="https://codecov.io/gh/FormingWorlds/Obliqua/graph/badge.svg?token=wNmXt5ld7H" alt="Codecov"></a>
-        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-unit.json" alt="Unit Tests"></a>
-        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-integration.json" alt="Integration Tests"></a>
-        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-total.json" alt="Total Tests"></a>
+        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-unit.json" alt="Unit Tests"></a>
+        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-smoke.json" alt="Smoke Tests"></a>
+        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-integration.json" alt="Integration Tests"></a>
+        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-slow.json" alt="Slow Tests"></a>
+        <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-total.json" alt="Total Tests"></a>
     </p>
     <img src="https://capsule-render.vercel.app/api?type=waving&color=0:d31027,100:ea384d&height=90&section=header" width="100%"/>
     <!-- Moving the video above the header divider wave -->
@@ -23,7 +25,9 @@
 
 ### Documentation
 
-The documentation for Obliqua is hosted on the PROTEUS website. The documentation includes a user guide, installation instructions, and examples of how to use the package. Additionally, the documentation provides information on the underlying theory and algorithms used in Obliqua. The Obliqua package is designed to be used in conjunction with the PROTEUS simulation framework, and the documentation includes information on how to integrate Obliqua with PROTEUS.
+The guides explain how to [install Obliqua](@ref "Quick installation"), [choose a tidal model](@ref "Configuration file") and [interpret its results](@ref "Running and output").
+The tutorials calculate tidal deformation and heating for [the Moon](@ref "Zero-dimensional test case: The Moon") and [the Earth](@ref "One-dimensional test case: The Earth").
+[Testing and profiling](@ref) explains the four test tiers in the badges above.
 
 ```@raw html
     <p align="center">
@@ -66,7 +70,7 @@ The documentation for Obliqua is hosted on the PROTEUS website. The documentatio
     </td>
     <td width="33%" valign="top" style="border: 1px solid #30363d; border-radius: 8px; padding: 16px; text-align: left;">
     <h5 style="margin-top: 0; text-align: left;">🌍 Ready for science?</h5>
-    <p style="text-align: left;">Run full planet-mantle dissipation models integrated with PROTEUS.</p>
+    <p style="text-align: left;">Map tidal dissipation as a function of depth in the Earth.</p>
     <div style="margin-top: 16px; text-align: left;">
 
 ```
@@ -86,7 +90,8 @@ The documentation for Obliqua is hosted on the PROTEUS website. The documentatio
 
 ### Repository structure
 
-The repository structure is laid out below. The main components of the repository are the source code, documentation, tests, and examples. The source code is located in the `src/` directory, while the documentation is located in the `docs/` directory. The tests are located in the `test/` directory, and the examples are located in the `examples/` directory.
+The tree lists the main files in `src/`, the benchmarks in `bench/` and the tests in `test/`.
+See `res/` for input files, `examples/` for the notebook and `docs/` for the guides.
 
 ```@raw html
 <details>
@@ -140,18 +145,22 @@ Obliqua/
 │   ├── 📝 rules.md
 │   └── 📄 runbench.jl
 ├── 📂 examples/
-│   ├── 📝 Project.toml
 │   └── 📄 visualize_output.ipynb
 ├── 📂 docs/
 │   ├── 📂 src/
 │   ├── 📄 make.jl
 │   ├── 📄 results_page.jl
 │   └── 📝 Project.toml
-├── 📂 out/
 ├── 📂 res/
 │   ├── 📂 config
 │   └── 📂 interior_data
 ├── 📂 test/
+│   ├── 📂 data/
+│   │   ├── 📊 hay2025.csv
+│   │   └── 📊 lntools.csv
+│   ├── 📄 counts.jl
+│   ├── 📄 model_profiles.jl
+│   ├── 📄 porous_plots.py
 │   ├── 📄 recorder.jl
 │   ├── 📄 runcoverage.jl
 │   ├── 📄 runprofiler.jl
@@ -160,14 +169,19 @@ Obliqua/
 │   ├── 📄 test_common.jl
 │   ├── 📄 test_config.jl
 │   ├── 📄 test_constants.jl
+│   ├── 📄 test_counts.jl
 │   ├── 📄 test_driver.jl
 │   ├── 📄 test_fluid0d.jl
 │   ├── 📄 test_fluid1d_relax.jl
+│   ├── 📄 test_fluid_column.jl
+│   ├── 📄 test_fluid_heating.jl
 │   ├── 📄 test_gassmann.jl
 │   ├── 📄 test_hansen.jl
 │   ├── 📄 test_helper.jl
 │   ├── 📄 test_interfaces.jl
 │   ├── 📄 test_interior.jl
+│   ├── 📄 test_limited_profiles.jl
+│   ├── 📄 test_model_inputs.jl
 │   ├── 📄 test_mush_interfaces.jl
 │   ├── 📄 test_obliqua.jl
 │   ├── 📄 test_output.jl
@@ -177,6 +191,7 @@ Obliqua/
 │   ├── 📄 test_rheology.jl
 │   ├── 📄 test_segments.jl
 │   ├── 📄 test_setup.jl
+│   ├── 📄 test_smoke.jl
 │   ├── 📄 test_solid0d.jl
 │   ├── 📄 test_solid1d.jl
 │   ├── 📄 test_solid1d_equil_relax.jl
@@ -184,10 +199,14 @@ Obliqua/
 │   ├── 📄 test_solid1d_mush_relax.jl
 │   ├── 📄 test_solid1d_relax.jl
 │   ├── 📄 test_spectrum.jl
+│   ├── 📄 test_stacked_heating.jl
 │   ├── 📄 test_stacking.jl
+│   ├── 📄 test_tiers.jl
+│   ├── 📄 test_two_phase.jl
+│   ├── 📄 tiers.jl
+│   ├── 📝 coverage_floor.toml
 │   └── 📝 test.toml
 ├── 🚫 .gitignore
-├── 📦 package.json
 ├── 📝 README.md
 ├── 📝 LICENSE.txt
 ├── 📝 CODE_OF_CONDUCT.md
@@ -259,6 +278,6 @@ This software is available under the MIT license. Different components within th
 
 ### Integrations
 
-This project is being developed in close collaboration with the [PROTEUS](https://github.com/FormingWorlds/PROTEUS) similation framework. Obliqua can be used seamlessly within PROTEUS to model tidal dissipation and Love number evolution in planetary interiors.
+[PROTEUS](https://github.com/FormingWorlds/PROTEUS) uses Obliqua to calculate tidal dissipation and Love numbers as the planetary interior evolves.
 
-For detailed instructions on installing and using Obliqua in combination with PROTEUS, refer to the [installation guide](@ref "Quick installation") in the Obliqua documentation.
+To run Obliqua on its own, follow the [installation guide](@ref "Quick installation").

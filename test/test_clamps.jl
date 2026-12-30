@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the safeguards on the results: the finite check and the passivity clamp after the stacking (src/segments.jl)
 # and the rescaling of the heating to the tidal work (src/Obliqua.jl). The Love number cap is tested in test_obliqua.jl,
 # the non-negative heating in test_profile_coupling.jl.

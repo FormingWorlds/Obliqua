@@ -1,48 +1,63 @@
-# This job installs Love.jl and Fluid.jl, and runs tests 
-# This occurs when a PR to main is created
-
 name: Tests
-
-permissions:
-  actions: write
-  contents: read
-  pull-requests: write
 
 on:
   pull_request:
-    branches:
-        - master 
-        - main
+    branches: [main, master]
   push:
-      branches:
-        - master 
-        - main
+    branches: [main, master]
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
-
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 90 }}
+    env:
+      JULIA_CPU_TARGET: generic
+      JULIA_NUM_THREADS: 2
+      TEST_RESULTS: ${{ github.workspace }}/tests.json
+      TEST_SUITE: ${{ github.event_name == 'pull_request' && 'fast' || 'all' }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      # Setup Julia
-      - name: Set up Julia
-        uses: julia-actions/setup-julia@v2
+      - uses: actions/checkout@v4
         with:
-          version: '1.13'
+          fetch-depth: 0
 
-      # Installed and compiled packages of an earlier run
-      - uses: julia-actions/cache@v3
-
-      # Run tests
-      - name: Run test suite
+      - name: Read the coverage floor
         env:
-          TEST_RESULTS: ${{ github.workspace }}/tests.json
-          JULIA_NUM_THREADS: 2      # modes are solved on the Julia threads
-        run: julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test(coverage=true)'
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ -n "$BASE" ]]; then
+            git cat-file -e "$BASE^{commit}"
+            if git cat-file -e "$BASE:test/coverage_floor.toml" 2>/dev/null; then
+              git show "$BASE:test/coverage_floor.toml" > base-floor.toml
+            fi
+          elif git show-ref --verify --quiet refs/remotes/origin/badges; then
+            mkdir -p badges
+            git show origin/badges:coverage_floor.toml > badges/coverage_floor.toml
+          fi
 
-      # outcome of every testset, shown on the results page of the documentation
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.13.5'
+      - uses: julia-actions/cache@v3
+        with:
+          delete-old-caches: false
+
+      - name: Run tests
+        run: |
+          cp .github/ci-manifest.toml Manifest.toml
+          julia --project=. -e '
+            using Pkg
+            Pkg.is_manifest_current(pwd()) === true || error("Refresh .github/ci-manifest.toml for Project.toml")
+            Pkg.instantiate()
+          '
+          julia --project=. --code-coverage=user test/runtests.jl "$TEST_SUITE"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -50,57 +65,62 @@ jobs:
           path: tests.json
           retention-days: 90
 
-      # Run coverage
-      - name: Get coverage
+      - name: Check line coverage
         run: |
-          export CODECOV_TOKEN="${{ secrets.CODECOV_TOKEN }}"
-          julia --project test/runcoverage.jl
-          export total=$(cat coverage.total)
-          echo "total=$total" >> $GITHUB_ENV
+          julia --project=. test/runcoverage.jl
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v5
+      - uses: codecov/codecov-action@v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          slug: FormingWorlds/Obliqua
-        
-      - name: Publish test badges to gist
-        if: ${{(github.event_name == 'push') && (github.ref == 'refs/heads/main')}}
-        env:
-          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          files: coverage.info
+          disable_search: true
+          flags: ${{ github.event_name == 'pull_request' && 'unit-tests' || 'nightly' }}
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: test-badges
+          path: badges/
+          if-no-files-found: error
+
+  badges:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    concurrency: obliqua-badges
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-badges
+          path: ${{ runner.temp }}/counts
+      - name: Publish counts for the current main commit
         run: |
-          set -e
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          from urllib.request import Request, urlopen
-
-          gist_id = "ebf04f7a12a5b14edb8198927121d149"
-          token = os.environ.get("GIST_TOKEN", "").strip()
-          if not token:
-              raise RuntimeError("GIST_TOKEN is not set")
-
-          badge_files = ["tests-unit.json", "tests-integration.json", "tests-total.json"]
-          files = {}
-          for name in badge_files:
-              p = Path(".github/badges") / name
-              files[name] = {"content": p.read_text(encoding="utf-8")}
-
-          payload = json.dumps({"files": files}).encode("utf-8")
-          req = Request(
-              url=f"https://api.github.com/gists/{gist_id}",
-              data=payload,
-              method="PATCH",
-              headers={
-                  "Authorization": f"Bearer {token}",
-                  "Accept": "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  "Content-Type": "application/json",
-              },
-          )
-          with urlopen(req) as resp:
-              if resp.status != 200:
-                  raise RuntimeError(f"Failed to update gist, status={resp.status}")
+          main=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ "${main%%[[:space:]]*}" != "$GITHUB_SHA" ]]; then
+            exit 0
+          fi
+          if git show-ref --verify --quiet refs/remotes/origin/badges; then
+            git switch --detach origin/badges
+            python - <<'PY'
+          import os, pathlib, tomllib
+          current = pathlib.Path("coverage_floor.toml")
+          update = pathlib.Path(os.environ["RUNNER_TEMP"]) / "counts" / current
+          if tomllib.loads(update.read_text())["fail_under"] < tomllib.loads(current.read_text())["fail_under"]:
+              raise SystemExit("Coverage floor decreased")
           PY
+          else
+            git switch --orphan badges
+          fi
+          cp "$RUNNER_TEMP"/counts/{tests-*.json,coverage_floor.toml} .
+          git add tests-*.json coverage_floor.toml
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+              commit -m "Update test counts and coverage floor"
+            git push origin HEAD:refs/heads/badges
+          fi

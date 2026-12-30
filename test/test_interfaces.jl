@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the phase interfaces (src/interior.jl: Interface, interfaces_from_config, classify_layers) and of
 # get_layers on phase labels: the viscosity thresholds of earlier versions, other variables, and the error contract.
 

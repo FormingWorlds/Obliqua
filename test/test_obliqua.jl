@@ -1,3 +1,5 @@
+const TIER = :integration
+
 using Test
 using LinearAlgebra
 using Obliqua
