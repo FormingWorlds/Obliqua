@@ -70,14 +70,12 @@ end
     end
 
     @testset "spectrum against quadrature over the eccentric anomaly" begin
-        # independent route (no Kepler solve), at a moderate and a high eccentricity, across the peak and the tails
-        for (e, ss) in ((0.6, (-5, 1, 2, 7, 30)), (0.95, (-20, 2, 40, 200)))
-            for m in (0, 2)
-                s, X, _ = HN.hansen_spectrum(-3, m, e)
-                for sj in ss
-                    Xq = hansen_quad(-3, m, e, sj; N = 2^18)
-                    @test isapprox(X[findfirst(==(sj), s)], Xq; atol = 1e-12 * maximum(abs, X))
-                end
+        # independent route (no Kepler solve), across the peak and the tails
+        for (e, ss) in ((0.6, (-5, 1, 2, 7, 30)), (0.95, (-20, 2, 40, 200)), (0.99, (-12000, 2, 1000, 12000))), m in (0, 2)
+            s, X, _ = HN.hansen_spectrum(-3, m, e)
+            for sj in ss
+                Xq = hansen_quad(-3, m, e, sj; N = 2^18)
+                @test isapprox(X[findfirst(==(sj), s)], Xq; atol = 1e-12 * maximum(abs, X))
             end
         end
     end

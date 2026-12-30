@@ -9,24 +9,26 @@ using SpecialFunctions: gamma
     μ0, η, Δ, r = 5e10, 5e14, 0.5, 1e-3             # Pa, Pa s
     τ = η / μ0                                      # Maxwell time [s]
     ω = 10.0 .^ range(-8, 2; length=41)             # rad/s
-    spring, damper = fill(1 / μ0, 41), 1 ./ (1im .* ω .* η)
+    spring, damper = 1 / μ0, 1 ./ (1im .* ω .* η)
     kelvin = 1 ./ (μ0 / Δ .+ 1im .* ω .* r .* η)
-    for α in (0.2, 0.3, 0.4)
+    worst = zero(ω)                                 # largest relative error of a real or imaginary part
+    tables = map((0.3, 0.2, 0.4)) do α
         creep = gamma(1 + α) / μ0 .* (1im .* ω .* τ) .^ -α
         columns = map(("maxwell"         => spring .+ damper,
                        "andrade"         => spring .+ damper .+ creep,
                        "burgers"         => spring .+ damper .+ kelvin,
                        "sundberg-cooper" => spring .+ damper .+ kelvin .+ creep)) do (law, compliance)
             own = Obliqua.complex_modulus(ω, complex([μ0]), [η]; material=law, α, Δ, ηK_ratio=r)[1, :]
-            @testset "$law, α = $α" begin
-                for part in (real, imag)
-                    @test all(isapprox.(part.(own), part.(1 ./ compliance); rtol=1e-12))
-                end
+            reference = 1 ./ compliance
+            for part in (real, imag)
+                error = abs.(part.(own) ./ part.(reference) .- 1)
+                @testset "$law, α = $α, $part" begin @test all(error .< 1e-12) end
+                worst .= max.(worst, error)
             end
-            [real(1 ./ compliance) imag(1 ./ compliance) real(own) imag(own)] ./ μ0
+            [real(reference) imag(reference) real(own) imag(own)] ./ μ0
         end
-        if α == 0.3 && haskey(ENV, "OBLIQUA_PLOT_DIR")                                  # for material_plots.py
-            writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [ω .* τ columns...], ',')
-        end
+        hcat(columns...)
     end
+    haskey(ENV, "OBLIQUA_PLOT_DIR") &&              # for material_plots.py, the laws with α = 0.3
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [ω .* τ first(tables) worst], ',')
 end

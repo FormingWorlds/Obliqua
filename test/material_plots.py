@@ -14,20 +14,17 @@ LAWS = ("Maxwell", "Andrade", "Burgers", "Sundberg-Cooper")
 def rheology(rows):
     """Plot the imaginary part of the modulus of 4 laws against the frequency, and the largest relative error.
 
-    The columns are the frequency times the Maxwell time, then for each law the real and imaginary parts from the sum of
-    compliances and from the code, divided by the rigid modulus.
+    The columns are the frequency times the Maxwell time, for each law the real and imaginary parts from the sum of
+    compliances and from the code, divided by the rigid modulus, and the largest relative error of a part.
     """
     fig, axes = panels()
-    x = rows[:, 0]
-    errors = []
+    x, error = rows[:, 0], rows[:, -1]
+    # each law has 4 columns, the imaginary parts are the second and the fourth
+    reference, own = rows[:, 2:-1:4], rows[:, 4:-1:4]
     for i, law in enumerate(LAWS):
-        reference, own = (
-            rows[:, j] + 1j * rows[:, j + 1] for j in (4 * i + 1, 4 * i + 3)
-        )
-        axes[0].loglog(x, reference.imag, color=f"C{i}", label=law)
-        axes[0].plot(x[::4], own.imag[::4], "x", color=f"C{i}")
-        errors.append(relative_error(own, reference))
-    axes[1].loglog(x, np.max(errors, axis=0), ".", color="0.5", label="Largest error")
+        axes[0].loglog(x, reference[:, i], color=f"C{i}", label=law)
+        axes[0].plot(x[::4], own[::4, i], "x", color=f"C{i}")
+    axes[1].loglog(x, error, ".", color="0.5", label="Largest error")
     axes[1].axhline(1e-12, color="0.5", ls=":", label="Test limit")
     axes[0].set(ylabel="Im μ / rigid modulus", ylim=(1e-7, 2))
     axes[1].set(ylabel="Relative error", ylim=(5e-18, 1e-11))
@@ -68,7 +65,7 @@ RHEOLOGY = (
     (
         "rheology",
         rheology,
-        (41, 17),
+        (41, 18),
         "Viscoelastic laws against the sum of compliances",
     ),
 )

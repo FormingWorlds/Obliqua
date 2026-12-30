@@ -11,11 +11,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from porous_plots import check_legend
+from porous_plots import OUT, ROOT, check_legend
 from proteus_mpl.validation import save
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs/src/assets/validation"
 RADIUS = 6371e3  # m
 
 
@@ -81,21 +79,21 @@ def ocean_porous(rows):
     LNTools and from `fluid1d-relax`.
     """
     fig, axes = panels()
-    porosity, mobility, omega = rows[:, :3].T
+    porosity, mobility, omega, re_ref, im_ref, re_own, im_own = rows.T
     for i, w in enumerate(np.unique(omega)):
         for phi, style in ((0.1, "--"), (0.3, "-")):
             pick = (omega == w) & (porosity == phi)
             label = f"{w * 1e4:.1f} × 10⁻⁴ rad/s" if phi == 0.3 else None
             axes[0].loglog(
-                mobility[pick], -rows[pick, 6], style, color=f"C{i}", label=label
+                mobility[pick], -im_own[pick], style, color=f"C{i}", label=label
             )
-            axes[0].plot(mobility[pick], -rows[pick, 4], "o", mfc="none", color=f"C{i}")
-    for part, (name, limit) in enumerate(
-        (("Real part", 1e-3), ("Imaginary part", 2e-2))
+            axes[0].plot(mobility[pick], -im_ref[pick], "o", mfc="none", color=f"C{i}")
+    for own, reference, name, marker, limit, color in (
+        (re_own, re_ref, "Real part", "s", 1e-3, "C3"),
+        (im_own, im_ref, "Imaginary part", "x", 2e-2, "C4"),
     ):
-        error = relative_error(rows[:, 5 + part], rows[:, 3 + part])
-        color = f"C{3 + part}"
-        axes[1].loglog(mobility, error, "sx"[part], mfc="none", color=color, label=name)
+        error = relative_error(own, reference)
+        axes[1].loglog(mobility, error, marker, mfc="none", color=color, label=name)
         axes[1].axhline(limit, color=color, ls=":", label=f"Limit, {name.lower()}")
     axes[0].set_ylabel("Minus imaginary part of k")
     axes[1].set(ylabel="Relative error", ylim=(1e-8, 1e-1))
@@ -114,8 +112,8 @@ def thin_ocean(rows):
     fig, axes = panels()
     depth, _, _, omega, drag, reference, shallow, column = rows.T
     deep = depth > 3e4
-    height, gravity, xi = rows[deep][0, :3]
-    w0_squared = 6 * gravity * height / RADIUS**2
+    H, gravity, xi = rows[deep][0, :3]
+    w0_squared = 6 * gravity * H / RADIUS**2
     resonance = np.sqrt((1 - xi) * w0_squared)
     for i, rate in enumerate(np.unique(drag)):
         pick = deep & (drag == rate)
@@ -139,22 +137,20 @@ def thin_ocean(rows):
     return fig
 
 
-def render(test_file, figures, command, folder=None):
+def render(test_file, figures, command):
     """Run the Julia file `test_file` and draw the light and dark plots from the CSV files that it stores.
 
-    `figures` has the name, function, shape of the table and test id of each plot. With `folder`, the tables of an
-    earlier run in this folder are used.
+    `figures` has the name, function, shape of the table and test id of each plot.
     """
     with tempfile.TemporaryDirectory() as work:
-        if folder is None:
-            subprocess.run(
-                ["julia", "--project=.", f"test/{test_file}"],
-                cwd=ROOT,
-                env=dict(os.environ, OBLIQUA_PLOT_DIR=work),
-                check=True,
-            )
+        subprocess.run(
+            ["julia", "--project=.", f"test/{test_file}"],
+            cwd=ROOT,
+            env=dict(os.environ, OBLIQUA_PLOT_DIR=work),
+            check=True,
+        )
         for name, draw, shape, test in figures:
-            rows = np.loadtxt(Path(folder or work) / f"{name}.csv", delimiter=",")
+            rows = np.loadtxt(Path(work) / f"{name}.csv", delimiter=",")
             assert rows.shape == shape, (name, rows.shape)
             for path in save(
                 lambda: draw(rows), name, OUT, test_id=test, command=command
