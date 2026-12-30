@@ -291,6 +291,22 @@ using Obliqua.solid1d.common
         end
     end
 
+    @testset "heating of a uniform expansion" begin
+        # The displacement A r along r without shear stress: tr ε = 3A in every cell, whatever its size, and no shear heat.
+        r = [1e3, 3e3, 4e3, 9e3]; x = (r[1:3] .+ r[2:4]) ./ 2; A = 1e-7; ω = 1e-4
+        μ, K = fill(5e10 + 1e9im, 3), fill(1e11 + 2e9im, 3)
+        y = zeros(ComplexF64, 8, 3); y[1, :] = A .* x; y[3, :] = 3A .* K
+        # solid cells and, with a permeability but no melt or with melt that cannot move, cells without Darcy flow
+        two_phase = (zeros(3), zeros(3), μ, K, ω, zeros(3), fill(1e9, 3), K, zeros(3), ones(3), [0., 0., .1], [0., 1e-9, 0.], 2)
+        for heat in (get_heating_profile(y, r, μ, K, 2, ω), get_heating_profile(y, r, two_phase...))
+            @test heat[2] ≈ fill(ω / 2 * 2e9 * (3A)^2 / 4π, 3) rtol=1e-12
+            @test all(abs.(heat[1]) .< 1e-12 .* heat[2])
+        end
+        @test get_heating_profile(y, r, two_phase...)[3] == zeros(3)
+        grid = define_spherical_grid(20.0, 2, 2)
+        @test all(iszero, get_heating_map(y, r, two_phase..., grid)[3])
+    end
+
     @testset "shell_average" begin
         @test shell_average(fill(4π, 3), [1.0, 1.1, 1.5, 2.0]) ≈ 1       # uniform heating, uneven sublayers
         @test shell_average([4π], [1.0, 2.0]) ≈ 1
