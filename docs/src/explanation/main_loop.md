@@ -58,7 +58,7 @@ The two terms measure what a mode adds to the tide:
   $H_k \propto \sigma_k\,(-\mathrm{Im}[k_n(\sigma_k)])\,X_k^2$ with
   $\sigma_k = m\Omega - k\,n_\mathrm{orb}$. The Love number is not known
   before the solve, so the weight assumes a frequency-independent phase
-  lag (constant $\mathrm{Im}[k_n]$). Then $H_k \propto |\sigma_k| X_k^2$,
+  lag (constant $|\mathrm{Im}[k_n]|$). Then $H_k \propto |\sigma_k| X_k^2$,
   and in the tails of the spectrum ($|k|\,n_\mathrm{orb} \gg m\Omega$)
   $|\sigma_k| \propto |k|$. The spin rate is left out, so the range
   depends only on $e$, $n$ and $m$.
@@ -90,14 +90,14 @@ For testing convenience Obliqua includes three modes: "full",
 "adaptive" and "legacy" (LovePy-compatible). In principle, one should use "full" to test the tidal
 calculation over a large range of forcing frequencies, and use
 "adaptive" when using Obliqua with a PROTEUS-like framework. The former
-will determine the planet response to all relevant forcing frequencies
+will determine the planet response over the configured range of forcing periods
 and assumes $k = 1$ for every forcing frequency, while the latter only
 calculates the response at the exact forcing frequencies excited by the
 specific orbital configuration using $K$.
 
 ### Forcing frequency
 
-The forcing frequencies $\sigma$ are simply obtained for every order $m$
+In the adaptive spectrum, the forcing frequencies $\sigma$ are simply obtained for every order $m$
 and harmonic $k$ as 
 
 ```math
@@ -115,7 +115,7 @@ and a purely elastic option, chosen separately for shear (`material_mu`)
 and bulk (`material_k`). Andrade adds transient creep with exponent
 $\alpha$ to the Maxwell body; Burgers adds a Kelvin-Voigt element with
 compliance $\Delta/\mu$ and viscosity $\eta_K$, which gives a relaxed
-plateau $\mu/(1+\Delta)$ and a peak of the loss compliance at
+plateau $\mu/(1+\Delta)$ and a peak of the loss compliance of this element at
 $\sigma = \mu/(\Delta\eta_K)$; Sundberg-Cooper has both. For example,
 the Andrade modulus is
 
@@ -175,7 +175,7 @@ quantity:
 ```
 
 A layer strictly on the upper side of an interface (smaller viscosity; larger porosity, permeability or radius)
-belongs to its upper phase, strictly on the other side to its lower phase; a layer is solid if it lies below an
+lies above it, strictly on the other side below it; a layer is solid if it lies below an
 interface whose lower phase is solid, else fluid if it lies above one whose upper phase is fluid, else mush. The list
 is required, unless the configuration sets the older keys `visc_sus` and `visc_lus`; the example configurations set solid | mush and mush | fluid at two viscosities. The labels are per layer
 and need not be contiguous; the whole-column models (`fluid1d-relax`, Veitchii) classify the column themselves

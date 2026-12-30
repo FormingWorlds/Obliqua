@@ -135,7 +135,7 @@ version = "1.0"
 
 Create it in the `res/config` directory of the Obliqua package and name it `moon_config.toml`. Key parameters to note are the `module_solid`, `module_mushy`, and `module_fluid` parameters, which specify the tidal model to use for the solid, mushy, and fluid layers, respectively. In this case, we are using the `solid0d` model for the solid layer and the `fluid0d` model for the fluid layer. The mushy layer is not used in this test case. We are also using the `andrade` rheological model for both the shear and bulk moduli. For the full spectrum, we are using 100 probe forcing periods, which are logarithmically spaced between 10⁻⁸ and 10⁴ kyr. 
 
-Note that many of the parameters in the configuration file are not used in this test case. `Obliqua.run_tides` only needs a parameter that the configured models, spectrum, materials or core read, and it names every missing one in its error message.
+Note that many of the parameters in the configuration file are not used in this test case. Besides the general and output keys, `Obliqua.run_tides` only needs the parameters that the configured models, spectrum, materials or core read, and its error message names the missing ones.
 
 ### Running the test case
 

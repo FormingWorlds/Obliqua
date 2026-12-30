@@ -87,17 +87,16 @@ returned by the black box tides models. The global heating follows from
 
 $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 
-Finally, in every spectrum case, the heating rates can be integrated
-across the forcing frequency domain 
+Finally, in every spectrum case, the heating rates are summed
+over the modes 
 
-$$H(r) = \int H(r, \sigma) d\sigma$$
+$$H(r) = \sum_{(n,m,k)} H(r, \sigma)$$
 
 and 
 
-$$H = \int H(\sigma) d\sigma$$ 
+$$H = \sum_{(n,m,k)} H(\sigma)$$ 
 
-(note the integral is actually just a
-sum, given the discrete finite set of forcing frequencies.) The
+The
 resulting heating profile and global heating rates can be (and should
 be!) compared through integration of the radial heating profile. They
 should match for any surface load Lovenumber $k'_n(\sigma)$: the
@@ -105,7 +104,8 @@ heating of a loaded solid segment and of all segments above it is scaled
 such that its volume integral is the tidal work of the combined
 Lovenumber. With `enforce_ec = true`, `run_tides` stops if the two rates
 differ by more than a fraction of $10^{-10}$. With `enforce_ec = false`,
-a difference from the numerical error of the tidal models can remain.
+a difference from the numerical error of the tidal models, or from the
+`dynamic_interp` profile of `fluid1d`, can remain.
 For coupling to orbital dynamics we also return
 the tidal Lovenumbers $k_n(\sigma)$ and corresponding forcing
 frequencies $\sigma$.

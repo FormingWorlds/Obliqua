@@ -62,7 +62,7 @@ Each material array contains ``N`` layer values.
 | `perm` | Darcy permeability | m² |
 | `cfg` | Configuration from `Obliqua.open_config` | |
 
-Every model reads `omega`, `axial`, `ecc`, `sma`, `S_mass` and `cfg`.
+`run_tides` needs `omega`, `axial`, `ecc`, `sma`, `S_mass` and `cfg` for every model.
 The table below shows which profiles each model reads when it is the only model configured, with a viscoelastic rheology (`material_mu` and `material_k` not elastic).
 A model ignores the profiles without a mark, so they may hold zeros.
 If `solid1d-mush`, `solid1d-mush-relax` or `fluid1d-relax` is configured for any phase, every layer, also of another model, must follow the [input rules](../reference/rheology.md#Input-rules) of the two-phase models, for example a positive `rho_liq` and `bulk_liq`.
@@ -81,10 +81,10 @@ end
 Markdown.parse(join(rows, "\n"))
 ```
 
-- Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, so a model that reads `bulk_visc` then reads `phi` too.
+- Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, with `phi` set to zero below `porosity_thresh`, so a model that reads `bulk_visc` then reads `phi` too.
 - An interface in `[[orbit.obliqua.interfaces]]` on viscosity, porosity or permeability reads that profile to sort the layers into phases, whatever the model.
 - `solid1d-equil-relax` gives the fully relaxed (equilibrium) tide, so it reads no modulus or viscosity.
-- `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`, and for `fluid1d` also the melt viscosity `visc_l`. With `sigma_R_prf = "dynamic_interp"`, `fluid1d` reads `visc` too, to place the drag heating.
+- `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`. The marks of `fluid1d` hold for every `sigma_R_prf` but `"dynamic_interp"`: with it, `fluid1d` also compares `visc` with the melt viscosity `visc_l`, to place the drag heating.
 - `interp` reads no viscosity, modulus or melt profile: it spreads the heating at the boundaries of its neighbouring segments over its own layers.
 
 The table comes from `Obliqua.MODEL_INPUTS`, and `test/test_model_inputs.jl` checks it: a 10 % change in a marked profile changes the output, and NaN in all the others leaves it bit-identical.

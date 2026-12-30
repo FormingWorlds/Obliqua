@@ -62,11 +62,11 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `store_3D` | bool | Store the heating maps over colatitude and longitude of each layer and mode. Generates large output files; if `false`, their integrals over the sphere are stored instead. |
-| `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 Hz); does not affect the Love numbers. |
-| `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes keep the default scales. Do not combine with BigFloat precision. |
+| `store_3D` | bool | Store the heating maps over colatitude and longitude of each layer and mode. Generates large output files; if `false`, their integrals over the sphere are stored instead. `solid0d`, `solid1d`, `solid1d-mush`, `fluid0d` and `interp` give no maps, and their layers hold zeros. The radial heating profile is stored in every case. |
+| `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 rad/s). Of the Love numbers, only that of an `interp` segment can change, as it follows from the heating next to it. |
+| `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes and `solid1d-equil-relax` keep the default scales. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
-| `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n. The heating is rescaled to the tidal work of the clamped Love number, also with `enforce_ec = false`. Exception: `veitchii`, and `fluid1d-relax` with `tables = true`, rescale it only with `enforce_ec = true`. |
+| `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n. The heating is scaled by the same factor as Im(k2), also with `enforce_ec = false`. Exception: `veitchii`, and `fluid1d-relax` with `tables = true`, rescale it only with `enforce_ec = true`. |
 
 #### Rheology and Viscosity
 
@@ -74,10 +74,10 @@ See [Rheology](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `min_frac` | float | Minimal segment thickness, as a fraction of the mantle thickness [dimensionless]. Thinner segments at the CMB, at the surface or sandwiched between two segments of the same phase are merged into their neighbours; a liquid layer at the surface is never merged and always stays a fluid segment. |
+| `min_frac` | float | Minimal segment thickness, as a fraction of the mantle thickness [dimensionless]. Thinner segments sandwiched between two segments of the same phase are merged into them, and thinner segments at the CMB or at the surface into a neighbour that is thick enough itself; a liquid layer at the surface is never merged and always stays a fluid segment. |
 | `visc_l` | float | Pure liquid viscosity [Pa s]. |
 | `material_mu` | str | Rheology of the complex shear modulus: `"elastic"` (or `"none"`), `"maxwell"`, `"andrade"`, `"burgers"`, `"sundberg-cooper"`, `"voigt"` or `"newton"`. See [Rheology](@ref). |
-| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) to the drained frame modulus. |
+| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. If a two-phase solver (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) is configured for any phase, it applies to the drained frame modulus, and the bulk modulus is elastic in every layer. Otherwise it applies to the bulk modulus. |
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
@@ -93,8 +93,8 @@ See [Forcing Frequency](@ref) for the underlying model.
 | `m` | array | Tidal harmonic(s) of the true anomaly (e.g. $m=2$ semidiurnal, $m=1$ diurnal). |
 | `spectrum` | str | Frequency sampling strategy: `"full"` samples the whole k2 spectrum, `"adaptive"` samples only the region of interest, `"legacy"` reproduces the original LovePy module (hardcoded low-eccentricity, spin-synchronous $(n,m,k) = (2,0,1),(2,2,1),(2,2,3)$ triplet evaluated at a single forcing frequency $\omega$). `"legacy"` overrides `n`, `m`, `s_min`, and `s_max`. |
 | `N_sigma` | int | Number of probe frequencies to evaluate k2 at (used when `spectrum = "full"`). |
-| `p_min` | float | Minimum period for orbital and axial frequencies [$\log_{10}$ kyr]. |
-| `p_max` | float | Maximum period for orbital and axial frequencies [$\log_{10}$ kyr]. |
+| `p_min` | float | Shortest forcing period of `spectrum = "full"` [$\log_{10}$ kyr]. |
+| `p_max` | float | Longest forcing period of `spectrum = "full"` [$\log_{10}$ kyr]. |
 | `s_min` | int or `"none"` | Minimum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `s_max` | int or `"none"` | Maximum tidal mode (Fourier index in mean anomaly). `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `hansen_tail_tol` | float | Optional, default `1e-6`. Adaptive spectrum: the automatic mode range is the smallest one that leaves less than this fraction of the total weight $\sum_s (1 + \lvert s \rvert) X_s^2$ outside on each side ($X_s$ the Hansen coefficient of mode $s$). Smaller values give a wider range. Valid for any eccentricity below 1. |
@@ -181,10 +181,10 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `ncalc` | int | Number of sublayers for `solid1d` solvers using the shooting method. |
-| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
-| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
-| `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
+| `ncalc` | int | Approximate number of sublayers for `solid1d` solvers using the shooting method. |
+| `dr_min` | int | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_max` | int | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). Modes of zero frequency and `solid1d-equil-relax` need `"liquid"`. |
 | `core_props` | str | Source of the core density, shear modulus and bulk modulus: `[struct]` (`"core"`) or the lowest mantle layer (`"mantle"`). |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
@@ -209,9 +209,9 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `sigma_R` | float | Rayleigh drag rate at the interface [s^-1]. |
+| `sigma_R` | float | Rayleigh drag rate at the interface; for `fluid1d-relax` in all of the dragged fluid [s^-1]. |
 | `sigma_R_inf` | float | Rayleigh drag rate in the bulk (pure) fluid [s^-1]. |
-| `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"`. See [Liquid-Phase](@ref) for the physical meaning of each. |
+| `sigma_R_prf` | str | Vertical profile of the drag heating: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"`. See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
 | `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`, `veitchii`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |

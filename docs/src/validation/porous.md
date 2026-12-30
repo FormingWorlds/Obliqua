@@ -54,7 +54,7 @@ A comparison of 2 heat estimates from the same model can miss an error in a shar
 The top panels show the real part and minus the imaginary part of the Love number for the 24 cases with a Biot coefficient of 0.99 and a melt modulus of 1 GPa.
 Circles are LNTools and lines are `solid1d-mush-relax`; the colour gives the melt density and the line style the porosity.
 `fluid1d-relax` differs from these lines by less than 0.04 % and is not drawn.
-The bottom panels give the largest relative error of each solver over all 72 cases at each mobility.
+The bottom panels give the largest relative error of each solver over the 18 cases at each mobility.
 The short horizontal marks are the limits, and all points must lie below them.
 The 3 % limit at the largest mobility is a test criterion for two models with different inertia terms.
 It gives no estimate of the error in a planet.

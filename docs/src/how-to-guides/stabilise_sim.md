@@ -15,7 +15,7 @@ The additional complexity of the poroviscoelastic model can also lead to converg
 
 ### The equilibrium tide
 
-As the forcing frequency approaches zero, the tidal response transitions to the equilibrium tide. In this regime, the tidal response is dominated by the hydrostatic response of the interior. generally, this leads to the `solid1d*` models becoming singular, regardless of the solving scheme used. In this case, we recommend using the `solid1d-equil-relax` model, which is specifically designed to handle the equilibrium tide. Currently, Obliqua automatically switches to this model when the forcing frequency is below a threshold of `1e-18`, the inverse of the Hubble time. 
+As the forcing frequency approaches zero, the tidal response transitions to the equilibrium tide. In this regime, the tidal response is dominated by the hydrostatic response of the interior. generally, this leads to the `solid1d*` models becoming singular, regardless of the solving scheme used. In this case, we recommend using the `solid1d-equil-relax` model, which is specifically designed to handle the equilibrium tide. Currently, Obliqua automatically switches to this model when the absolute forcing frequency is below a threshold of `1e-18` rad/s, about half the inverse of the Hubble time. 
 
 ### Radial resolution
 
@@ -27,4 +27,4 @@ When modeling the fluid response through the solid formalisms, the motion matrix
 
 ### Extremely low forcing frequencies
 
-Additionally, at low forcing frequencies, where the overall tidal dissipation rates become negligible, the tidal response can become numerically unstable. In this case, we recommend setting `orbit.obliqua.enforce_ec = true` in the configuration file. This enforces energy conservation in the tidal response calculations, which improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 s⁻¹). Note that this does not affect the Love numbers. This merely acts to clean up the already insiginficant part of the parameter space. As such, one may also consider disabling tides completely in this regime.
+Additionally, at low forcing frequencies, where the overall tidal dissipation rates become negligible, the tidal response can become numerically unstable. In this case, we recommend setting `orbit.obliqua.enforce_ec = true` in the configuration file. This enforces energy conservation in the tidal response calculations, which improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 s⁻¹). Note that this does not affect the Love numbers, except that of an `interp` segment, which follows from the heating next to it. This merely acts to clean up the already insiginficant part of the parameter space. As such, one may also consider disabling tides completely in this regime.

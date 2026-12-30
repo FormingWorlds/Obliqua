@@ -28,7 +28,7 @@ These define metadata and output behavior.
 
 ### Execution Parameters
 
-This block controls output and logging.
+This block controls output.
 
 ```@raw html
 <p class="class-header"><span class="class-label">config</span> <span class="class-name">[params.out]</span></p>
@@ -70,9 +70,9 @@ Controls the tidal response model.
 | `optimize_scales` | bool | Boolean flag to optimize scaling factors for numerical stability. |
 | `solid_shell` | bool | Boolean flag to add an infinitesimal solid shell around the core to couple y2 and y4 in fluid mantles. |
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
-| `min_frac` | float | Minimum segment thickness, as a fraction of the mantle thickness. Thinner segments are merged into their neighbours. |
+| `min_frac` | float | Minimum segment thickness, as a fraction of the mantle thickness. The [configuration reference](@ref "Configuration") gives the thinner segments that are merged into their neighbours. |
 | `visc_l` | float | Liquid viscosity. |
-| `interfaces` | array of tables | Required. Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. the solid-mush and mush-fluid viscosities; see the configuration reference. |
+| `interfaces` | array of tables | Required, unless the older keys `visc_sus` and `visc_lus` are set. Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. the solid-mush and mush-fluid viscosities; see the configuration reference. |
 | `n` | array | Radial dependence exponent in $(r/a)^n$. |
 | `m` | array | Tidal harmonic (e.g., $m=2$ for semidiurnal tides). |
 | `spectrum` | str | Frequency sampling strategy (`"full"`, `"adaptive"`, or `"legacy"`). |
@@ -82,7 +82,7 @@ Controls the tidal response model.
 | `s_min` | int or `"none"` | Minimum Fourier mode. `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `s_max` | int or `"none"` | Maximum Fourier mode. `"none"` selects it from the Hansen spectrum (`hansen_tail_tol`). |
 | `material_mu` | str | Rheology of the complex shear modulus: `"elastic"` (or `"none"`), `"maxwell"`, `"andrade"`, `"burgers"`, `"sundberg-cooper"`, `"voigt"` or `"newton"`. See [Rheology](@ref). |
-| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) to the drained frame modulus. |
+| `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. If a two-phase solver (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) is configured for any phase, it applies to the drained frame modulus, and the bulk modulus is elastic in every layer. Otherwise it applies to the bulk modulus. |
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
@@ -108,10 +108,10 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `ncalc` | int | Number of radial layers (shooting method). |
+| `ncalc` | int | Approximate number of radial sublayers (shooting method). |
 | `dr_min` | int | Minimum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `dr_max` | int | Maximum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
-| `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). |
+| `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). Modes of zero frequency need `"liquid"`. |
 | `core_props` | str | Source of the core density, shear modulus and bulk modulus: `[struct]` (`"core"`) or the lowest mantle layer (`"mantle"`). |
 | `inertial_terms` | bool | Boolean flag to include inertial terms in the motion matrix. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
@@ -135,9 +135,9 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `sigma_R` | float | Rayleigh drag at the interface. |
+| `sigma_R` | float | Rayleigh drag at the interface; for `fluid1d-relax` in all of the dragged fluid. |
 | `sigma_R_inf` | float | Drag in the bulk fluid. |
-| `sigma_R_prf` | str | Vertical drag profile (`"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`). |
+| `sigma_R_prf` | str | Vertical profile of the drag heating (`"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`). |
 | `H_R` | float | Scale height [m]. |
 | `efficiency` | float | Drag efficiency factor. |
 

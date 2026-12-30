@@ -18,7 +18,7 @@ For a given degree $n$, the boundary conditions for the state vector components 
 
 No $y_5$ term appears in the third row: in Obliqua's convention $y_6$ is already Takeuchi & Saito's (1972) combined "potential stress" variable, whose own radial equation has no coupling back to $y_5$, so the surface condition is a direct statement about $y_6(R)$ alone (see [Solid-Phase](@ref) for the underlying motion matrix).
 
-By expressing a surface mass load $\zeta_n$ as an equivalent external potential $U'$, where $\zeta_n = \frac{2n + 1}{4 \pi R^2} U'_n$ (a potential $\frac{G}{R} U'_n$), the system simplifies to:
+By expressing a surface mass load $\zeta_n$ with an equivalent load mass $U'$, where $\zeta_n = \frac{2n + 1}{4 \pi R^2} U'_n$ (a potential $\frac{G}{R} U'_n$), the system simplifies to:
 
 $$\begin{aligned}
 y_{3}(R)   &= - \frac{(2n + 1)g_e}{4 \pi G R} \left[\frac{G}{R} U'_n \right] - P_n \\
@@ -26,7 +26,7 @@ y_{4}(R)   &= \tau_n \\
 y_{6}(R)   &= \frac{2n+1}{R} \left(U_n + \left[\frac{G}{R} U'_n \right] \right)
 \end{aligned}$$ 
 
-Obliqua's `get_surface_bc!` (`src/common.jl`) uses these expressions with $(U,U',\tau,P)$ as $0$/$1$ selector flags, which for the load case gives $y_3(R) = -(2n+1)g(R)/(4\pi R^2)$ and $y_6(R) = (2n+1)G/R^2$ — see [Solid-Phase - solid1d](@ref) for the concrete tidal/load values the code actually produces.
+Obliqua's `get_surface_bc!` (`src/common.jl`) uses these expressions with $(U,U',\tau,P)$ as $0$/$1$ selector flags, which for the load case gives $y_3(R) = -(2n+1)g(R)/(4\pi R^2)$ and $y_6(R) = (2n+1)G/R^2$ ($G = 1$ in the default scaled units of the solver) — see [Solid-Phase - solid1d](@ref) for the concrete tidal/load values the code actually produces.
 
 ### Calculation of Love Numbers
 In `Obliqua`, Love numbers are non-dimensionalized by setting the forcing terms to either $1$ (present) or $0$ (absent).

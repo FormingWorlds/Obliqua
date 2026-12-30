@@ -5,7 +5,7 @@ as the tests check it for correctness. Their conventions are in `bench/rules.md`
 
 ### Layout
 
-`bench/bench_<name>.jl` mirrors `test/test_<name>.jl`:
+`bench/bench_<name>.jl` mirrors `test/test_<name>.jl` (`stages` has no test file):
 
 | Suite | What is timed |
 | :--- | :--- |
@@ -21,7 +21,7 @@ as the tests check it for correctness. Their conventions are in `bench/rules.md`
 | `response` | the adaptive spectrum at e = 0.5 with frequency tables on and off, cold and warm | -->
 ```
 
-The inputs are `test/test.toml` and three interiors of `res/interior_data/` (two for the `solid1d` suites); with `--quick` each suite uses one interior.
+The inputs are `test/test.toml` and three interiors of `res/interior_data/` (two for the `solid1d` suites, none for `hansen`); with `--quick` a suite uses at most one interior.
 
 ### Running
 
@@ -31,8 +31,8 @@ julia --project=. bench/runbench.jl fluid1d_relax hansen --quick
 julia --project=. bench/report.jl run bench/results/<file>.json    # Markdown table of a run
 ```
 
-Each case is called once untimed (compilation), then repeatedly for about one second (3 to 30 calls; with
-`--quick` 0.3 s and at most 20 calls). The time of a case is its fastest call, as load on the machine only adds time. The run records the
+Each case is called once untimed (compilation), then timed repeatedly for about one second (3 to 30 times; with
+`--quick` 0.3 s and at most 20 times). A short case is timed over many calls at once. The time of a case is its fastest one, as load on the machine only adds time. The run records the
 minimum and median time, the memory, and at least one result per case (for example a Love number or the
 power), together with the machine, the commit and a hash of the sources.
 
@@ -45,7 +45,7 @@ julia --project=. bench/abba.jl --a=main --b=. --rounds=3 --quick
 `--a` and `--b` are git refs (checked out once under `bench/nogit_trees/`) or project directories. Each round runs
 A, B, B, A, every run in a fresh Julia process with its own sources and the benchmark files of the current checkout.
 The comparison gives, per case, the ratio B/A of the fastest times, its range over the rounds, and calls a
-case faster or slower only when every round lies beyond the noise (5 % by default). Results that differ between A and
+case faster or slower only when every round lies beyond the noise (5 % by default, or the spread between equal runs if that is larger). Results that differ by more than 1e-8 between A and
 B are listed separately. Running a version against itself shows the noise of the machine.
 
 ### Reading the times
@@ -73,7 +73,7 @@ quadrature along the curve: a drift of a few per cent over many changes is not b
 an A/B step at a change counts as unchanged there.
 
 The documentation preview of a pull request shows the tests and benchmarks of that pull request, with the history of
-`main`. It takes the runs that are finished when it is built: to include later ones, re-run the workflow `Docs` after them.
+`main`. It takes the latest successful benchmark run and the latest finished test run: to include later ones, re-run the workflow `Docs` after them.
 
 ### Previewing the results page
 

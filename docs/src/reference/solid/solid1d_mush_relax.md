@@ -43,7 +43,7 @@ B =
 0 & 0 & 1 & b_{31} & b_{32} & b_{33}
 \end{pmatrix},$$ 
 
-The code uses an orthonormal basis of the same row space. We than impose continuity between $B$ and our modal
+The code takes an orthonormal basis of the left nullspace of $\pmb{I}_C$ instead, which also holds for a liquid core, where the column of the free tangential displacement $V$ is zero. We than impose continuity between $B$ and our modal
 solution vector, this is denoted by the dotted vertical line.
 
 $$\begin{pmatrix}
@@ -100,7 +100,7 @@ side of the interface has no porous degrees of freedom to match against:
   the solid side above has neither degree of freedom.
 
 At a **solid $\to$ mush** transition a small regularizing term $\pmb K_n$ (a single $1$ on the melt-flux
-diagonal entry) is added to $\pmb X_n = \pmb P_n \pmb R_{n-1} + \pmb S_n$, $\pmb R_n = -\pmb X_n^{-1} \pmb Q_n$ is
+diagonal entry) is added to $\pmb X_n = \pmb P_n \pmb R_{n-1} + \pmb S_n$, $\pmb R_n = -\pmb X_n^{+} \pmb Q_n$ is
 obtained with the pseudo-inverse, since the row and the column of the pore pressure of the solid side are zero in $\pmb X_n$, and the melt-flux row of $\pmb R_n$
 is set to zero, so that $W = 0$ at the last solid node. The pivot only turns the (identically cancelled)
 pore-pressure row of the interface cell into a slack; through the melt-flux row of that cell, $W$ then vanishes at
@@ -118,7 +118,7 @@ interface cell is treated consistently and the scheme is second-order accurate a
 layer on a grid whose interfaces fall on cell faces. Imposing $W_n = 0$ at the last porous node instead is
 first order (0.5 and 1.1 % error in $\mathrm{Im}\,k_2$ at $\Delta r = 1$ km in the test cases), and adding the
 regularizing $\pmb K_n$ at this interface imposes $W_n = -(\pmb C_n \pmb y_n)_P$, a drained-type
-condition that lets melt cross the interface (30 and 46 times too much Darcy dissipation in the test cases).
+condition that lets melt cross the interface (46 and 30 times too much dissipation in the test cases).
 
 The Darcy dissipation is concentrated in a poroelastic boundary layer of thickness
 $\delta = \sqrt{2 k M/(\eta_l \omega)}$, with $1/M = S + \alpha^2/(K_d + 4\mu/3)$, at every impermeable
@@ -168,7 +168,7 @@ There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eq
 
   where the second form uses $\tilde\alpha = 1 - \tilde\kappa_d/\kappa_s$ and $\tilde S = \phi/\kappa_l + (\tilde\alpha - \phi)/\kappa_s$ with real $\kappa_s, \kappa_l$.
   This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of Hay et al. Eq. 2.38).
-  Hay et al. Eq. 2.39b, $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
+  Hay et al. Eq. 2.39b, $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, written in the sign convention of Obliqua, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
   It is exact only for incompressible grains ($\kappa_s\to\infty$). Without the cross term, a porous layer with a lossy
   drained modulus overestimates the heating by ~9 % against the Love-number dissipation $-(2n+1)R\omega\,\mathrm{Im}(k_2)/(8\pi G)$.
   With it, the balance closes to < 0.1 % (`test/test_profile_coupling.jl`).

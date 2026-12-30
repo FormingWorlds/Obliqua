@@ -91,7 +91,7 @@ third row because $y_6$ is already Takeuchi & Saito's (1972) combined
 "potential stress" variable: its own radial equation, $dy_6/dr =
 (n-1)y_6/r + \ldots$, has no coupling to $y_5$ (unlike the raw
 potential-gradient definition used in some other conventions). The
-surface mass load can also be written as an external potential $U'$ such
+surface mass load can also be written with a load mass $U'$ such
 that $\zeta_n = [(2n + 1)/4 \pi a^2] U'_n$ (a potential $G U'_n / a$). 
 
 $$\begin{aligned}
@@ -103,7 +103,7 @@ y_{6}(R)   &= \frac{2n+1}{R} \left(U_n + \left[\frac{G}{R} U'_n \right] \right)
 `get_surface_bc!` in `src/common.jl` uses these expressions with
 $(U,U',\tau,P)$ as $0$/$1$ selector flags (see below), which for the load
 case gives $y_3(a) =
--(2n+1)g(a)/(4\pi a^2)$ and $y_6(a) = (2n+1)G/a^2$ — see
+-(2n+1)g(a)/(4\pi a^2)$ and $y_6(a) = (2n+1)G/a^2$ ($G = 1$ in the default scaled units of the solver) — see
 [Solid-Phase - solid1d](@ref) for the concrete tidal/load values the
 code actually produces.
 
@@ -211,19 +211,19 @@ an entry that is carried over unchanged from the $6\times 6$ matrix
 above, with $\kappa$ replaced by the drained modulus $K_d$ (whether or not
 that entry happens to be zero); an explicit "$0$"
 means the entry is genuinely zero, or genuinely new and zero, in the
-poro-elastic system.
+poro-elastic system. A dot with a further term is the sum of both.
 
 $$\scriptsize
 A =
 \begin{pmatrix}
 \cdot & \cdot & \cdot & \cdot & \cdot & \cdot & \alpha \beta^{-1} & 0 \\[0.6em]
 \cdot & \cdot & \cdot & \cdot & \cdot & \cdot & 0 & 0 \\[0.6em]
-i\, k \rho_\ell^2 g^2 n(n+1) \dfrac{r^{-2}}{\omega \eta_\ell} & \cdot & \cdot & \cdot & 
--(n+1) r^{-1} \cdot i\, k \rho_\ell^2 g n \dfrac{r^{-1}}{\omega \eta_\ell} &
+\cdot + i\, k \rho_\ell^2 g^2 n(n+1) \dfrac{r^{-2}}{\omega \eta_\ell} & \cdot & \cdot & \cdot & 
+\cdot -\, i\,(n+1) r^{-1} k \rho_\ell^2 g n \dfrac{r^{-1}}{\omega \eta_\ell} &
 \cdot & i\, k \rho_\ell g n(n+1) \dfrac{r^{-2}}{\omega \eta_\ell} - 4\mu \alpha \beta^{-1} r^{-1} & i\, k \rho_\ell^2 g^2 n(n+1) \dfrac{r^{-2}}{\omega \eta_\ell} - 4 \phi \rho_\ell g r^{-1} \\[0.6em]
 \cdot & \cdot & \cdot & \cdot & \cdot & 0 & 2\alpha\mu r^{-1}\beta^{-1} & \phi \rho_\ell g r^{-1} \\[0.6em]
 \cdot & 0 & 0 & 0 & \cdot & \cdot & 0 & 4\pi G \rho_\ell \phi \\[0.6em]
--i\, 4\pi G n(n+1) r^{-1} k\rho_\ell^2 g\dfrac{r^{-1}}{\omega\eta_\ell} & \cdot & 0 & 0 &
+\cdot -\, i\, 4\pi G n(n+1) r^{-1} k\rho_\ell^2 g\dfrac{r^{-1}}{\omega\eta_\ell} & \cdot & 0 & 0 &
 i\, 4\pi n(n+1)G\rho_\ell^2 k\dfrac{r^{-2}}{\omega\eta_\ell} & \cdot &
 -i\, 4\pi n(n+1)G\rho_\ell k\dfrac{r^{-2}}{\omega\eta_\ell} &
 4\pi G (n+1)r^{-1}\left(\phi\rho_\ell - i\, n k\rho_\ell^2 g\dfrac{r^{-1}}{\omega\eta_\ell}\right) \\[0.6em]
@@ -263,7 +263,7 @@ $\pmb{A}_n(r)$ and $\pmb{y}_{n,m}(r)$ must be consistent. Different
 papers will order the $y$-functions differently (specifically $y_2$ and
 $y_3$ are often flipped). For the shooting-method solvers (`solid1d`,
 `solid1d-mush`) the standard ordering above is used directly, with no
-benefit to reordering. The relaxation-method solvers do perform the
+benefit to reordering. The two-phase relaxation solvers (`solid1d-mush-relax`, `fluid1d-relax`) do perform the
 $[\text{lower}, \text{upper}]^T$ reorganization described here: this is
 exactly the `Y6 = [1,2,4,5,3,6]` and `Y8 = [1,2,5,6,3,7,4,8]` ordering
 used in `src/models/solid1d_mush_relax.jl` to embed the $6\times6$ elastic
@@ -414,11 +414,10 @@ The `"inertial-liquid"` and `"inertial"` core options are implemented
 exactly this way in `get_Ic` (Takeuchi & Saito 1972; Korenaga 2025;
 Kervazo et al. 2021 — see the citations above), using the full,
 frequency-dependent Bessel-function solution rather than any low-frequency
-approximation. In the low-forcing-frequency limit relevant to most solid
-cores ($x^2 = k^2 r^2 \ll -1$, i.e. roughly $\omega \ll 10^{-3}\,\text{s}^{-1}$ for
-Earth's core), that general solution admits a considerably simpler,
-purely algebraic closed form (no Bessel functions or their recursion
-relations required):
+approximation. In the low-forcing-frequency limit of the `"inertial-liquid"`
+core ($x^2 = k^2 r^2 \ll -1$, i.e. roughly $\omega \ll 10^{-3}\,\text{s}^{-1}$ for
+Earth's core), that general solution admits a considerably simpler form,
+which needs only the ratio $z_n$ of two Bessel functions:
 
 $$\begin{aligned}
     \bar{y}_1 (r) &= -r^{n+1} [f z_n(x) - nh] \\

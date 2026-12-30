@@ -23,11 +23,11 @@ solved on its own, at the relaxed limit, and gives Re k only.
 
 #### Sampling
 
-The starting samples are the targets nearest to a grid of spacing `table_dx0` in ln σ. In every interval between
+The starting samples are the targets nearest to a grid of spacing `table_dx0` or less in ln σ. In every interval between
 samples the target nearest the midpoint is solved and compared with the prediction made before that solve; an interval
 whose test passes is accepted, one whose test fails is split and tested again. Every test solve is kept as a sample.
 
-The prediction of k(σ) is a rational function of σ through all samples of a segment (AAA algorithm, `src/rational.jl`), and that of the heating distribution is linear in ln |σ| between the two nearest samples. A
+The prediction of k(σ) is a rational function of σ fitted to the samples of a segment (AAA algorithm, `src/rational.jl`), and that of the heating distribution is linear in ln |σ| between the samples on both sides. A
 damped resonance is a pole of k(σ) above the real axis (time factor exp(+iσt)), which a rational function represents
 exactly, so a resonance is followed from samples on its flanks.
 
@@ -48,10 +48,10 @@ heating profile test (`table_rtol_h`) is loosened by the share of the heating su
 
 #### Prior from the previous call
 
-With `table_prior = true` (default `false`), a table starts from the support points of the rational fit to the previous call's table of the same
+With `table_prior = true` (default `false`), a table also starts from the support points of the rational fit to the previous call's table of the same
 output folder and degree (where that response needed information: the flanks of its resonances). An interval of the
 first level is accepted without a test when the table through these samples agrees with the prior at every target in it,
-in k and in the heating profile; where they disagree, the interval is tested as without a prior.
+in Im k and in the heating profile; where they disagree, the interval is tested as without a prior.
 
 The result then depends, within the table tolerances, on the earlier calls in that folder: a resumed run does not exactly
 reproduce an uninterrupted one. It is therefore off by default.
