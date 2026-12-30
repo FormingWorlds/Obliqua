@@ -25,44 +25,48 @@ dr = (; dr_min=100, dr_max=1000)                                       # [m]
         κd = κ .* (1 .- biot)
         spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, κ, κd, biot, fill(1e9, 2), 1.0, por, perm,
                                                  core_props...; dr...)
-        ref = Obliqua.fluid1d_relax.solve_column(spec; n).k
-        outs = Any[Obliqua.run_solid1d_mush_relax(ω, ρ, ρ, r, g, η, μ, κ, κd, por, biot, perm, R, core_props...;
-                                              dr..., n, visc_l=1.0, bulk_l=1e9)]
-        iszero(φ) && push!(outs, Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, κ, R, core_props...; dr..., n))
+        ref = Obliqua.fluid1d_relax.solve_column(spec; n)
+        mush = Obliqua.run_solid1d_mush_relax(ω, ρ, ρ, r, g, η, μ, κ, κd, por, biot, perm, R, core_props...;
+                                              dr..., n, visc_l=1.0, bulk_l=1e9)
+        outs = iszero(φ) ? (mush, Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, κ, R, core_props...; dr..., n)) : (mush,)
         for out in outs
             k, k_load = out[end-1:end]
-            @test real(k) ≈ real(ref) rtol=1e-3
-            @test imag(k) ≈ imag(ref) rtol=2e-3
+            @test real(k) ≈ real(ref.k) rtol=1e-3
+            @test imag(k) ≈ imag(ref.k) rtol=2e-3
             @test k_load ≈ -1 rtol=1e-3
         end
     end
 end
 
-@testset "Load Love number against the load solve of the shooting solvers" begin
+@testset "Love numbers against the tide and the load solve of the shooting solvers" begin
     # The relaxation solvers take k' = k - h (reciprocity), the shooting solvers solve the planet with a surface load.
-    inertia = (; inertial_terms=true)
-    function check(k_load, ref, k)
-        @test real(k_load) ≈ real(ref) rtol=2e-3
-        @test imag(k_load) ≈ imag(ref) rtol=2e-3
-        @test abs(k_load - k) > 0.5 * abs(k_load)
+    function check(relaxed, shooting)
+        for (own, ref) in zip(relaxed[end-1:end], shooting[end-1:end])
+            @test real(own) ≈ real(ref) rtol=2e-3
+            @test imag(own) ≈ imag(ref) rtol=2e-3
+        end
     end
-    @testset "$core core, $μ_top Pa, ω=$ω, n=$n" for core in ("liquid", "solid"), μ_top in (1e6, 1e10),
-                                                     ω in (1e-9, 1e-4, 1e-3), n in (2, 3)
-        props = core == "solid" ? (core_props[1:2]..., 1e11 * cis(0.1), core_props[4]) : core_props
+    @testset "$core core, $μ_top Pa, ω=$ω, n=$n" for core in ("liquid", "solid", "inertial", "inertial-liquid"),
+                                                     μ_top in (1e6, 1e10), ω in (1e-9, 1e-4, 1e-3), n in (2, 3)
+        startswith(core, "inertial") && ω < 1e-4 && continue          # the 2 moving cores need a tide with inertia
+        props = core in ("solid", "inertial") ? (core_props[1:2]..., 1e11 * cis(0.1), core_props[4]) : core_props
         μ, κ = [1e11 * cis(0.1), μ_top * cis(1.2)], complex([2e11, 1e11])
-        k, k_load = Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, κ, r[end], props...; dr..., n, core)[4:5]
-        check(k_load, Obliqua.run_solid1d(ω, ρ, r, η, μ, κ, r[end], props...; inertia..., n, core)[3], k)
+        check(Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, κ, r[end], props...; dr..., n, core),
+              Obliqua.run_solid1d(ω, ρ, r, η, μ, κ, r[end], props...; inertial_terms=true, n, core)[1:3])
     end
-    # The pressure of the melt varies over 1 km or more here; the shooting solver does not converge for 100 m.
-    @testset "porous top layer, permeability $perm m^2, ω=$ω, n=$n" for (perm, ω) in ((1e-9, 1e-5), (1e-6, 1e-5),
+    # The pressure of the melt varies over 1 km or more here; the shooting solver does not converge for 100 m. The case
+    # with 1e-5 m^2 has 0.9 % of its load Love number (imaginary part, n = 3) from the melt flow.
+    @testset "porous top layer, permeability $perm m^2, ω=$ω, n=$n" for (perm, ω) in ((1e-9, 1e-5), (1e-5, 1e-5),
                                                                                       (1e-6, 1e-3)), n in (2, 3)
         μ, κ, κd = [1e11 * cis(0.1), 1e9 * cis(0.5)], complex([2e11, 1e11]), complex([2e11, 2e10])
-        por, biot, k_mush = [0, 0.1], 1 .- κd ./ κ, [0, perm]
-        ρ_liq = [4.5e3, 2.7e3]
-        k, k_load = Obliqua.run_solid1d_mush_relax(ω, ρ, ρ_liq, r, g, η, μ, κ, κd, por, biot, k_mush, r[end],
-                                                   core_props...; dr..., n, visc_l=1.0, bulk_l=1e10)[end-1:end]
-        ref = Obliqua.run_solid1d_mush(ω, ρ, ρ_liq, r, η, μ, κ, κd, por, biot, k_mush, r[end], core_props...;
-                                       inertia..., n, visc_l=1.0, bulk_l=1e10)[end]
-        check(k_load, ref, k)
+        shared = (η, μ, κ, κd, [0, 0.1], 1 .- κd ./ κ, [0, perm], r[end], core_props...)
+        ρ_liq, melt = [4.5e3, 2.7e3], (; visc_l=1.0, bulk_l=1e10)
+        relaxed = Obliqua.run_solid1d_mush_relax(ω, ρ, ρ_liq, r, g, shared...; dr..., n, melt...)
+        check(relaxed, Obliqua.run_solid1d_mush(ω, ρ, ρ_liq, r, shared...; inertial_terms=true, n, melt...))
+        if perm == 1e-5 && n == 3           # control: the same layer without flow is outside the limit
+            shared = (η, μ, κ, κd, [0, 0.1], 1 .- κd ./ κ, [0, 0.0], r[end], core_props...)
+            sealed = Obliqua.run_solid1d_mush_relax(ω, ρ, ρ_liq, r, g, shared...; dr..., n, melt...)
+            @test abs(imag(sealed[end]) / imag(relaxed[end]) - 1) > 5e-3
+        end
     end
 end

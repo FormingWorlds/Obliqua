@@ -3,7 +3,9 @@
 
 # Solid-Phase - solid1d-relax
 
-A significant advantage of the `solid1d-relax` model is that it eliminates the need for the cumbersome imposition of internal boundary conditions required by shooting methods. Instead, the relaxation method solves for the modal solution across the entire domain simultaneously.
+`solid1d-relax` calculates how a solid planet responds to a tide. Its solution at the surface gives the tidal and the load Love numbers.
+
+For each tidal mode, the relaxation method solves the equations at all radii together. It therefore needs no separate treatment of the internal boundaries, which the shooting methods require.
 
 ### Numerical Formulation
 We begin with the standard problem statement:
@@ -39,7 +41,7 @@ Similarly, at the surface ($r = a^-$), we define the $3 \times 6$ matrix $B_N$:
 
 $$B_N = \begin{pmatrix} 0 & 0 & 1 & 0 & 0 & 0 \\ 0 & 0 & 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 0 & 0 & 1 \end{pmatrix}$$
 
-This satisfies $B_N \mathbf{y} = b$, where $b$ contains the surface forcing terms (see [Solid-Phase - solid1d](@ref) for the explicit values of $b$; this solver uses the tidal ones). No $y_5$ coefficient appears in the third row: $y_6$ is already the combined potential-stress variable, so matching to the exterior vacuum solution is a direct condition on $y_6(a^-)$ alone.
+The matrix selects the radial stress $y_3$, the tangential stress $y_4$ and the potential stress $y_6$. The surface condition is $B_N \mathbf{y} = b$, where the 3 entries of $b$ are the surface forcing. [Solid-Phase - solid1d](@ref) gives their values for a tide and for a load; this solver uses the tidal ones. No $y_5$ coefficient appears in the third row: $y_6$ is already the combined potential-stress variable, so matching to the exterior vacuum solution is a direct condition on $y_6(a^-)$ alone.
 
 ---
 
@@ -66,10 +68,10 @@ The system is then solved in two passes:
 2.  **Backward Sweep (Solution):**
     Determine the surface solution:
 
-    $$X_N y_N = b, \quad X_N = P_N R_{N-1} + S_N$$
+    $$X_N y_N = \begin{pmatrix} \mathbf{0} \\ b \end{pmatrix}, \quad X_N = P_N R_{N-1} + S_N$$
 
-    The surface condition in the lower half of $X_N$ gives $y_3$, $y_4$ and $y_6$ of $y_N$ directly.
-    The upper half, where $b$ is 0, then gives $y_1$, $y_2$ and $y_5$ as the solution of 3 equations.
+    The bottom 3 rows are the surface condition and give $y_3$, $y_4$ and $y_6$ directly.
+    The top 3 rows then give $y_1$, $y_2$ and $y_5$.
 
     Then propagate the solution back down to the CMB:
 
@@ -78,8 +80,12 @@ The system is then solved in two passes:
 3.  **Love numbers:**
     The surface values give the tidal Love numbers $k_n = y_5(a) - 1$ and $h_n = g(a)\, y_1(a)$.
     The load Love number follows without a second solve: $k'_n = k_n - h_n$, equation 7 of [Saito (1978)](../bibliography.md#Viscoelastic-tides).
-    Saito proves it for a static elastic planet, from a symmetry of the equations that the inertia terms and complex moduli keep.
-    With steps of 100 m to 1 km, $k'_n$ agrees with the load solve of the shooting solvers `solid1d` and `solid1d-mush` within 0.2 %, at the frequencies from $10^{-9}$ to $10^{-3}$ rad/s of `test/test_surface_solve.jl`.
+    Saito proves it for a static elastic planet, from a symmetry of the equations.
+    The inertia terms and complex moduli keep this symmetry.
+
+    The shooting solvers `solid1d` and `solid1d-mush` solve for the load directly.
+    `test/test_surface_solve.jl` compares both parts of $k'_n$ with them, with steps of 100 m to 1 km.
+    The relative difference is below 0.2 % for `solid1d-relax` at 3 frequencies from $10^{-9}$ to $10^{-3}$ rad/s and 4 types of core, and for `solid1d-mush-relax` at $10^{-5}$ and $10^{-3}$ rad/s.
 
 > **Conceptual Analogy:** Imagine a string in a river tied to two endpoints. The river's flow (the physics/differential equations) dictates the string's curve, while the endpoints (boundaries) fix its absolute position. If a rock (internal boundary) is in the river, the string naturally bends around it. 
 

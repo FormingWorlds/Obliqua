@@ -97,7 +97,7 @@ module solid1d_relax
     get the first solution for the first layer above the core.
 
     # Arguments
-    - `R::Vector`                       : Vector of 8x8 matrices representing the coefficients of the ODE system at each radial layer.
+    - `R::Vector`                       : Vector of 6x6 matrices representing the coefficients of the ODE system at each radial layer.
     - `ids::Tuple{Int, Int}`            : Tuple containing the start and end indices of the current segment in the radial grid.
     - `r::Vector{prec}`                 : Vector of radial grid points (layer centers).
     - `ρ::Vector{prec}`                 : Vector of densities at the layer centers.
@@ -160,7 +160,7 @@ module solid1d_relax
     layers, where we propagate the solution up to the surface using the 6x6 system of equations.
 
     # Arguments
-    - `R::Vector`                       : Vector of 8x8 matrices representing the coefficients of the ODE system at each radial layer.
+    - `R::Vector`                       : Vector of 6x6 matrices representing the coefficients of the ODE system at each radial layer.
     - `B::Vector{Matrix{precc}}`        : Vector of 8x1 matrices representing the inhomogeneous terms of the ODE system at each radial layer.
     - `Cn_l::Matrix{precc}`             : 3x6 matrix representing the "stored" lower half of the Cn matrix from the previous step.
     - `Dnp_l::Matrix{precc}`            : 3x6 matrix representing the "stored" lower half of the Dnp matrix from the previous step.
@@ -238,7 +238,7 @@ module solid1d_relax
     solve for the final solution at the surface, using the 6x6 system of equations.
 
     # Arguments
-    - `R::Vector`                       : Vector of 8x8 matrices representing the coefficients of the ODE system at each radial layer.
+    - `R::Vector`                       : Vector of 6x6 matrices representing the coefficients of the ODE system at each radial layer.
     - `CNm_l::Matrix{precc}`            : 3x6 matrix representing the "stored" lower half of the CNm matrix from the previous step.
     - `DN_l::Matrix{precc}`             : 3x6 matrix representing the "stored" lower half of the DN matrix from the previous step.
     - `ids::Tuple{Int, Int}`            : Tuple containing the start and end indices of the current segment in the radial grid.
@@ -258,7 +258,7 @@ module solid1d_relax
     """
     function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1)
 
-        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n, [1, 2, 5]; G0=G0)
+        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n; G0=G0)
 
     end
 

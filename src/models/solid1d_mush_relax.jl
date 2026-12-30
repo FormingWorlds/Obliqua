@@ -768,7 +768,7 @@ module solid1d_mush_relax
 
         X = CNm_l * R[first(ids)] + DN_l
         Pn_extra === nothing || (X += Pn_extra)      # surface node directly above a mush -> solid interface
-        return solve_surface(X, r[end], g[end], n, Y[[1, 2, 5]]; G0=G0, Y=Y)
+        return solve_surface(X, r[end], g[end], n; G0=G0, Y=Y)
 
     end
 
@@ -803,7 +803,7 @@ module solid1d_mush_relax
     """
     function surface_boundary_mush(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8])
 
-        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n, Y[[1, 2, 5, 7]]; G0=G0, Y=Y)
+        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n; G0=G0, Y=Y)
 
     end
 
