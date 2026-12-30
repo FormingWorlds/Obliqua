@@ -359,6 +359,52 @@ itself used `n_sub = 10`, a staircase interpolated between the layers, which cha
 
 The first call in a Julia session includes about 45 s of compilation.
 
+## Stability devices
+
+Every device of the solver that is not the plain discretisation of the equations, with its level (L0 formulation,
+L1 reduction, L2 where a reduction is used, L3 discretisation and error control, L4 elimination, L5 guards) and the
+cause it treats (magnitude range, cancellation, fast scales, a point where a separation breaks down, resolution,
+physical admissibility). A new device states its level and cause, decides by a measured quantity (the convergence of
+a reduction or a share of `grid_tol`) rather than by a threshold tuned on one interior, has a test that fails without
+it, and gets a row here.
+
+| Device | Level | Cause | Code | Decided by |
+| :--- | :--- | :--- | :--- | :--- |
+| Non-dimensional states and rows | L0 | magnitude | `Scales` | exact |
+| Melt flux W = ϕR as mush state | L0 | cancellation | mush rows | exact |
+| Dynamic pressure D and shifted potential Ψ~ stored in inviscid points | L0 | cancellation | `PointVars` | exact |
+| Density slope of the cell quadratic in inviscid cells | L0 | cancellation | `inviscid_cell_mats!` | exact |
+| Limited profile | L0 | admissibility | `common.limited_faces` | `profile` |
+| A fast pair full, slaved (Riccati map) or algebraic (the inviscid form) | L1 | fast scales | `slaved_gap_rows`, `fluid_class` | the rows below |
+| Form of a fluid piece | L2 | fast scales | `promote_forms!` | shear share of the response at most `MODEL_SHARE` = 0.1 of `grid_tol` |
+| Slaved node | L2 | fast scales | `node_convergence!` | map change at most `tol` at two steps within `order` steps (`slave_options`) |
+| Slaved cell | L2 | fast scales | `stretch_converge` | change of the reduced rows at most `tol` after iterating to `stop`; kept modes resolved (`resolve`); a change of Im B within `cfloor` ulp of Re B is rounding |
+| One map per node of a slaved range | L1 | cancellation | `stretch_maps` | change of B at most `stop` |
+| End layer of a slaved run | L1 | breakdown | `end_layer` | decay across the cell at least `end_decay` = 15 |
+| Bridge at a zero of N² | L1 | breakdown | `turning.jl` | `kappa` inner widths; nodes within `band` half widths slaved |
+| Equilibrium tide of the static modes | L1 | fast scales | `static.jl` | σ = 0 |
+| Inertial liquid core, static core where the Bessel argument is out of range | L1, L5 | magnitude | `face_core_rows` | `AmosException` only |
+| Hermite-Simpson cells, links at class boundaries and steps | L3 | resolution | `cells.jl` | fourth order |
+| Nodes where the matrix jumps or a fast scale vanishes | L3 | breakdown | `singular_points` | class boundaries, steps, inviscid knots, zeros of N² |
+| Heating by cell kind | L3 | cancellation | `cell_heating` | Simpson (solid, mush), the derivative of the quadratic (viscous fluid), the face flux (full and end inviscid cells), Simpson on the rebuilt states (slaved inviscid cells) |
+| Heating of a cell split at a layer face | L3 | resolution | `layer_heating` | quadratic, volume fallback |
+| Error estimate against the halved grid, size rule | L3 | resolution | `face_error_estimate`, `target_sizes` | goals \|k\|, Im k and the heating; p = 4 |
+| Goal frequencies, peaks, grid chains | L3 | resolution | `goal_frequencies`, `PEAKS` | up to five per span and the peaks of \|Im k\|; chains to `GRID_NMAX` = 6 |
+| Start grid, passes, checks | L3 | resolution | `coarse_start`, `column_grid` | steps of at most 1/`START_CELLS` (1/128) of the column; 2 + 1 passes; at most `GRID_CHECKS` = 3 refinements while above `grid_tol` |
+| Cell size floor, merged radii | L3 | magnitude | `hmin` = 10 m, `merge_tol` = 1 m | fixed |
+| Chain length per frequency class | L2, L3 | resolution | `degree_class`, `RUNGS` | 0.1 σ_R and 1.2 × 2Ω; rungs 12 to 60 |
+| Pivoted block elimination | L4 | magnitude | `henyey_pivot!` | a zero pivot raises `SingularPivot` |
+| Core columns in BigFloat, normalised before the cast | L4 | magnitude | `get_Ic` | exact |
+| Balancing before the Schur form of an end layer | L4 | magnitude | `end_layer` | exact |
+| Energy closure, passivity and finiteness checks | L5 | admissibility | `report_checks` | warn at a closure off by more than 1e-2 |
+| `cap_LN`, `enforce_ec` | L5 | admissibility | options | warn with the Love numbers changed and the factor of the rescaling |
+| Passivity clamp | L5 | admissibility | `passivity_clamp!` | warns |
+
+On the molten and PREM columns from 1e-6 to 1e-13 rad/s, each inviscid heating rule is the more accurate of the two in
+the cells it is used for (against the grid with its cells cut in four), wherever those cells carry more than 1e-4 of
+the heating: the face flux on full cells at 1e-6 and 1e-7 rad/s (2 to 10 times closer), Simpson's rule on slaved cells
+from 1e-9 rad/s down (60 to 2000 times closer), where the flux of a slaved node is a small difference of large terms.
+
 ## Limits
 
 - With rotation, the grid is adapted to chains up to degree 6, not to the full chains up to `n_max`.
