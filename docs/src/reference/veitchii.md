@@ -272,13 +272,11 @@ out-of-phase part, where Im k lives: each cell adds about 0.1 ε|k| / |Im k| to 
 decays within a cell it is therefore slaved to (Φ, Ψ̃), as the compaction pair of a mush (`invslaved.jl`), by the rule
 of every slaved run (`slave_options`): a node is slaved when its map converges, each cell iterates its maps, with the
 density slope of its own quadratic, until its reduced matrix settles, and a cell whose reduced matrix still changes by
-more than `tol` over its last two steps splits the run there. The settings follow `grid_tol` (`slave_options(grid_tol)`:
-`tol` = `MODEL_SHARE` `grid_tol`, the share the form choice leaves to a model error, and `stop` = `inner` = `tol` /
-100; 1e-4, 1e-6 and 1e-6 at the default `grid_tol`), as the error estimate compares two grids slaved alike and does
-not see the error a map leaves. With the settings fixed at those of 1e-3, the mush test state at 1e-7 rad/s was off
-in Im k by 1.5e-4 at `grid_tol` 1e-4 and 6.6e-5 at 1e-5 (estimated 1.9e-5 and 3.7e-7), against 8.3e-6 and 2.9e-6
-with them derived (against the grid with its cells cut in nine), on 207 instead of 150 and 778 instead of 313 nodes.
-The rows then take the maps of each slaved range as a
+more than 1e-4 over its last two steps splits the run there. These settings are fixed (`slave_options`): tied to
+`grid_tol` instead (maps accepted at 0.1 `grid_tol` and iterated to a hundredth of that), they changed Im k of the
+mush test state at 1e-4, 1e-7 and 1e-10 rad/s, on the same grid and in the forms the adaptation chose, by at most
+2e-11 at `grid_tol` 1e-5 and 2.2e-5 at 1e-4, and not at all with its melt bulk modulus raised to 1e9 Pa, while its
+grids at `grid_tol` 1e-5 grew up to 2.5 times. The rows then take the maps of each slaved range as a
 whole: one map per node for both of its cells, solved together with a five-point derivative inside each knot interval,
 and one map per side at a knot, where the density slope jumps. The energy flux is a small out-of-phase part of products
 of the fast states, so with a map per cell the flux jumped at the shared nodes (by up to 4e-5 of the tidal power on a
@@ -383,8 +381,8 @@ it, and gets a row here.
 | Limited profile | L0 | admissibility | `common.limited_faces` | `profile` |
 | A fast pair full, slaved (Riccati map) or algebraic (the inviscid form) | L1 | fast scales | `slaved_gap_rows`, `fluid_class` | the rows below |
 | Form of a fluid piece | L2 | fast scales | `promote_forms!` | shear share of the response at most `MODEL_SHARE` = 0.1 of `grid_tol` |
-| Slaved node | L2 | fast scales | `node_convergence!` | map change at most `tol` = 0.1 `grid_tol` at two steps within `order` steps (`slave_options`) |
-| Slaved cell | L2 | fast scales | `stretch_converge` | change of the reduced rows at most `tol` after iterating to `stop` = `tol` / 100; kept modes resolved (`resolve`); a change of Im B within `cfloor` ulp of Re B is rounding |
+| Slaved node | L2 | fast scales | `node_convergence!` | map change at most `tol` at two steps within `order` steps (`slave_options`) |
+| Slaved cell | L2 | fast scales | `stretch_converge` | change of the reduced rows at most `tol` after iterating to `stop`; kept modes resolved (`resolve`); a change of Im B within `cfloor` ulp of Re B is rounding |
 | One map per node of a slaved range | L1 | cancellation | `stretch_maps` | change of B at most `stop` |
 | End layer of a slaved run | L1 | breakdown | `end_layer` | decay across the cell at least `end_decay` = 15 |
 | Bridge at a zero of N² | L1 | breakdown | `turning.jl` | `kappa` inner widths; nodes within `band` half widths slaved |

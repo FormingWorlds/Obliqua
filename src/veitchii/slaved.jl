@@ -108,21 +108,6 @@ slave_options(; tol::Real = 1e-4, stop::Real = 1e-6, order::Int = 6, cell_order:
     (tol = Float64(tol), stop = Float64(stop), order = order, cell_order = cell_order, resolve = Float64(resolve),
      inner = Float64(inner), cfloor = Float64(cfloor), kappa = Float64(kappa), band = Float64(band))
 
-"""
-    slave_options(grid_tol) -> NamedTuple
-
-The slaving settings of a grid adapted to `grid_tol`: a map is accepted at a change of at most `MODEL_SHARE * grid_tol`,
-the share of the tolerance that the model error of the fluid form may take (`promote_forms!`), and iterated to a
-hundredth of that (`stop`, `inner`); the rest as `slave_options()`, whose values these are at `grid_tol = 1e-3`. The
-error estimate of the grid compares two grids slaved alike, so it does not see the error a map leaves: on the mush
-test state at 1e-7 rad/s, a grid adapted to 1e-5 with maps accepted at 1e-4 estimated 3.7e-7 and was 6.6e-5 off Im k,
-with these settings 2.9e-6 (against the grid with its cells cut in nine).
-"""
-function slave_options(grid_tol::Real)
-    tol = MODEL_SHARE * grid_tol
-    return slave_options(tol = tol, stop = tol / 100, inner = tol / 100)
-end
-
 # ||X - Y||_Inf and ||X||_Inf with |z| = sqrt(abs2(z)): no temporaries and no hypot (a third of the cost of opnorm)
 function infdiff(X::AbstractMatrix, Y::AbstractMatrix)
     r = 0.0
