@@ -14,9 +14,10 @@ higher precision for difficult discontinuities).
 ### Segments
 
 The interior is subdivided into so-called "segments". These segments are
-identified based on their local viscosity, any segment below the
-liquidus viscosity is liquid, and above the solidus is solid. In between
-these the formalism employed is mush. Notably, the advised choice it
+identified from the phase interfaces of the configuration (see "Phase
+interfaces" below). With two viscosities as interfaces, any segment below
+the liquidus viscosity is liquid, and above the solidus is solid. In
+between these the formalism employed is mush. Notably, the advised choice it
 setting the solidus viscosity to $\sim 10^{5}$ Pa s, allowing for
 solid-like viscous dissipation and compaction to characterize the
 dissipation in the mush. Only at very low viscosities does one expect
@@ -114,7 +115,7 @@ and a purely elastic option, chosen separately for shear (`material_mu`)
 and bulk (`material_k`). Andrade adds transient creep with exponent
 $\alpha$ to the Maxwell body; Burgers adds a Kelvin-Voigt element with
 compliance $\Delta/\mu$ and viscosity $\eta_K$, which gives a relaxed
-plateau $\mu/(1+\Delta)$ and an attenuation peak at
+plateau $\mu/(1+\Delta)$ and a peak of the loss compliance at
 $\sigma = \mu/(\Delta\eta_K)$; Sundberg-Cooper has both. For example,
 the Andrade modulus is
 
@@ -176,6 +177,6 @@ quantity:
 A layer strictly on the upper side of an interface (smaller viscosity; larger porosity, permeability or radius)
 belongs to its upper phase, strictly on the other side to its lower phase; a layer is solid if it lies below an
 interface whose lower phase is solid, else fluid if it lies above one whose upper phase is fluid, else mush. The list
-is required; the example configurations set solid | mush and mush | fluid at two viscosities. The labels are per layer
-and need not be contiguous; the whole-column models (`fluid1d-relax`, Veitchii) classify the column themselves on the
-continuous profile.
+is required, unless the configuration sets the older keys `visc_sus` and `visc_lus`; the example configurations set solid | mush and mush | fluid at two viscosities. The labels are per layer
+and need not be contiguous; the whole-column models (`fluid1d-relax`, Veitchii) classify the column themselves
+(`fluid_criterion`).

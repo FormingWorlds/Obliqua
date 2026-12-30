@@ -18,7 +18,7 @@ Every sample is one of the requested frequencies, so the modes that were solved 
 #### One table per degree
 
 Without rotation the response depends on |σ| only, through k(-σ) = conj k(σ): one table per degree over the distinct
-|σ| covers every order and sign. A zero frequency (the m = 0, s = 0 mode, and m Ω = s n at synchronous rotation) is
+|σ| covers every order and sign. A zero frequency (the m = 0, s = 0 mode, and m Ω = s n in a spin-orbit resonance, such as synchronous rotation) is
 solved on its own, at the relaxed limit, and gives Re k only.
 
 #### Sampling
@@ -27,7 +27,7 @@ The starting samples are the targets nearest to a grid of spacing `table_dx0` in
 samples the target nearest the midpoint is solved and compared with the prediction made before that solve; an interval
 whose test passes is accepted, one whose test fails is split and tested again. Every test solve is kept as a sample.
 
-The prediction is a rational function of σ through all samples of a segment (AAA algorithm, `src/rational.jl`). A
+The prediction of k(σ) is a rational function of σ through all samples of a segment (AAA algorithm, `src/rational.jl`), and that of the heating distribution is linear in ln |σ| between the two nearest samples. A
 damped resonance is a pole of k(σ) above the real axis (time factor exp(+iσt)), which a rational function represents
 exactly, so a resonance is followed from samples on its flanks.
 
@@ -37,7 +37,7 @@ PROTEUS uses Im k in five sums over the modes: the heating, the spin torque, the
 the plain mean. With one weight per mode and sum (`sum_coefficients` in `src/spectrum.jl`), the error of each target is
 measured against a floor equal to its share of each sum, B_j / (N |c_ij|) with B_j = sum_i |c_ij| |Im k_i|. That bounds
 the error of every sum by about 2 `table_rtol_k` B_j, while a target with a small share is predicted more loosely. The
-heating profile test (`table_rtol_h`) is loosened the same way. Re k is not tested.
+heating profile test (`table_rtol_h`) is loosened by the share of the heating sum only. Re k is not tested.
 
 #### Guards
 

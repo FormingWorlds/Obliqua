@@ -3,12 +3,12 @@
 
 Now that all the required quantities and settings have been determined
 and checked, we can move to the actual tidal calculation. Obliqua loops
-over the segments, at each step it updates the mean density of the layer
-below the current for the density contrast (or density ratio)
-calculation. Additionally, specifically for the fluid models we include
-an efficiency term to account for the reduced dissipation between the
-fluid mantle and the fluid core. Note that at the moment an intermediate
-mush segment forms, the efficiency is set back to 1. Within each segment
+over the segments. The fluid models `fluid0d` and `fluid1d` use the ratio
+of the mean density of the segment to the mean density of everything
+inside its outer radius. For `fluid1d` we also include an efficiency term
+to account for the reduced dissipation between the fluid mantle and the
+fluid core. It applies to the lowest segment only: in every segment above
+it the efficiency is 1. Within each segment
 it loops over all the forcing frequencies.
 
 For each forcing frequency the code calls the corresponding tides model

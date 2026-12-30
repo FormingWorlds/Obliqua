@@ -49,12 +49,12 @@ The tidal potential is
 $$U_{n,m,1} = \frac{GM}{a} \left(\frac{R}{a}\right)^n A_{n,m,1}(e)$$ 
 
 The prefactor is $$\text{prefactor} \, = \frac{(2n + 1)R}{8πG} \sigma$$. The
-normalized heating profile is then simply
+heating profile is then simply
 
 $$H(r, \sigma) = \tilde{H}(r, \sigma) \times |U_{n,m,1}|^2$$ 
 
-where $\tilde{H}(r, \sigma)$ is the unormalized heating profile returned by
-the black box tides models. The global heating follows from
+where $\tilde{H}(r, \sigma)$ is the normalized heating profile (per unit potential)
+returned by the black box tides models. The global heating follows from
 
 $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,1}|^2$$
 
@@ -78,16 +78,16 @@ The prefactor is
 
 $$\text{prefactor} \, = \frac{(2n + 1)R}{8πG} \sigma$$ 
 
-The normalized heating profile is then simply
+The heating profile is then simply
 
 $$H(r, \sigma) = \tilde{H}(r, \sigma) \times |U_{n,m,k}|^2$$ 
 
-where $\tilde{H}(r, \sigma)$ is the unormalized heating profile returned by
-the black box tides models. The global heating follows from
+where $\tilde{H}(r, \sigma)$ is the normalized heating profile (per unit potential)
+returned by the black box tides models. The global heating follows from
 
 $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 
-Finally, in both spectrum cases, the heating rates can be integrated
+Finally, in every spectrum case, the heating rates can be integrated
 across the forcing frequency domain 
 
 $$H(r) = \int H(r, \sigma) d\sigma$$
