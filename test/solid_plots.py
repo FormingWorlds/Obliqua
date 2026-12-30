@@ -24,8 +24,7 @@ LAWS = ("maxwell", "andrade", "burgers")
 
 def error(love, solver, part):
     """Return the relative error of the real (0) or imaginary (1) part. Solver 1 is the first after the reference."""
-    with np.errstate(invalid="ignore"):  # an elastic case has no imaginary part
-        return np.abs(love[:, 2 * solver + part] / love[:, part] - 1)
+    return np.abs(love[:, 2 * solver + part] / love[:, part] - 1)
 
 
 def set_fonts():
@@ -65,19 +64,18 @@ def alma3(love):
         Line2D([], [], color="0.5", marker="o", mfc="none", ls="none", label="ALMA3")
     )
     periods = np.unique(period)
-    for part, limits in enumerate(((1e-6, 1e-3), (1e-5, 5e-3))):
+    solvers = (
+        ("solid1d", "s", (1e-6, 1e-5)),
+        ("solid1d-relax", "x", (1e-3, 5e-3)),
+    )
+    for part in (0, 1):
         ax = axes[1, part]
-        for solver, (name, marker) in enumerate(
-            (("solid1d", "s"), ("solid1d-relax", "x"))
-        ):
-            err = error(love, solver + 1, part)
+        for solver, (name, marker, limits) in enumerate(solvers, start=1):
+            err = error(love, solver, part)
             worst = [err[period == p].max() for p in periods]
-            ax.plot(
-                periods, worst, marker, color=f"C{solver + 3}", label=f"{name} error"
-            )
-            ax.axhline(
-                limits[solver], color=f"C{solver + 3}", ls=":", label=f"{name} limit"
-            )
+            color = f"C{solver + 2}"
+            ax.plot(periods, worst, marker, color=color, label=f"{name} error")
+            ax.axhline(limits[part], color=color, ls=":", label=f"{name} limit")
         ax.set(xscale="log", yscale="log", ylim=(1e-11, 1e-1), xlabel="Period (kyr)")
     axes[0, 0].set_ylabel("Re k₂")
     axes[0, 1].set(ylabel="−Im k₂", yscale="log")
@@ -102,16 +100,18 @@ def lntools(love):
     fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2), sharey=True)
     fig.subplots_adjust(left=0.11, right=0.97, top=0.82, bottom=0.14, wspace=0.08)
     number = np.arange(1, len(love) + 1)
+    limit_shooting = np.where((number >= 37) & (number <= 40), 3e-5, 1e-6)
     for part, ax in enumerate(axes):
-        dissipative = np.abs(love[:, 1]) > 1e-14 if part else np.full(len(love), True)
         for solver, (name, marker, limit, limit_label) in enumerate(
             (
-                ("solid1d", "s", 1e-6, "Limit solid1d"),
+                ("solid1d", "s", limit_shooting, "Limit solid1d"),
                 ("solid1d-relax", "x", 1e-3, "Limit solid1d-relax and fluid1d-relax"),
                 ("fluid1d-relax", "o", None, None),
             )
         ):
-            shown = dissipative & np.isfinite(love[:, 2 * solver + 2])
+            shown = np.isfinite(love[:, 2 * solver + 2 + part])
+            if part:  # an elastic case has no imaginary part; 1e-14 is the absolute limit of the test
+                shown &= np.abs(love[:, 1]) > 1e-14
             ax.semilogy(
                 number[shown],
                 error(love[shown], solver + 1, part),
@@ -120,8 +120,15 @@ def lntools(love):
                 color=f"C{solver}",
                 label=name,
             )
-            if limit:
-                ax.axhline(limit, color=f"C{solver}", ls=":", label=limit_label)
+            if limit is not None:
+                ax.step(
+                    number,
+                    np.broadcast_to(limit, number.shape),
+                    where="mid",
+                    color=f"C{solver}",
+                    ls=":",
+                    label=limit_label,
+                )
         ax.set(xlabel="Case", ylim=(1e-11, 1e-2))
         ax.set_title("Imaginary part" if part else "Real part", fontsize=11)
     axes[0].set_ylabel("Relative error")
@@ -156,17 +163,16 @@ def sphere(love):
         )
     for flag, name, marker in ((1, "solid1d", "s"), (0, "fluid1d-relax", "x")):
         own = is_solid1d == flag
-        case = own & (phase == 0)
         for i, n in enumerate((2, 3, 4)):
-            pick = case & (degree == n)
+            pick = own & (phase == 0) & (degree == n)
             axes[0].plot(
                 rigidity[pick], values[pick, 2], marker, mfc="none", color=f"C{i}"
             )
         points = np.unique(rigidity[own])
         for part, face in ((0, "none"), (1, None)):
             pick = own & ((phase > 0) | (part == 0))
-            err = error(values, 1, part)
-            worst = [err[pick & (rigidity == p)].max() for p in points]
+            err = error(values[pick], 1, part)
+            worst = [err[rigidity[pick] == p].max() for p in points]
             axes[1].plot(
                 points,
                 worst,

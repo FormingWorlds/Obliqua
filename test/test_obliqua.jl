@@ -706,12 +706,13 @@ liq(x) = fill(1e9, length(x))
 
                             @test isapprox(power_blk, power_blk_ref; rtol=analytic_rtol)
                             @test length(imag_k2) == length(imag_k2_ref)
-                            # The sphere is nearly fluid at the lowest frequencies. There the shooting solvers have an
-                            # absolute error of 6.5e-5 in Im k and 1.6e-6 in Im k', the relaxation solvers 2.7e-5 and 6e-6.
-                            @test all(isapprox.(imag_k2, imag_k2_ref; rtol=5e-3, atol=1e-4))
-                            for (k, k_ref, atol) in ((k_tidal, k_tidal_ref, 1e-4), (k_load, k_load_ref, 1e-5))
+                            @test imag_k2 == -imag.(k_tidal)
+                            # The sphere is nearly fluid at the lowest frequency, 2e-15 rad/s: Im k is 1.5e-3, and the
+                            # shooting solvers have an absolute error of up to 6.5e-5.
+                            for (k, k_ref, slowest) in ((k_tidal, k_tidal_ref, 5e-2), (k_load, k_load_ref, 5e-3))
+                                limit = ifelse.(sigma .< 1e-14, slowest, 5e-3)
                                 @test all(isapprox.(real.(k), real.(k_ref); rtol=analytic_rtol))
-                                @test all(isapprox.(imag.(k), imag.(k_ref); rtol=5e-3, atol))
+                                @test all(abs.(imag.(k .- k_ref)) .<= limit .* abs.(imag.(k_ref)))
                             end
                             # A passive body has sign(sigma) * Im(k_load) >= 0, the opposite sign to the tidal number.
                             @test all(sign.(sigma) .* imag.(k_load) .>= 0)
