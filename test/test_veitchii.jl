@@ -966,7 +966,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             @test length(radii) < length(mk(1000, 10000).grid.r) ÷ 2
         end
         # a final check estimates the returned grid again and refines it (never coarsens) while a goal is above tol:
-        # one pass from the 3 / 30 km grid leaves 6.3e-5 at tol 1e-5, with the checks 1.8e-6 (measured)
+        # one pass from the 3 / 30 km grid leaves 6.5e-5 at tol 1e-5, with the checks 1.7e-6 (measured)
         r1, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1)
         rc, ec, err = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1, checks = 2)
         s1, sc = (FC.face_solve_column(FC.with_nodes(mk(3000, 30000), x); n = 2, cell_rule = :slaved) for x in (r1, rc))
@@ -1173,8 +1173,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
         @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
         # the grid needs no node on the kinks: as in a run (two passes cold, then one pass and the checks per call) it
-        # meets its tolerance on every call (measured at most 0.36, 0.74 and 0.85 of it at 1e-3, 1e-4 and 1e-5 over
-        # four calls; 1.31 at 1e-5 with two checks), with fewer nodes than knots at 1e-3
+        # meets its tolerance on every call (measured at most 0.62, 0.57 and 0.75 of it at 1e-3, 1e-4 and 1e-5 over
+        # four calls, the same with one check), with fewer nodes than knots at 1e-3
         mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
         ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
         function missed(r, tol)
@@ -1435,16 +1435,18 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         cm = slaved(FC.with_nodes(fs0, sort(vcat(radii(80), rlo + 50.0))))
         @test cm.sol.slaving.shear_spans == [39:117]
         @test rel(imag(cm.k), imag(c80.k)) < 1e-5 && abs(cm.closure - 1) < 1e-4
-        # rotating chain, the profile knot at 5950 km inside a cell: the estimate gives the error against the cells cut
-        # in four (|k|: 1.35e-6 for 1.54e-6; Im k: 4.5e-5 for 4.8e-5); with one map per cell 1.5e-5 for 4.2e-5 in |k|
+        # rotating chain: 80 fluid cells hold |k| to 1.5e-6 against the cells cut in four; on 20, profile knots inside
+        # cells, the estimate gives that error (measured 1.00 of it in |k|, 1.13 in Im k; halving without the knots 1.41
+        # and 1.35). On 80 cells the Im k error, 2.9e-5, is within 3 times its rounding noise (nodes moved by 1e-9 R).
         chr = FC.rotating_chain(2, 2, 6; Ω = 1e-4)
-        est = FC.face_error_estimate(fs, 2; chain = chr, cell_rule = :slaved, slave_classes = (:mush, :fluid))
-        xr = sort(unique(fs.grid.r))
-        x4 = sort(unique(vcat(xr, [xr[j] + (xr[j+1] - xr[j]) * f for j in 1:length(xr)-1 for f in (0.25, 0.5, 0.75)])))
-        ref = slaved(FC.with_nodes(fs0, x4); chain = chr).k
+        quarter(f) = (x = sort(unique(f.grid.r)); d = diff(x);
+                      sort(unique(vcat(x, [x[j] + d[j] * q for j in eachindex(d) for q in (0.25, 0.5, 0.75)]))))
+        @test rel(slaved(fs; chain = chr).k, slaved(FC.with_nodes(fs0, quarter(fs)); chain = chr).k) < 1e-5
+        f20 = cells(20)
+        est = FC.face_error_estimate(f20, 2; chain = chr, cell_rule = :slaved, slave_classes = (:mush, :fluid))
+        ref = slaved(FC.with_nodes(fs0, quarter(f20)); chain = chr).k
         ek, ei = abs(est.k - ref) / abs(ref), rel(imag(est.k), imag(ref))
-        @test ek < 1e-5
-        @test 0.5 < abs(est.k - est.k2) / abs(est.k) / ek < 2 && 0.5 < rel(imag(est.k), imag(est.k2)) / ei < 2
+        @test 0.8 < abs(est.k - est.k2) / abs(est.k) / ek < 1.25 && 0.8 < rel(imag(est.k), imag(est.k2)) / ei < 1.25
     end
 
     @testset "slaved solid: the end cells of a stretch converge" begin
@@ -1587,7 +1589,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
               for σ in (1e-12, 1e-13, 1e-15)]
         @test dk[1] < 5e-5 && dk[2] < 2e-6 && dk[3] < 2e-7 && dk[1] > 10 * dk[2] > 10 * dk[3]
         # forced_response at σ = 0: the equilibrium tide where the column relaxes over a liquid core, else the face
-        # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.83 against 1.03)
+        # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.605, the centre-node column 0.604 on constant
+        # layers, against 1.03)
         p = (r = s.r, ρ = s.ρ, η = s.η, ϕ = s.ϕ, K = s.k, κl = s.κl, m_core = s.m_core, ρ_core = s.ρ_core, R = s.r[end],
              dv = 4π / 3 .* (s.r[2:end] .^ 3 .- s.r[1:end-1] .^ 3))
         Nl = length(s.ρ)
@@ -1602,7 +1605,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         osc = merge(o, (kw = merge(o.kw, (core = "solid",)),))
         @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
         rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
-        @test 0.7 < real(rf.k) < 0.9 && imag(rf.k) == 0 && all(iszero, rf.prf)
+        @test 0.58 < real(rf.k) < 0.63 && imag(rf.k) == 0 && all(iszero, rf.prf)
         # a dynamic response records its |Im k| for the grid of the next call of its output folder, the static one not
         key = "veitchii_forced_peak"; delete!(FC.PEAKS, key); op = merge(o, (outpath = key,))
         FC.forced_response(0.0, p, op, 2, nothing)
@@ -2324,7 +2327,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
 
     @testset "grid goal at the lowest forcing frequency: molten column at 1e-14 rad/s" begin
         # the boundary layers thin as σ falls: a grid adapted to 1e-3 at 1e-12 rad/s misses that at 1e-14 (measured Im
-        # k 2.7e-3, closure 1.1e-2 off against cells cut in three), one adapted at 1e-14 holds (4.3e-5, 2.7e-5)
+        # k 2.2e-2, closure 1.6e-2 off against cells cut in three), one adapted at 1e-14 holds (4.8e-5, 1.2e-5)
         d = core_data("prem_molten"); σ = 1e-14
         mk(ω) = core_face(d, ω)
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
@@ -2346,8 +2349,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         L = (maximum(P.hi for P in fs.pieces) - minimum(P.lo for P in fs.pieces)) / FC.START_CELLS
         @test issorted(x) && all(P -> P.lo in x && P.hi in x, fs.pieces)
         @test maximum(diff(unique(x))) <= L * (1 + 1e-12) && length(unique(x)) < FC.START_CELLS + 2length(fs.pieces)
-        # three passes at tolerance 1e-4 (measured: 480 nodes, Im k 9.2e-6 and closure 9.7e-6 off against cells cut in
-        # three); from the 300 m / 3 km grid 2198 nodes, whose mantle cells at |λ| h near 13 are partly slaved
+        # three passes at tolerance 1e-4 (measured: 364 nodes, Im k 9.2e-6 and closure 1.0e-5 off against cells cut in
+        # three); from the 300 m / 3 km grid 2135 nodes, whose mantle cells at |λ| h near 13 are partly slaved
         cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
         keep = sort(FC.singular_points(fs))
         ad(st) = first(FC.adapt_nodes(mk, [σ]; tol = 1e-4, passes = 3, start = st, keep = keep, cell_rule = :slaved))

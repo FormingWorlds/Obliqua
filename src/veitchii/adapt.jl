@@ -1,13 +1,14 @@
 # Goal-oriented error estimate and node spacing of the face-node column (included in module Veitchii).
 #
 # The error of a solution on a grid G in the quantity k (the Love number of the forced degree) is estimated with the
-# grid G2 that halves every cell of G (dual-weighted residual):
+# grid G2 that halves every cell of G and splits it at the kinks of the profile inside it (`profile_kinks`), so that
+# the cells of G2 are smooth (dual-weighted residual):
 #   - the solution on G is prolonged to G2: node values are kept, the new node in the middle of a cell takes the
 #     cell's own fourth-order midpoint value (the Hermite-Simpson stage value; for a fitted cell the slow coordinates'
-#     stage value with the slaved fast part, as the heating does);
+#     stage value with the slaved fast part, as the heating does), a kink the quadratic through its ends and middle;
 #   - its residual r in the equations of G2 is weighted by the adjoint μ of k on G2 (S2' μ = ∂k/∂y, one transposed
-#     banded solve): k(G) - k(G2) = μ' r exactly (the problem is linear), and the part of μ' r that comes from the two
-#     half cells of a cell of G is that cell's share of the error.
+#     banded solve): k(G) - k(G2) = μ' r exactly (the problem is linear), and the part of μ' r that comes from the
+#     parts of a cell of G is that cell's share of the error.
 # The shares give the spacing: a cell whose share is η and whose cost is w is split into n cells, n chosen to make the
 # error per unit cost equal everywhere (error of a fourth-order cell ∝ n^-4): n ∝ (η / w)^(1/5), scaled so that the
 # predicted total meets the tolerance; n < 1 merges cells. The new nodes follow the resulting local cell size inside
@@ -51,20 +52,38 @@ function grid_from_nodes(pieces::Vector{ColumnPiece}, xs::Vector{Vector{Float64}
 end
 
 """
-    halved_grid(fs) -> (FaceGrid, parent)
+    profile_kinks(fs) -> Vector{Float64}
 
-Every cell of `fs.grid` split at its middle; `parent[g]` is the gap of the original grid that gap g of the new grid
-comes from (links map to links).
+Radii [m] where the profile of `fs` has a kink: every interior face of the limited profile (`common.limited_faces`),
+else every layer centre that the profile interpolates from (not one with a step face or the flat end of the profile
+on both sides). A cell across a kink converges at a lower order than a smooth one, at a rate that depends on where the
+kink sits in it: halving it can remove almost none or most of its error.
 """
-function halved_grid(fs)
+function profile_kinks(fs)
+    p = fs.material.p; Nl = length(p.rc)
+    p.lim && return p.rb[2:end-1]
+    return [p.rc[j] for j in 1:Nl if !((j == 1 || p.step[j-1]) && (j == Nl || p.step[j]))]
+end
+
+"""
+    halved_grid(fs; extra=Float64[]) -> (FaceGrid, parent)
+
+Every cell of `fs.grid` split at its middle and at the radii `extra` [m] inside it (more than 1 m from its nodes and
+its middle); `parent[g]` is the gap of the original grid that gap g of the new grid comes from (links map to links).
+"""
+function halved_grid(fs; extra::AbstractVector{<:Real} = Float64[])
     fg = fs.grid; N = length(fg.r)
+    ex = sort(Float64.(extra))
     r = Float64[fg.r[1]]; pc = Int[fg.piece[1]]; link = Bool[]; parent = Int[]
     for i in 1:N-1
         if fg.link[i]
             push!(r, fg.r[i+1]); push!(pc, fg.piece[i+1]); push!(link, true); push!(parent, i)
-        else
-            push!(r, 0.5 * (fg.r[i] + fg.r[i+1])); push!(pc, fg.piece[i+1]); push!(link, false); push!(parent, i)
-            push!(r, fg.r[i+1]); push!(pc, fg.piece[i+1]); push!(link, false); push!(parent, i)
+            continue
+        end
+        a, b = fg.r[i], fg.r[i+1]; m = 0.5 * (a + b)
+        sub = sort(vcat(m, filter(x -> a + 1 < x < b - 1 && abs(x - m) > 1, ex)))
+        for x in vcat(sub, b)
+            push!(r, x); push!(pc, fg.piece[i+1]); push!(link, false); push!(parent, i)
         end
     end
     return FaceGrid(r, pc, [fs.pieces[q].cls for q in pc], link), parent
@@ -119,17 +138,17 @@ end
     face_error_estimate(fs, n=2; kwargs...) -> NamedTuple
 
 Error of k on the grid of `fs` and each cell's share of it (header of this file). Keyword arguments go to
-`slaved_gap_rows` (default rule :slaved) or `face_gap_rows`. Returns `k` (grid of fs), `k2` (halved grid),
-`share` (complex share of k - k2 per gap of fs, zero for links), `total` (sum of the shares, equal to k - k2 to
-rounding), `cost` (relative cost of each gap: `fitted_cost` for a fitted group cell, 1 for plain, slaved and
-decoupled cells), `fs2`, the total heating on both grids (`P`, `P2`) and each cell's heating minus that of its two
-halves (`hshare`, summing to P - P2).
+`slaved_gap_rows` (default rule :slaved) or `face_gap_rows`. Returns `k` (grid of fs), `k2` (halved grid, also split
+at the kinks), `share` (complex share of k - k2 per gap of fs, zero for links), `total` (sum of the shares, equal to
+k - k2 to rounding), `cost` (relative cost of each gap: `fitted_cost` for a fitted group cell, 1 for plain, slaved
+and decoupled cells), `fs2`, the total heating on both grids (`P`, `P2`) and each cell's heating minus that of its
+parts (`hshare`, summing to P - P2).
 """
 function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Symbol = :auto,
                              fitted_cost::Real = 25.0, chain = nothing, kwargs...)
     ch = chain === nothing ? Chain(n) : chain
     sol = face_solve(fs, n; cell_rule = cell_rule, core_route = core_route, chain = ch, kwargs...)
-    fg2, parent = halved_grid(fs)
+    fg2, parent = halved_grid(fs; extra = profile_kinks(fs))
     fs2 = with_grid(fs, fg2)
     A2 = face_node_matrices(fs2, ch)
     N2 = length(fg2.r)
@@ -156,18 +175,22 @@ function face_error_estimate(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_r
     # prolongation of the coarse node states to the halved grid
     fg = fs.grid; N = length(fg.r)
     zp = Vector{Vector{ComplexF64}}(undef, N2)
-    j2 = 1; zp[1] = sol.z[1]
-    sc = fs.scales; m = fs.material; ωs = fs.σ / sc.ω0
+    zp[1] = sol.z[1]
     isc = inviscid_scratch(fs, ch)
-    for i in 1:N-1
-        if fg.link[i]
-            j2 += 1; zp[j2] = sol.z[i+1]
+    zs = nothing
+    for g in 1:N2-1
+        i = parent[g]
+        if g == N2 - 1 || parent[g+1] != i
+            zp[g+1] = sol.z[i+1]; zs = nothing
             continue
         end
-        # midpoint: the cell's own fourth-order value
-        zp[j2+1] = cell_stage(sol.cellinfo[i], fs, sol, i, ch; scratch = isc)
-        zp[j2+2] = sol.z[i+1]
-        j2 += 2
+        # the middle takes the cell's own fourth-order value, a kink the quadratic through its ends and middle (a
+        # cell's share does not depend on the values inside it: they only keep its residuals small)
+        zs === nothing && (zs = cell_stage(sol.cellinfo[i], fs, sol, i, ch; scratch = isc))
+        a, b = fg.r[i], fg.r[i+1]; x = fg2.r[g+1]
+        t = (x - a) / (b - a)
+        zp[g+1] = x == 0.5 * (a + b) ? zs :
+                  (2 * (t - 0.5) * (t - 1)) .* sol.z[i] .+ (-4 * t * (t - 1)) .* zs .+ (2 * t * (t - 0.5)) .* sol.z[i+1]
     end
     # reduced states at the slaved nodes of the halved grid: their slow slots (inviscid: Phi and Psi~ of the cell
     # variables)
