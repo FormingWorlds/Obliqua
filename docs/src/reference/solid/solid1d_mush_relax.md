@@ -28,7 +28,7 @@ systems is
 
 $$\begin{aligned}
     \pmb{y}_{n,m} &= (U_{n,m} , V_{n,m} , \Phi_{n,m} , X_{n,m} , Y_{n,m}, \Psi_{n,m})^T & (6\times6) \\
-    \pmb{y}_{n,m} &= (U_{n,m} , V_{n,m} , \Phi_{n,m} , P_{n,m},  X_{n,m} , Y_{n,m}, \Psi_{n,m}, R_{n,m})^T & (8\times8)
+    \pmb{y}_{n,m} &= (U_{n,m} , V_{n,m} , \Phi_{n,m} , P_{n,m},  X_{n,m} , Y_{n,m}, \Psi_{n,m}, W_{n,m})^T & (8\times8)
 \end{aligned}$$ 
 
 With this clarified, let us have a look at the diagram.
@@ -43,7 +43,7 @@ B =
 0 & 0 & 1 & b_{31} & b_{32} & b_{33}
 \end{pmatrix},$$ 
 
-We than impose continuity between $B$ and our modal
+The code uses an orthonormal basis of the same row space. We than impose continuity between $B$ and our modal
 solution vector, this is denoted by the dotted vertical line.
 
 $$\begin{pmatrix}
@@ -101,7 +101,7 @@ side of the interface has no porous degrees of freedom to match against:
 
 At a **solid $\to$ mush** transition a small regularizing term $\pmb K_n$ (a single $1$ on the melt-flux
 diagonal entry) is added to $\pmb X_n = \pmb P_n \pmb R_{n-1} + \pmb S_n$, $\pmb R_n = -\pmb X_n^{-1} \pmb Q_n$ is
-obtained with a direct solve (the pseudo-inverse only if $\pmb X_n$ is singular), and the melt-flux row of $\pmb R_n$
+obtained with the pseudo-inverse, since the row and the column of the pore pressure of the solid side are zero in $\pmb X_n$, and the melt-flux row of $\pmb R_n$
 is set to zero, so that $W = 0$ at the last solid node. The pivot only turns the (identically cancelled)
 pore-pressure row of the interface cell into a slack; through the melt-flux row of that cell, $W$ then vanishes at
 the cell face, which is the base of the porous layer (the pore pressure is free).
@@ -112,13 +112,13 @@ difference equation across the interface vanishes identically, so the pore press
 vacated row takes the melt-flux row of the same difference equation, $(\pmb C_n \pmb y_n)_W = 0$,
 i.e. zero radial melt flux at the cell face (this row has no slot in the $6\times6$ solid block
 row above), and $\pmb R_n = -\pmb X_n^{-1}\pmb Q_n$ is obtained with a direct solve. The $X$, $Y$, $\Psi$
-rows of the interface cell keep their coupling to $P_n$ and $R_n$: that part of $\pmb C^l_n \pmb y_n$ is
+rows of the interface cell keep their coupling to $P_n$ and $W_n$: that part of $\pmb C^l_n \pmb y_n$ is
 returned as `Pn_extra` and added to $\pmb X_{n+1}$ by the next block row. With both choices the
 interface cell is treated consistently and the scheme is second-order accurate across a buried porous
-layer on a grid whose interfaces fall on cell faces. Imposing $R_n = 0$ at the last porous node instead is
-first order (0.5 to 3 % error in $\mathrm{Im}\,k_2$ at $\Delta r = 1$ km in the test cases), and adding the
-regularizing $\pmb K_n$ at this interface imposes $R_n = -(\pmb C_n \pmb y_n)_P$, a drained-type
-condition that lets melt cross the interface (30 to 130 times too much Darcy dissipation in the test cases).
+layer on a grid whose interfaces fall on cell faces. Imposing $W_n = 0$ at the last porous node instead is
+first order (0.5 and 1.1 % error in $\mathrm{Im}\,k_2$ at $\Delta r = 1$ km in the test cases), and adding the
+regularizing $\pmb K_n$ at this interface imposes $W_n = -(\pmb C_n \pmb y_n)_P$, a drained-type
+condition that lets melt cross the interface (30 and 46 times too much Darcy dissipation in the test cases).
 
 The Darcy dissipation is concentrated in a poroelastic boundary layer of thickness
 $\delta = \sqrt{2 k M/(\eta_l \omega)}$, with $1/M = S + \alpha^2/(K_d + 4\mu/3)$, at every impermeable
@@ -155,7 +155,7 @@ Obliqua.run_solid1d_mush_relax
 
 The cycle-averaged dissipation density is evaluated on the solver grid and integrated over the sphere on the angular grid
 of `constants.res`. It is then volume-averaged onto the interior-model layers, which conserves the integrated heating.
-There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eqs. 38-39):
+There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eqs. 2.38-2.39):
 
 - **Shear:** $\omega\,\mathrm{Im}(\tilde\mu)\left[\sum_i |\epsilon_{ii}|^2 + 2\sum_{i<j}|\epsilon_{ij}|^2 - \tfrac13|\mathrm{tr}\,\epsilon|^2\right]$.
 - **Darcy:** $\tfrac12\,\omega^2(\eta_l/k)\,|\boldsymbol w|^2$, with $\boldsymbol w = \phi\,\boldsymbol u_{rel}$ the melt flux relative to the matrix.
@@ -167,8 +167,8 @@ $$
 $$
 
   where the second form uses $\tilde\alpha = 1 - \tilde\kappa_d/\kappa_s$ and $\tilde S = \phi/\kappa_l + (\tilde\alpha - \phi)/\kappa_s$ with real $\kappa_s, \kappa_l$.
-  This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of Hay et al. Eq. 38).
-  Hay et al. Eq. 39b, $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
+  This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of Hay et al. Eq. 2.38).
+  Hay et al. Eq. 2.39b, $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
   It is exact only for incompressible grains ($\kappa_s\to\infty$). Without the cross term, a porous layer with a lossy
   drained modulus overestimates the heating by ~9 % against the Love-number dissipation $-(2n+1)R\omega\,\mathrm{Im}(k_2)/(8\pi G)$.
   With it, the balance closes to < 0.1 % (`test/test_profile_coupling.jl`).

@@ -57,7 +57,7 @@ core-inertia-aware solver.
 
 - [Liquid-Phase](@ref) — the Laplace tidal equations for a magma ocean
   or other fully fluid layer, and the family of radial dissipation
-  profiles (including the energy-conserving `dynamic_interp` default)
+  profiles (including `dynamic_interp`)
   used to distribute that heating with depth.
 
 #### 6. Reading out the answer

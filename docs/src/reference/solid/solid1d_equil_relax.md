@@ -34,18 +34,18 @@ Rather than hand-deriving this row, it is obtained numerically as the left null 
 
 $$I_c = \begin{pmatrix} r^n \\ 2(n-1)r^{n-1} \end{pmatrix}$$
 
-`"solid"` and `"inertial"` core types are declared in the interface but raise an error if selected, so the constraint construction is presently liquid-core-only. An optional `patch` keyword can insert an infinitesimally thin solid shell just above the core (via placeholder $\mu$, $K$ values) to work around a known $y_2$–$y_4$ decoupling instability in fluid layers — though since $\mu, K$ do not appear in $\pmb{A}$, this patch's effect on the reduced system is limited to whatever downstream consumers of $\mu, K$ exist outside this reduced ODE.
+`"solid"` and `"inertial"` core types are declared in the interface but raise an error if selected, so the constraint construction is presently liquid-core-only. An optional `patch` keyword replaces $\mu$ and $K$ of the lowest grid cell by those of a solid shell. Since $\mu, K$ do not appear in $\pmb{A}$, it does not change the result.
 
 #### Upper Boundary (Surface)
 At the surface, `get_surface_bc!` is called twice — once for the tidal-forcing case and once for the load-forcing case — each returning its own $1\times2$ matrix $B_N$ and right-hand side $b$, together with directly-evaluated surface values $y_2$ and $y_6$ (obtained from a separate analytic relation rather than from the propagated 2-vector). The reduced system is then solved for the potential-related pair, and the classical surface relation
 
 $$y_1 = \frac{y_2}{g\rho} + \frac{y_5}{g}$$
 
-is used to recover $y_1$. The full six-component output vector is finally assembled as
+is used to recover $y_1$. Here $y_1$ to $y_4$ are, in this order, the radial displacement, the radial stress, the tangential displacement and the tangential stress. The full six-component output vector is finally assembled as
 
 $$\pmb{y} = (y_1,\ y_2,\ 0,\ 0,\ y_5,\ y_6)$$
 
-with $y_3 = y_4 = 0$ imposed by construction, since no shear stresses are solved for in this reduced formulation.
+with $y_4 = 0$ since a fluid carries no shear stress. The tangential displacement $y_3$ is not constrained in this reduced formulation and is set to zero.
 
 ---
 
@@ -54,7 +54,7 @@ with $y_3 = y_4 = 0$ imposed by construction, since no shear stresses are solved
 The assembled system again has the block-tridiagonal Henyey structure, but with $2\times2$ blocks instead of $6\times6$:
 
 * **Core step** (`core_boundary`): combines $B_1$ with the upper half of $C_1$ to form $S_1$, and initializes $R_1 = -S_1^{-1}Q_1$.
-* **Propagation step** (`propagate_solid`): for each interior layer, carries forward the "stored" lower half-rows of $C_n$ and $D_{n+1}$ from the previous step to build $P_n$, $S_n$, $Q_n$, then updates
+* **Propagation step** (`propagate_solid`): for each interior layer, carries forward the "stored" lower half-rows of $C_{n-1}$ and $D_n$ from the previous step to build $P_n$, $S_n$, $Q_n$, then updates
 
   $$X_n = P_n R_{n-1} + S_n, \qquad R_n = -X_n^{-1}Q_n$$
 

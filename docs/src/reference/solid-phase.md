@@ -26,8 +26,9 @@ $y$-functions are
 
 $$\pmb{y}_{n,m} = (U_{n,m} , V_{n,m} , X_{n,m} , Y_{n,m}, \Phi_{n,m} , \Psi_{n,m}, P_{n,m}, R_{n,m})^T$$
 
-with $P_{n,m}$ the pore pressure, and $R_{n,m}$ the relative tangential
-displacement. Notably, these $y$-functions come in pairs, although this
+with $P_{n,m}$ the pore pressure, and $R_{n,m}$ the radial displacement of
+the melt relative to the matrix. The solvers carry the melt flux
+$W_{n,m} = \phi R_{n,m}$ in its place. Notably, these $y$-functions come in pairs, although this
 may not be generally true. We can define two sets, both sets are bounded
 from below (e.g. core or internal source), but only one set is bounded
 from above (e.g. surface or internal sink). The sets are
@@ -91,7 +92,7 @@ third row because $y_6$ is already Takeuchi & Saito's (1972) combined
 (n-1)y_6/r + \ldots$, has no coupling to $y_5$ (unlike the raw
 potential-gradient definition used in some other conventions). The
 surface mass load can also be written as an external potential $U'$ such
-that $\zeta_n = [(2n + 1)/4 \pi G a] U'_n$. 
+that $\zeta_n = [(2n + 1)/4 \pi a^2] U'_n$ (a potential $G U'_n / a$). 
 
 $$\begin{aligned}
 y_{3}(R)   &= - \frac{(2n + 1)g_e}{4 \pi G R} \left[\frac{G}{R} U'_n \right] - P_n \\
@@ -99,10 +100,9 @@ y_{4}(R)   &= \tau_n \\
 y_{6}(R)   &= \frac{2n+1}{R} \left(U_n + \left[\frac{G}{R} U'_n \right] \right)
 \end{aligned}$$ 
 
-Note that `get_surface_bc!` in `src/common.jl` does not literally apply
-this $\zeta_n \leftrightarrow U'_n$ conversion; it instead sets
-$(U,U',\tau,P)$ directly as dimensionless $0$/$1$ selector flags (see
-below), which for the load case numerically works out to $y_3(a) =
+`get_surface_bc!` in `src/common.jl` uses these expressions with
+$(U,U',\tau,P)$ as $0$/$1$ selector flags (see below), which for the load
+case gives $y_3(a) =
 -(2n+1)g(a)/(4\pi a^2)$ and $y_6(a) = (2n+1)G/a^2$ — see
 [Solid-Phase - solid1d](@ref) for the concrete tidal/load values the
 code actually produces.
@@ -123,9 +123,9 @@ non-dimensional here (i.e. 1 if present or 0 if not present). They each
 give rise to their own set of Lovenumbers ($h_n , l_n , k_n$), which can
 be combined into a distortion potential of the planet through
 
-$$U_n^D = k_n^T + (1+k_n^L)U_n^L + K_n^P U_n^P,$$
+$$U_n^D = k_n^T U_n^T + (1+k_n^L)U_n^L + k_n^P U_n^P,$$
 
-where $U_n^L$ and
+where $U_n^T$ is the tidal potential, and $U_n^L$ and
 $U_n^P$ are, respectively, the mass-load and pressure potentials:
 
 $$U_n^L = \frac{3}{2n+1}\frac{g \mathcal{S}_n}{\rho_b}, \qquad U_n^P = \frac{3}{2n+1}\frac{\mathcal{Q_n}}{\rho_b}$$
@@ -196,9 +196,9 @@ with ($\ell = n$, same thing, different notation) and
 
 $$\beta = \lambda + 2 \mu$$
 
-and $\lambda$ is the second Lamé parameter
+and $\lambda$ is the first Lamé parameter
 that is expressed in terms of the shear modulus $\mu$ (also known as
-first Lamé parameter) and the bulk modulus $\kappa$
+second Lamé parameter) and the bulk modulus $\kappa$
 
 $$\lambda = \kappa - \frac{2}{3}\mu.$$
 
@@ -208,7 +208,8 @@ $U_{n,m} , V_{n,m} , X_{n,m} , Y_{n,m}, \Phi_{n,m} , \Psi_{n,m}$. We may
 extend the motion matrix to also include corrections from porosity, the
 corresponding a matrix will have size $8\times 8$. A dot ($\cdot$) marks
 an entry that is carried over unchanged from the $6\times 6$ matrix
-above (whether or not that entry happens to be zero); an explicit "$0$"
+above, with $\kappa$ replaced by the drained modulus $K_d$ (whether or not
+that entry happens to be zero); an explicit "$0$"
 means the entry is genuinely zero, or genuinely new and zero, in the
 poro-elastic system.
 
@@ -253,7 +254,9 @@ The terms involving $k$, $\eta_\ell$,
 and $\omega$ represent viscous coupling between the solid and liquid
 phases, while the terms with $G$ describe self-gravitational feedback.
 When $\phi = 0$, the system reduces to the single-phase viscoelastic
-formulation.
+formulation. The matrix is written for $R$. For $W = \phi R$, as in
+`get_A!`, the eighth column is divided by $\phi$ and the eighth row is
+multiplied by $\phi$.
 
 It is important to note that the ordering of the elements in
 $\pmb{A}_n(r)$ and $\pmb{y}_{n,m}(r)$ must be consistent. Different
@@ -335,8 +338,8 @@ The three columns correspond to the elementary
 solutions. Similar to how we were able to define different
 $\pmb{A}_l(r)$, we may also impose different effects on our core,
 yielding different elementary solutions. Specifically, we may impose
-that the core is a incompressible solid, or that it is a rotating fluid
-core, taking into account inertia effects at high forcing frequencies.
+that the core is a incompressible solid, or that it is an oscillating
+fluid core, taking into account inertia effects at high forcing frequencies.
 For now, this simple and elegant solution will suffice, though the
 inclusion of inertia effects will be essential for the Earth-Moon
 system, this does not change the method so we can proceed like this for
@@ -350,7 +353,7 @@ are two static (frequency-independent) limits and two dynamic
 
 * **`"liquid"`**: the static ($\omega = 0$) fluid core matrix $\pmb{I}_C$ given
   above (Takeuchi & Saito 1972). Two columns carry the physical degrees of
-  freedom; the third is a pure tangential-slip vector ($y_2 = 1$, else $0$),
+  freedom; the second is a pure tangential-slip vector ($y_2 = 1$, else $0$),
   representing the discontinuity in horizontal displacement that a fluid core
   permits at the fluid-solid interface.
 * **`"solid"`**: the static, incompressible, elastic solid core of Love
@@ -360,7 +363,7 @@ are two static (frequency-independent) limits and two dynamic
   vector.
 * **`"inertial-liquid"`**: the general, oscillating ($\omega \neq 0$),
   compressible fluid ($\mu = 0$) core (Takeuchi & Saito 1972; Korenaga 2025).
-  This is the case derived below. It reduces to `"liquid"` as $\omega \to 0$:
+  It reduces to `"liquid"` as $\omega \to 0$:
   a slowly oscillating fluid approaches hydrostatic equilibrium.
 * **`"inertial"`**: the general, oscillating, compressible, finite-$\mu,K$
   solid core (Takeuchi & Saito 1972; Kervazo et al. 2021). It reduces to
@@ -374,9 +377,8 @@ Use `"solid"`/`"liquid"` for the static limit, and
 `"inertial"`/`"inertial-liquid"` when frequency-dependent (dynamic) effects
 at the core boundary matter. The full matrix entries for `"solid"` and
 `"inertial"` are implemented in `get_Ic` (`src/common.jl`) and are not
-reproduced here; the derivation below covers the `"inertial-liquid"` case in
-detail, since it is algebraically the most tractable of the two dynamic
-options.
+reproduced here; for `"inertial-liquid"`, the next section gives the form at
+low forcing frequency.
 
 ### Nullspace vs. direct use: shooting vs. relaxation
 
@@ -399,7 +401,7 @@ since it is easy to conflate them.
   be expressed as a *linear constraint* $\pmb{B}_1 \pmb{y}(r_C^+) = 0$
   that any admissible solution vector satisfies. This $\pmb{B}_1$ is
   obtained numerically as the left nullspace of $\pmb{I}_C$ (`get_core_bc!`
-  in `src/common.jl`: `nullspace(transpose(Ic))`), i.e. the row vectors
+  in the file of each solver: `nullspace(transpose(Ic))`), i.e. the row vectors
   orthogonal to every column of $\pmb{I}_C$. Since $\pmb{I}_C$'s three
   columns span the admissible 3-dimensional subspace of the 6-dimensional
   state space at the CMB, this 3-dimensional orthogonal complement is
@@ -413,7 +415,7 @@ exactly this way in `get_Ic` (Takeuchi & Saito 1972; Korenaga 2025;
 Kervazo et al. 2021 — see the citations above), using the full,
 frequency-dependent Bessel-function solution rather than any low-frequency
 approximation. In the low-forcing-frequency limit relevant to most solid
-cores ($k^2 \ll -1$, i.e. roughly $\omega \ll 10^{-3}\,\text{s}^{-1}$ for
+cores ($x^2 = k^2 r^2 \ll -1$, i.e. roughly $\omega \ll 10^{-3}\,\text{s}^{-1}$ for
 Earth's core), that general solution admits a considerably simpler,
 purely algebraic closed form (no Bessel functions or their recursion
 relations required):
@@ -423,8 +425,8 @@ $$\begin{aligned}
     \bar{y}_2 (r) &= -r^{n+1} [-z_n(x) - h] \\
     \bar{y}_3 (r) &= -\lambda f r^n x^2 \\
     \bar{y}_4 (r) &= 0 \\
-    \bar{y}_5 (r) &= -3\gamma f r^{n+2} \\
-    \bar{y}_6 (r) &= -3\gamma [(2n+1)f - nh] r^{n+1}
+    \bar{y}_5 (r) &= 3\gamma f r^{n+2} \\
+    \bar{y}_6 (r) &= 3\gamma [(2n+1)f - nh] r^{n+1}
 \end{aligned}$$
 
 with $\gamma = 4\pi G\rho/3$, $f = -\omega^2/\gamma$, $h = f-(n+1)$, and

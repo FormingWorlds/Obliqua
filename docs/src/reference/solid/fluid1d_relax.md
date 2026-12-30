@@ -3,7 +3,7 @@
 
 # Whole column - fluid1d-relax
 
-`fluid1d-relax` (`module_fluid = "fluid1d-relax"`) solves the whole interior as one non-rotating, radially resolved column. Solid, mush and fluid layers, in any order, are passed through a single Henyey relaxation from the core-mantle boundary (CMB) to the surface, so tilt, loading and self-attraction of a fluid layer follow from the column solution rather than from separate terms. Without rotation the spherical-harmonic degrees decouple: only the forcing degree $n$ is solved, and the Love number is read at the surface,
+`fluid1d-relax` (set as `module_solid`, `module_mushy` and `module_fluid`, or with interfaces that make the whole column one phase) solves the whole interior as one non-rotating, radially resolved column. Solid, mush and fluid layers, in any order, are passed through a single Henyey relaxation from the core-mantle boundary (CMB) to the surface, so tilt, loading and self-attraction of a fluid layer follow from the column solution rather than from separate terms. Without rotation the spherical-harmonic degrees decouple: only the forcing degree $n$ is solved, and the Love number is read at the surface,
 
 $$k_n = y_5(R) - 1 .$$
 
@@ -25,7 +25,7 @@ They interpolate the permeability too, so melt can also flow in the edge of a la
 The fluid layers are the layers connected to the surface that satisfy `fluid_criterion`:
 
 * `:viscosity`: viscosity below `visc_fluid`.
-* `:skeleton`: the drained frame modulus is zero (failed skeleton). The drag then also acts on the solid and mush layers below, down to where the loss modulus stops exceeding the storage modulus at the forcing frequency.
+* `:skeleton`: the real part of the drained frame modulus is not positive, or the porosity is 1 (failed skeleton). The drag then also acts on the solid and mush layers below, down to where the loss modulus stops exceeding the storage modulus at the forcing frequency.
 
 Rayleigh drag acts on the horizontal motion only. In the tangential momentum row,
 

@@ -18,6 +18,8 @@ where:
 *   **$P_t, P_b$**: The heating intensities at the top and bottom interfaces.
 *   **$l_t, l_b$**: The characteristic decay lengths, defined as a fraction of the total segment thickness ($l = \text{width} \cdot \Delta R$).
 
+Each exponential is evaluated at the layer centres and divided by its largest value there.
+
 
 
 #### 2. Inferring Love Numbers

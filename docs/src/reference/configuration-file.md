@@ -6,7 +6,7 @@ CollapsedDocStrings = true
 
 # Configuration
 
-The configuration files follow the conventions used within PROTEUS. The default `all_options.toml` file (`res/config/all_options.toml`) contains all available parameters together with their defaults; the full parameter table is also available on the [Configuration file](@ref) how-to-guide page. This page instead walks through the `[orbit.obliqua]` block topic by topic and links each group of parameters to the reference page that derives the underlying model. A key without a default is needed only when the configured models, spectrum, materials or core read it (for example `ncalc` only with `solid1d` or `solid1d-mush`); `run_tides` reports every missing needed key and every value outside its allowed set in one error.
+The configuration files follow the conventions used within PROTEUS. The default `all_options.toml` file (`res/config/all_options.toml`) contains all available parameters with a value for each; the main parameters are also listed on the [Configuration file](@ref) how-to-guide page. This page walks through the `[orbit.obliqua]` block topic by topic and links each group of parameters to the reference page that derives the underlying model. A key without a default is needed only when the configured models, spectrum, materials or core read it (for example `ncalc` only with `solid1d` or `solid1d-mush`); `run_tides` reports every missing needed key and every value outside its allowed set in one error.
 
 ### Globals
 
@@ -39,8 +39,8 @@ The configuration files follow the conventions used within PROTEUS. The default 
 | :--- | :--- | :--- |
 | `path` | str | Directory where output files are stored. |
 | `time` | float | Current time of the simulation run in years (used for output file naming). |
-| `logging` | str | Logging level (e.g. `"INFO"`, `"DEBUG"`). |
-| `plot_fmt` | str | Output format for generated plots (`"png"` or `"pdf"` recommended). |
+| `logging` | str | Not read by Obliqua. |
+| `plot_fmt` | str | Not read by Obliqua. |
 
 ```@raw html
 </div>
@@ -62,7 +62,7 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `store_3D` | bool | Store 3D tidal response (displacement, stress, strain) for each layer. Generates large output files; if `false`, radial profiles are stored instead. |
+| `store_3D` | bool | Store the heating maps over colatitude and longitude of each layer and mode. Generates large output files; if `false`, their integrals over the sphere are stored instead. |
 | `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 Hz); does not affect the Love numbers. |
 | `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes keep the default scales. Do not combine with BigFloat precision. |
 | `solid_shell` | bool | Insert an infinitesimal solid shell around the core to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
@@ -74,7 +74,7 @@ See [Rheology](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `min_frac` | float | Minimal segment radius fraction before smoothing [dimensionless]. Thinner segments at the CMB or sandwiched between two segments of the same phase are merged into their neighbours; a liquid layer at the surface is never merged and always stays a fluid segment. |
+| `min_frac` | float | Minimal segment thickness, as a fraction of the mantle thickness [dimensionless]. Thinner segments at the CMB, at the surface or sandwiched between two segments of the same phase are merged into their neighbours; a liquid layer at the surface is never merged and always stays a fluid segment. |
 | `visc_l` | float | Pure liquid viscosity [Pa s]. |
 | `material_mu` | str | Rheology of the complex shear modulus: `"elastic"` (or `"none"`), `"maxwell"`, `"andrade"`, `"burgers"`, `"sundberg-cooper"`, `"voigt"` or `"newton"`. See [Rheology](@ref). |
 | `material_k` | str | Rheology of the complex bulk modulus, same options as `material_mu`. The one-phase solvers (`solid1d`, `solid1d-relax`) apply it to the bulk modulus, the two-phase solvers (`solid1d-mush`, `solid1d-mush-relax`, `fluid1d-relax`, `veitchii`) to the drained frame modulus. |
@@ -147,7 +147,7 @@ See [Solid-Phase](@ref) for the underlying theory.
 See [Mush layer - interp](@ref) for the underlying model.
 
 * **`"none"`**: No explicit mushy layer treatment.
-* **`"interp"`**: Tidal dissipation transitions smoothly between solid and fluid regimes using interpolation across the melt fraction range. Accounts for imaginary part of the Lovenumber, but not the real part.
+* **`"interp"`**: The heating at the two boundaries of the mush segment decays exponentially into the segment. Accounts for imaginary part of the Lovenumber, but not the real part.
 * **`"solid1d-mush"`**, **`"solid1d-mush-relax"`**: solved together with the solid phase below, which must use the same model; any other model there is an error.
 * **`"fluid1d-relax"`**, **`"veitchii"`**: whole-column models, set on every phase (see below).
 
@@ -185,10 +185,10 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
-| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
+| `core_props` | str | Source of the core density, shear modulus and bulk modulus: `[struct]` (`"core"`) or the lowest mantle layer (`"mantle"`). |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
-| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt volume fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
+| `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt volume fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; [Hay et al. 2025](bibliography.md#Porous-tides), Eq. 4.7). Must lie in (0.0769, 1]. |
 | `porosity_thresh` | float | Percolation threshold, at which there is a first-order transition from fully connected to fully isolated pore space [dimensionless]. |
 
 ```@raw html
@@ -211,7 +211,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | :--- | :--- | :--- |
 | `sigma_R` | float | Rayleigh drag rate at the interface [s^-1]. |
 | `sigma_R_inf` | float | Rayleigh drag rate in the bulk (pure) fluid [s^-1]. |
-| `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"` (default). See [Liquid-Phase](@ref) for the physical meaning of each. |
+| `sigma_R_prf` | str | Vertical drag profile: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"`. See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |
 | `efficiency` | float | Rayleigh drag efficiency at the core interface [dimensionless]. |
 | `visc_fluid` | float | Optional, default `1e8`. `fluid1d-relax`, `veitchii`: the contiguous layers from the surface down with a viscosity below this value [Pa s] are fluid, at every forcing frequency. |
@@ -265,8 +265,8 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `b_width` | float | Width of the bottom dissipation peak, as a fraction of layer thickness. |
-| `t_width` | float | Width of the top dissipation peak, as a fraction of layer thickness. |
+| `b_width` | float | Width of the bottom dissipation peak, as a fraction of the thickness of the mush segment. |
+| `t_width` | float | Width of the top dissipation peak, as a fraction of the thickness of the mush segment. |
 
 ```@raw html
 </div>
