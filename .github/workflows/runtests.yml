@@ -42,10 +42,14 @@ jobs:
           fi
 
       - uses: julia-actions/setup-julia@v2
+        id: julia
         with:
           version: '1.13.5'
+      # Precompilation fails on package images without the CPU target of this job, so the name holds the target.
       - uses: julia-actions/cache@v3
         with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};julia=${{ steps.julia.outputs.julia-version }};cpu=${{ env.JULIA_CPU_TARGET }}
+          save-always: false
           delete-old-caches: false
 
       - name: Run tests
