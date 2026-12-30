@@ -38,15 +38,13 @@ module solid1d_relax
     - `core::String="liquid"            : Type of core boundary condition to apply. Options are "liquid" for a fluid core, "solid" for a solid core, and "inertial" for a core with inertial response.
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
-    - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
 
     # Returns
     - `y_t::Vector{precc}`              : Vector of length 6 representing the tidal solution at the surface (radius = R_planet). This includes the displacements, stresses, and potential at the surface.
-    - `y_l::Vector{precc}`              : Vector of length 6 representing the load solution at the surface (radius = R_planet). This includes the displacements, stresses, and potential at the surface.
     - `R::Vector{Matrix{precc}}`        : Vector of 6x6 matrices representing the coefficients of the ODE system at each radial layer.
     - `S::Matrix{prec}`                 : 6x6 matrix representing the normalization.
     """
-    function solve_radial_system(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core::String="liquid", inertial_terms::Bool=true, patch::Bool=false, svd_floor::Float64=1e-8)
+    function solve_radial_system(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core::String="liquid", inertial_terms::Bool=true, patch::Bool=false)
 
         Nr = length(r)
 
@@ -84,9 +82,9 @@ module solid1d_relax
         C1l, D2l = propagate_solid(R, C1l, D2l, ids[2], rs, ρs, gs, μs, Ks, ωs, n; G0=G0, inertial_terms=inertial_terms)
 
         # component 3: apply surface boundary condition and solve for the final solution at the surface
-        y_t, y_l = surface_boundary(R, C1l, D2l, ids[3], rs, ρs, gs, μs, Ks, ωs, n; G0=G0, svd_floor=svd_floor)
+        y_t = surface_boundary(R, C1l, D2l, ids[3], rs, ρs, gs, μs, Ks, ωs, n; G0=G0)
 
-        return y_t, y_l, R, S
+        return y_t, R, S
 
     end
 
@@ -254,37 +252,19 @@ module solid1d_relax
 
     Keyword Arguments
     - `G0::prec=1`                      : Gravitational constant used for non-dimensional scaling.
-    - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
 
     # Returns
     - `y_t::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the tidal problem.
-    - `y_l::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the load problem.
     """
-    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, svd_floor::Float64=1e-8)
+    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1)
 
-        start_id, end_id = ids
+        # the boundary condition gives y3, y4 and y6, the lower half of the recursion the other values
+        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0)
+        D = CNm_l * R[first(ids)] + DN_l
+        free = [1, 2, 5]
+        y_t[free] = -(D[:, free] \ (D * y_t))
 
-        # tidal surface boundary condition
-        BN_t, b_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0)
-        # load surface boundary condition
-        BN_l, b_l = get_surface_bc!(r[end], g[end], n, 0, 1, 0, 0; G0=G0)
-
-        # permute the boundary condition vector
-        b_t = b_t[ [1,2,5,3,4,6] ]
-        b_l = b_l[ [1,2,5,3,4,6] ]
-
-        PN = [CNm_l; zeros(3,6)]
-        SN_t = [DN_l; BN_t]
-        SN_l = [DN_l; BN_l]
-
-        XN_t = PN * R[start_id] + SN_t
-        XN_l = PN * R[start_id] + SN_l
-
-        # tidal and load surface solves share the matrix (only the forcing differs): both regularized alike
-        y_t = regularized_solve(XN_t, b_t, svd_floor)
-        y_l = regularized_solve(XN_l, b_l, svd_floor)
-
-        return y_t, y_l
+        return y_t
 
     end
 
@@ -351,28 +331,23 @@ module solid1d_relax
     - `core::String="liquid"            : Type of core boundary condition to apply. Options are "liquid" for a fluid core, "solid" for a solid core, and "inertial" for a core with inertial response.
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
-    - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
 
     # Returns
     - `y_t::Matrix{ComplexF64}`         : 6xN matrix of the solution at all radial grid points, where N is the number of radial layers. Each column corresponds to a radial grid point, and each row corresponds to a state variable (displacements, stresses, potential).
-    - `y_l::Matrix{ComplexF64}`         : 6x1 matrix of the solution at the surface for the load problem.
     """
-    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8)
+    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false)
 
         # solve radial system to get surface solution and recursion matrices
-        yN_t, yN_l, R, S = solve_radial_system(r, ρ, g, μ, K, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, svd_floor=svd_floor)
+        yN_t, R, S = solve_radial_system(r, ρ, g, μ, K, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
 
         Nr = length(r)
         T = eltype(yN_t)
 
         # allocate as 6 x N matrix 
         y_t = Matrix{T}(undef, 6, Nr)
-        y_l = Matrix{T}(undef, 6, 1)
 
         # solve outer  (tides)
         y_t[:, Nr] = yN_t
-        # solve outer (load)
-        y_l[:, 1] = yN_l
 
         # back-substitution
         for i in Nr-1:-1:1
@@ -383,13 +358,11 @@ module solid1d_relax
         for i in 1:Nr
             y_t[:, i] = S * y_t[:, i]
         end
-        y_l[:, 1] = S * y_l[:, 1]
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)
-        y_l = ComplexF64.(y_l)
 
-        return y_t, y_l
+        return y_t
     end
 
 end

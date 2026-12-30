@@ -52,7 +52,7 @@ function mi_solve(pos::Int; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
         copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-    y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
+    y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     kT = y[5, end] - 1
     SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)
@@ -201,7 +201,7 @@ function mi_two(phi2, phi3; perm=MI_PERM, ω=MI_OMEGA, dr=2000)
     r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
         copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), κl, κd, α, ηl, phi, k, MI_MCORE, dr, round(Int, 1.01dr))
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-    y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
+    y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, ω, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     kT = y[5, end] - 1
     SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)
@@ -244,7 +244,7 @@ end
         r_grid, ρ, _, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(
             copy(MI_RAD), copy(MI_RHO), copy(MI_RHO), η, μc, copy(MI_BULK), fill(1e9, 4), κd, α, fill(1e2, 4), phi, k, MI_MCORE, 2000, 2020)
         rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-        y, _ = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
+        y = solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, MI_OMEGA, ρ .* ϕ, κl, κd, α, ηl, ϕ, k, 2,
             1.0e4, ComplexF64(0), ComplexF64(1.3e11), [MI_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
         kT = y[5, end] - 1
         SG = solid1d_mush_relax.define_spherical_grid(20.0, 2, 2)

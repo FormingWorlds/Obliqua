@@ -19,7 +19,6 @@ module common
 
     export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
-    export regularized_solve
 
     
     """
@@ -1569,27 +1568,6 @@ module common
             A[Y[8],Y[8]] = 1im * k *ρₗ*g *n*(n+1) / (ω*ϕ*ηₗ)*r_inv^2  - 2r_inv 
         end
 
-    end
-
-
-    """
-        regularized_solve(X, b, svd_floor)
-
-    Solve `X * y = b` by a singular value decomposition of `X` with its rows and columns scaled to a largest entry of 1.
-    Singular values below `svd_floor` times the largest one are raised to that value, so a function without a condition
-    (a liquid layer in a solid solver) gives a finite solution.
-
-    The scaling comes first because the rows and columns of the surface system have different units: the ratio of the raw
-    singular values reaches 1e22 for a soft surface layer at a low forcing frequency, although the system is regular.
-    """
-    function regularized_solve(X::AbstractMatrix, b::AbstractVector, svd_floor::Float64)
-        scale(v) = (largest = maximum(abs, v); iszero(largest) ? 1.0 : 1 / largest)
-        A = ComplexF64.(X)
-        rows = scale.(eachrow(A));  A = rows .* A
-        cols = scale.(eachcol(A));  A = A .* transpose(cols)
-        F = svd(A)
-        s = max.(F.S, svd_floor * F.S[1])
-        return precc.(cols .* (F.V * ((F.U' * (rows .* ComplexF64.(b))) ./ s)))
     end
 
 

@@ -72,7 +72,7 @@ function pc_fine(; melt_ratio=1.0, porous=0, dr_min=1000, dr_max=2000)
         copy(PC_RAD), copy(PC_RHO), pc_melt(PC_RHO, phi, melt_ratio), η, μc, copy(PC_BULK), fill(1e9, nb), κd, α,
         fill(1e2, nb), phi, k, PC_MCORE, dr_min, dr_max)
     rc = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
-    y, _ = Obliqua.solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2,
+    y = Obliqua.solid1d_mush_relax.compute_y(rc, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2,
         1.0e4, ComplexF64(0), ComplexF64(1.3e11), [PC_RP, M_tot, G]; core="liquid", inertial_terms=false, patch=false)
     SG = Obliqua.solid1d_mush_relax.define_spherical_grid(res, 2, 2)
     Eμ, Eκ, El = Obliqua.solid1d_mush_relax.get_heating_profile(y, r_grid, ρ, g_grid, μc, κs, PC_OMEGA, ρl, κl, κd, α, ηl, ϕ, k, 2, SG)

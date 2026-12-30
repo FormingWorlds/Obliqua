@@ -46,17 +46,15 @@ module solid1d_mush_relax
     - `core::String="liquid"            : Type of core boundary condition to apply. Options are "liquid" for a fluid core, "solid" for a solid core, and "inertial" for a core with inertial response.
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
-    - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
 
     # Returns
     - `y_t::Vector{precc}`              : Vector of length 8 representing the tidal solution at the top of the mantle. This includes the displacements, stresses, and potential at the surface.
-    - `y_l::Vector{precc}`              : Vector of length 8 representing the load solution at the top of the mantle. This includes the displacements, stresses, and potential at the surface.
     - `R::Vector{Matrix{precc}}`        : Vector of 8x8 matrices representing the coefficients of the ODE system at each radial layer.
     - `Y_inv::Vector{Int}`              : Vector of inverse ordering indices for the 8x8 case.
     - `transitions::Vector{Int}`        : Indices of the interface layers (the ones closer to the core and surface).
     """
     function solve_radial_system(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, ρₗ::Vector{prec}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηₗ::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, n::Int,
-                                ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8)
+                                ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false)
 
         # Define ordering
         Y6 = [1,2,4,5,3,6]
@@ -165,16 +163,16 @@ module solid1d_mush_relax
         # Step 3: Surface Boundary
         if !is_mush[Nr]
             @debug("STEP: [Surface Boundary] Solid")
-            y_t, y_l = surface_boundary(R6_view, C1l, D2l, (Nr-1, Nr), rs, ρs, gs, μs, Ks, ωs, n; G0=G0, Y=Y6, svd_floor=svd_floor, Pn_extra=Pn_extra)
+            y_t = surface_boundary(R6_view, C1l, D2l, (Nr-1, Nr), rs, ρs, gs, μs, Ks, ωs, n; G0=G0, Y=Y6, Pn_extra=Pn_extra)
         else
             @debug("STEP: [Surface Boundary] Mushy")
-            y_t, y_l = surface_boundary_mush(R8_view, C1l, D2l, (Nr-1, Nr), rs, ρs, gs, μs, Ks, ωs, n; G0=G0, Y=Y8, svd_floor=svd_floor)
+            y_t = surface_boundary_mush(R8_view, C1l, D2l, (Nr-1, Nr), rs, ρs, gs, μs, Ks, ωs, n; G0=G0, Y=Y8)
         end
         
         @debug("--- Solver Complete ---\n")
 
         # Note: transitions returned here are based on the original grid for plotting/analysis
-        return y_t, y_l, R, S, Y8, findall(diff(is_mush) .!= 0)
+        return y_t, R, S, Y8, findall(diff(is_mush) .!= 0)
     end
 
 
@@ -765,34 +763,17 @@ module solid1d_mush_relax
 
     # Returns
     - `y_t::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the tidal problem.
-    - `y_l::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the load problem.
     """
-    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8], svd_floor::Float64=1e-8, Pn_extra=nothing)
+    function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8], Pn_extra=nothing)
 
-        start_id, end_id = ids
+        # the boundary condition gives y3, y4 and y6, the lower half of the recursion the other values
+        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
+        D = CNm_l * R[first(ids)] + DN_l
+        Pn_extra === nothing || (D += Pn_extra)      # surface node directly above a mush -> solid interface
+        free = Y[[1, 2, 5]]
+        y_t[free] = -(D[:, free] \ (D * y_t))
 
-        # tidal surface boundary condition
-        BN_t, b_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
-        # load surface boundary condition
-        BN_l, b_l = get_surface_bc!(r[end], g[end], n, 0, 1, 0, 0; G0=G0, Y=Y)
-
-        PN = [CNm_l; zeros(3,6)]
-        if Pn_extra !== nothing      # surface node directly above a mush -> solid interface
-            PN_R = PN * R[start_id] + [Pn_extra; zeros(3,6)]
-        else
-            PN_R = PN * R[start_id]
-        end
-        SN_t = [DN_l; BN_t]
-        SN_l = [DN_l; BN_l]
-
-        XN_t = PN_R + SN_t
-        XN_l = PN_R + SN_l
-
-        # solve outer (tides and load), regularized -- see regularized_solve
-        y_t = regularized_solve(XN_t, b_t, svd_floor)
-        y_l = regularized_solve(XN_l, b_l, svd_floor)
-
-        return y_t, y_l
+        return y_t
 
     end
 
@@ -824,29 +805,16 @@ module solid1d_mush_relax
 
     # Returns
     - `y_t::Matrix{precc}`              : 8x1 matrix representing the solution at the surface for the tidal problem.
-    - `y_l::Matrix{precc}`              : 8x1 matrix representing the solution at the surface for the load problem.
     """
-    function surface_boundary_mush(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8], svd_floor::Float64=1e-8)
+    function surface_boundary_mush(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1, Y=[1,2,3,4,5,6,7,8])
 
-        start_id, end_id = ids
+        # the boundary condition gives y3, y4, y6 and y8, the lower half of the recursion the other values
+        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
+        D = CNm_l * R[first(ids)] + DN_l
+        free = Y[[1, 2, 5, 7]]
+        y_t[free] = -(D[:, free] \ (D * y_t))
 
-        # tidal surface boundary condition
-        BN_t, b_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0, Y=Y)
-        # load surface boundary condition
-        BN_l, b_l = get_surface_bc!(r[end], g[end], n, 0, 1, 0, 0; G0=G0, Y=Y)
-
-        PN = [CNm_l; zeros(4,8)]
-        SN_t = [DN_l; BN_t]
-        SN_l = [DN_l; BN_l]
-
-        XN_t = PN * R[start_id] + SN_t
-        XN_l = PN * R[start_id] + SN_l
-
-        # solve outer (tides and load), regularized
-        y_t = regularized_solve(XN_t, b_t, svd_floor)
-        y_l = regularized_solve(XN_l, b_l, svd_floor)
-
-        return y_t, y_l
+        return y_t
 
     end
 
@@ -921,16 +889,14 @@ module solid1d_mush_relax
     - `core::String="liquid"            : Type of core boundary condition to apply. Options are "liquid" for a fluid core, "solid" for a solid core, and "inertial" for a core with inertial response.
     - `inertial_terms::Bool=true`       : Whether to include inertial terms in the motion matrix.
     - `patch::Bool=false`               : Whether to insert an infinitesimal solid shell around the core. This patches an issue where y2 and y4 become decoupled and cause the solution to diverge in fluid layers.
-    - `svd_floor::Float64=1e-8`         : Singular-value floor of the surface solve.
 
     # Returns
     - `y_t::Matrix{ComplexF64}`         : 8xN matrix of the solution at all radial grid points, where N is the number of radial layers. Each column corresponds to a radial grid point, and each row corresponds to a state variable (displacements, stresses, potential).
-    - `y_l::Matrix{ComplexF64}`         : 8x1 matrix of the solution at the surface for the load problem.
     """    
-    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, ρₗ::Vector{prec}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηₗ::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false, svd_floor::Float64=1e-8)
+    function compute_y(r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, ρₗ::Vector{prec}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηₗ::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, n::Int, ρ_core::prec, μ_core::precc, κ_core::precc, scales::Vector{prec}; core="liquid", inertial_terms=true, patch=false)
 
         # solve radial system to get surface solution and recursion matrices
-        yN_t, yN_l, R, S, Y8, transitions = solve_radial_system(r, ρ, g, μ, K, ω, ρₗ, Kl, Kd, α, ηₗ, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch, svd_floor=svd_floor)
+        yN_t, R, S, Y8, transitions = solve_radial_system(r, ρ, g, μ, K, ω, ρₗ, Kl, Kd, α, ηₗ, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
 
         Nr = length(r)
         T = eltype(yN_t)
@@ -938,13 +904,11 @@ module solid1d_mush_relax
 
         # allocate as 8 x N matrix
         y_t = zeros(T, 8, Nr)
-        y_l = zeros(T, 8, 1)
 
         # embed the surface solution; a solid surface returns the 6-vector (U, V, Phi, X, Y, Psi),
         # which occupies slots 1, 2, 3, 5, 6, 7 of the 8-vector (P and W in slots 4 and 8 are zero)
         slots = M == 8 ? (1:8) : [1, 2, 3, 5, 6, 7]
         y_t[slots, Nr] = yN_t
-        y_l[slots, 1]  = yN_l
 
         # back-substitution
         for i in Nr-1:-1:1
@@ -953,19 +917,16 @@ module solid1d_mush_relax
 
         # reorder y-functions to standard ordering (U, V, X, Y, phi, psi, P, W)
         y_t = y_t[Y8, :]
-        y_l = y_l[Y8, :]
         
         # scale the solution back to physical units
         for i in 1:Nr
             y_t[:, i] = S * y_t[:, i]
         end
-        y_l[:, 1] = S * y_l[:, 1]
 
         # convert to ComplexF64
         y_t = ComplexF64.(y_t)
-        y_l = ComplexF64.(y_l)
 
-        return y_t, y_l
+        return y_t
     end
 
 end

@@ -653,11 +653,11 @@ module Obliqua
         SphericalGrid = solid1d_relax.define_spherical_grid(res, n, m)
 
         # solve y functions across grid
-        y_t, y_l = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
+        y_t = solid1d_relax.compute_y(r_centers, ρ, g_grid, μc, κc, ω, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = y_l[5, 1]   - 1
+        kn_L = kn_T - g_grid[end] * y_t[1, end]     # reciprocity: load number = k - h
 
         # heating profile
         Eμ_tot, Eκ_tot = solid1d_relax.get_heating_profile(
@@ -972,11 +972,11 @@ module Obliqua
         SphericalGrid = solid1d_mush_relax.define_spherical_grid(res, n, m)
         
         # solve y functions across grid
-        y_t, y_l = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
+        y_t = solid1d_mush_relax.compute_y(r_centers, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms, patch=patch)
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = y_l[5, 1]   - 1
+        kn_L = kn_T - g_grid[end] * y_t[1, end]     # reciprocity: load number = k - h
 
         # heating profile
         Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(
