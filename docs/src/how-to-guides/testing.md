@@ -1,91 +1,85 @@
-
 # Testing and profiling
-
-This page covers the practical aspects of testing Obliqua: running tests, writing tests, checking coverage, and working with CI.
-
----
 
 ### Quick start
 
-To run the tests, navigate to the root of the project and execute:
-```bash
-julia --project test/runtests.jl
-```
-
-The tests will run and print information on whether they passed or failed. The tests are located in the `test/` folder, and are written using the `Test` standard library. There are several test files, each corresponding to a different module in the code. The main test file is `runtests.jl`, which runs all the tests in the other files. The test file tree is shown below:
+Run the fast tests from the root of the repository before you open a pull request.
+For the full set of solver and reference cases, run all four tiers.
 
 ```bash
-Obliqua/
-├── 📂 test/
-│   ├── 📄 recorder.jl
-│   ├── 📄 runcoverage.jl
-│   ├── 📄 runprofiler.jl
-│   ├── 📄 runtests.jl
-│   ├── 📄 test_clamps.jl
-│   ├── 📄 test_common.jl
-│   ├── 📄 test_config.jl
-│   ├── 📄 test_constants.jl
-│   ├── 📄 test_driver.jl
-│   ├── 📄 test_fluid0d.jl
-│   ├── 📄 test_fluid1d_relax.jl
-│   ├── 📄 test_gassmann.jl
-│   ├── 📄 test_hansen.jl
-│   ├── 📄 test_helper.jl
-│   ├── 📄 test_interfaces.jl
-│   ├── 📄 test_interior.jl
-│   ├── 📄 test_mush_interfaces.jl
-│   ├── 📄 test_obliqua.jl
-│   ├── 📄 test_output.jl
-│   ├── 📄 test_profile_coupling.jl
-│   ├── 📄 test_rational.jl
-│   ├── 📄 test_response.jl
-│   ├── 📄 test_rheology.jl
-│   ├── 📄 test_segments.jl
-│   ├── 📄 test_setup.jl
-│   ├── 📄 test_solid0d.jl
-│   ├── 📄 test_solid1d.jl
-│   ├── 📄 test_solid1d_equil_relax.jl
-│   ├── 📄 test_solid1d_mush.jl
-│   ├── 📄 test_solid1d_mush_relax.jl
-│   ├── 📄 test_solid1d_relax.jl
-│   ├── 📄 test_spectrum.jl
-│   ├── 📄 test_stacking.jl
-│   └── 📝 test.toml
+julia --project=. test/runtests.jl fast
+julia --project=. test/runtests.jl all
 ```
 
-Every file is run, one line per file says whether it passed, and the exit code is nonzero if any failed. With the environment variable `TEST_RESULTS` set to a path, the outcome is also written there as JSON for the page [Latest results](@ref).
+With no argument, the runner selects `all`.
+It prints the number of checks and the elapsed time for each file.
+A failed check, a file with no checks or a time above the limit gives a nonzero exit code.
 
-Note that the tests are designed to mirror the source tree structure, with each test file corresponding to a module in the `src/` folder. This makes it easy to locate and run tests for specific modules.
+| Tier | What to check | Limit per file |
+|:---|:---|---:|
+| `unit` | Individual functions and their physical limits | 30 s |
+| `smoke` | One small calculation with each tidal solver | 60 s |
+| `integration` | Interactions between layers and solvers | 300 s |
+| `slow` | Long calculations with two phases | 3600 s |
 
----
+The fast suite runs the smoke and unit tests.
+Their file times must add up to less than 150 s.
+These times include compilation during each test.
+
+### Run a single test file
+
+Pass a tier name or the part of the filename between `test_` and `.jl`.
+For example, the first command selects `test/test_fluid_heating.jl` and the setup checks.
+The second command runs all unit tests in reverse order to expose any dependence on shared state.
+
+```bash
+julia --project=. test/runtests.jl fluid_heating
+REVERSE_TESTS=true julia --project=. test/runtests.jl unit
+```
+
+The `model_inputs` selection runs the timed smoke tests after setup so that Julia compiles the solvers before the input checks.
+Use `0` or `none` for setup alone.
+
+### Add a test
+
+Place the file in `test/` and declare its tier once, for example `const TIER = :unit`.
+The runner includes each file in its own module.
+Import the packages you use and group related checks in a Julia `@testset`.
+For a physical quantity, compare the result with an independent calculation or a known limit.
+State the units and choose a tolerance that distinguishes the expected result from a plausible error.
 
 ### Coverage
 
-To check the code coverage of the tests, you can use the `Coverage` package in Julia. Run the following command:
+Run both commands from the same directory.
+The first records which lines ran and saves the checks for [Latest results](@ref).
+The second reads the counters and writes the report to `coverage.md` and the line counts to `coverage.info`.
+
 ```bash
-julia --project test/runcoverage.jl
+TEST_RESULTS=tests.json julia --project=. --code-coverage=user test/runtests.jl all
+TEST_RESULTS=tests.json julia --project=. test/runcoverage.jl
 ```
 
-We target a minimum of 80% coverage for the codebase. The coverage report will be generated in the `test/coverage/` folder, and can be viewed in a web browser by opening the `index.html` file.
-
----
+Each test run clears the old coverage counters.
+Read the report before you start another run.
+For a complete set of results, the coverage check uses the higher of the minimum in `test/coverage_floor.toml` and the one in `badges/coverage_floor.toml`, if present.
+The automatic increase stops at 90%.
 
 ### Profiling
 
-To profile the performance of the code, you can use the `Profile` package in Julia. Run the following command:
-```bash
-julia --project test/runprofiler.jl
-```
+Use the profiler to locate expensive calls in a tidal calculation.
+With no arguments, it reads `test/test.toml` and writes the flame graph to `profile_report/profile.html`.
 
----
+```bash
+julia --project=. test/runprofiler.jl
+```
 
 ### CI/CD pipeline
 
-Pull requests are automatically tested using GitHub Actions. The workflow is defined in the `.github/workflows/runtests.yml` file. The basic structure follows
+The pull request job in `.github/workflows/runtests.yml` has 10 minutes for setup, fast tests and reports.
+It rejects a decrease in the minimum set by the base commit.
+Codecov labels this run `unit-tests`.
 
-1. **Check out repository**: Checks out the codebase using `actions/checkout@v4`.
-2. **Set up Julia**: Initializes the Julia runtime environment (version `1.13`) via `julia-actions/setup-julia@v2`.
-3. **Run test suite**: Instantiates the project environment and executes unit and integration tests with code coverage enabled (`Pkg.test(coverage=true)`).
-4. **Process coverage**: Runs `test/runcoverage.jl` to compute coverage statistics, exports the total percentage into the environment, and appends the markdown coverage report to the job summary.
-5. **Upload to Codecov**: Submits the generated coverage reports to Codecov (`FormingWorlds/Obliqua`) using `codecov/codecov-action@v5`.
-6. **Publish test badges**: Updates the remote GitHub Gist containing test badge JSON files (`tests-unit.json`, `tests-integration.json`, `tests-total.json`) via the GitHub API (runs only on `push` events to `main`).
+Pushes to `main` and the nightly workflow run all tiers with the Codecov flag `nightly`.
+The schedule in `.github/workflows/nightly.yml` requests a run at 03:00 UTC each day.
+You can also start it by hand.
+For the current commit on `main`, the workflow publishes the test counts and coverage minimum on the `badges` branch.
+Each count includes the passed assertions in nested test sets once.

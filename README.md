@@ -11,7 +11,13 @@
     <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-unit.json" alt="Unit Tests">
   </a>
   <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-smoke.json" alt="Smoke Tests">
+  </a>
+  <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
     <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-integration.json" alt="Integration Tests">
+  </a>
+  <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-slow.json" alt="Slow Tests">
   </a>
   <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
     <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-total.json" alt="Total Tests">
@@ -71,6 +77,6 @@ This software is available under the MIT license. Different components within th
 
 ### Integrations
 
-This project is being developed in close collaboration with the [PROTEUS](https://github.com/FormingWorlds/PROTEUS) similation framework. Obliqua can be used seamlessly within PROTEUS to model tidal dissipation and Love number evolution in planetary interiors.
+[PROTEUS](https://github.com/FormingWorlds/PROTEUS) uses Obliqua to calculate tidal dissipation and Love numbers as the planetary interior evolves.
 
 For detailed instructions on installing and using Obliqua in combination with PROTEUS, please refer to the [installation guide](https://proteus-framework.org/Obliqua/dev/install/) in the Obliqua documentation.
