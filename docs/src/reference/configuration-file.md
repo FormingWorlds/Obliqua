@@ -65,7 +65,7 @@ Controls the tidal response model.
 | `store_3D` | bool | Store the heating maps over colatitude and longitude of each layer and mode. Generates large output files; if `false`, their integrals over the sphere are stored instead. `solid0d`, `solid1d`, `solid1d-mush`, `fluid0d` and `interp` give no maps, and their layers hold zeros. The radial heating profile is stored in every case. |
 | `enforce_ec` | bool | Enforce energy conservation in tidal response calculations. Improves stability in fluid-mush cases at low forcing frequencies (< 1e-7 rad/s). Of the Love numbers, only that of an `interp` segment and the sum over the planet can change, as the first follows from the heating next to it. |
 | `optimize_scales` | bool | Optimize the non-dimensionalization scales of the `solid1d*` models, for numerical stability at low forcing frequencies. Zero-frequency modes and `solid1d-equil-relax` keep the default scales. Do not combine with BigFloat precision. |
-| `solid_shell` | bool | Make the first grid point above the core solid to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
+| `solid_shell` | bool | Make the first grid point of a solid segment, normally above the core, solid to patch a $y_2$/$y_4$ decoupling instability in fluid layers. Only relevant for `solid1d-relax` or `solid1d-mush-relax`. |
 | `cap_LN` | bool | Clamp each mode's Re(k2)/Im(k2) to 3x/2x the fluid Love-number limit for its degree n. The heating is scaled by the same factor as Im(k2), also with `enforce_ec = false`. Exception: `veitchii`, and `fluid1d-relax` when it uses frequency tables, rescale it only with `enforce_ec = true`. |
 
 #### Rheology and Viscosity
@@ -209,7 +209,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `sigma_R` | float | Rayleigh drag rate at the interface; for `fluid1d-relax` in all of the surface fluid, and with `fluid_criterion = "skeleton"` also in the lossy layers below it [s^-1]. |
+| `sigma_R` | float | Rayleigh drag rate at the interface; for `fluid1d-relax` in all of the surface fluid, and with `fluid_criterion = "skeleton"` also below it, down to where the loss modulus stops exceeding the storage modulus [s^-1]. |
 | `sigma_R_inf` | float | Rayleigh drag rate in the bulk (pure) fluid [s^-1]. |
 | `sigma_R_prf` | str | Vertical profile of the drag heating: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, or `"dynamic_interp"`. See [Liquid-Phase](@ref) for the physical meaning of each. |
 | `H_R` | float | Rayleigh drag scale height [m]. |

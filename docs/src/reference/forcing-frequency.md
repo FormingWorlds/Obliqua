@@ -3,7 +3,7 @@
 
 # Forcing Frequency
 
-Given the fact that the tidal forcing magnitude decreases with the harmonic degree by the factor ``(R_p/a)^n``, we may limit the calculation to only the lowest harmonic degree ``n = 2``. Generally, in the limit of ``R_p \ll a``, it suffices to only consider the quadrupolar harmonic (``n = 2``). Nevertheless, Obliqua can also determine higher degree contributions. As of now, we are considering a coplanar geometry. Hence, terms with ``n = 2``, ``m = 1`` associated with obliquity tides vanish. The Fourier modes of the second harmonic have frequencies given by
+Given the fact that the tidal forcing magnitude contains the factor ``(R_p/a)^n`` for the harmonic degree ``n``, we may limit the calculation to only the lowest harmonic degree ``n = 2``. Generally, in the limit of ``R_p \ll a``, it suffices to only consider the quadrupolar harmonic (``n = 2``). Nevertheless, Obliqua can also determine higher degree contributions. As of now, we are considering a coplanar geometry. Hence, terms with ``n = 2``, ``m = 1`` associated with obliquity tides vanish. The Fourier modes of the second harmonic have frequencies given by
 
 ```math
 \sigma = m\Omega - k n_{\mathrm{orb}},

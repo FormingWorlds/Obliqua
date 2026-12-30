@@ -68,7 +68,7 @@ Controls the tidal response model.
 | `store_3D` | bool | Boolean flag to store 3D tidal response data. |
 | `enforce_ec` | bool | Boolean flag to enforce energy conservation in tidal response calculations. |
 | `optimize_scales` | bool | Boolean flag to optimize scaling factors for numerical stability. |
-| `solid_shell` | bool | Boolean flag to add an infinitesimal solid shell around the core to couple y2 and y4 in fluid mantles. |
+| `solid_shell` | bool | Boolean flag to make the first grid point of a solid segment, normally above the core, solid to couple y2 and y4 in fluid mantles. |
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
 | `min_frac` | float | Minimum segment thickness, as a fraction of the mantle thickness. The [configuration reference](@ref "Configuration") gives the thinner segments that are merged into their neighbours. |
 | `visc_l` | float | Liquid viscosity. |
@@ -135,7 +135,7 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `sigma_R` | float | Rayleigh drag at the interface; for `fluid1d-relax` in all of the surface fluid, and with `fluid_criterion = "skeleton"` also in the lossy layers below it. |
+| `sigma_R` | float | Rayleigh drag at the interface; for `fluid1d-relax` in all of the surface fluid, and with `fluid_criterion = "skeleton"` also below it, down to where the loss modulus stops exceeding the storage modulus. |
 | `sigma_R_inf` | float | Drag in the bulk fluid. |
 | `sigma_R_prf` | str | Vertical profile of the drag heating (`"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`). |
 | `H_R` | float | Scale height [m]. |

@@ -23,7 +23,7 @@ All `solid1d` models rely on a radial discretisation of the interior properties.
 
 ### Fluid regime
 
-When modeling the fluid response through the solid formalisms, the motion matrix drops in rank, leading to singular matrices. In this case, we recommend setting `orbit.obliqua.solid_shell = true` in the configuration file. This makes the first grid point above the core solid, which couples the y2 and y4 functions in fluid layers, and stabilises the solution. 
+When modeling the fluid response through the solid formalisms, the motion matrix drops in rank, leading to singular matrices. In this case, we recommend setting `orbit.obliqua.solid_shell = true` in the configuration file. This makes the first grid point of a solid segment, normally above the core, solid, which couples the y2 and y4 functions in fluid layers, and stabilises the solution. 
 
 ### Extremely low forcing frequencies
 

@@ -90,11 +90,11 @@ $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 Finally, in every spectrum case, the heating rates are summed
 over the $N_\sigma$ entries of the spectrum
 
-$$H(r) = \sum_{i=1}^{N_\sigma} H(r, \sigma_i)$$
+$$H(r) = \sum_{i=1}^{N_\sigma} H_i(r, \sigma_i)$$
 
 and 
 
-$$H = \sum_{i=1}^{N_\sigma} H(\sigma_i)$$ 
+$$H = \sum_{i=1}^{N_\sigma} H_i(\sigma_i)$$ 
 
 The
 resulting heating profile and global heating rates can be (and should
