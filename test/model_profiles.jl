@@ -27,9 +27,14 @@ function inp_config(model)
     return cfg, phase
 end
 
+"""Tidal response of the test profiles on a synchronous orbit."""
+function inp_tides(a, cfg)
+    return Obliqua.run_tides(4.11e-5, 4.11e-5, 0.0048, 4.218e8, 1.898e27, a.rho, a.rho_liq, a.radius, a.visc,
+                            a.bulk_visc, a.shear, a.bulk, a.bulkd, a.bulk_liq, a.phi, a.perm, cfg)
+end
+
 """Heating profile, total heating and Love numbers of `run_tides` for the profiles `a`."""
 function inp_run(a, cfg)
-    out = Obliqua.run_tides(4.11e-5, 4.11e-5, 0.0048, 4.218e8, 1.898e27, a.rho, a.rho_liq, a.radius, a.visc,
-                            a.bulk_visc, a.shear, a.bulk, a.bulkd, a.bulk_liq, a.phi, a.perm, cfg)
+    out = inp_tides(a, cfg)
     return (out[1], out[2], out[5])
 end

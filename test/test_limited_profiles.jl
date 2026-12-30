@@ -36,6 +36,15 @@ using Obliqua.common: face_closure, limited_at, limited_faces
         end
     end
 
+    @testset "A linear gradient across unequal layers" begin
+        edges = [0, 400, 1000, 2500, 3000, 5000] # m
+        centres = (edges[1:end-1] + edges[2:end]) / 2
+        density = 4000 .- centres ./ 10 # kg/m³
+        left, right = limited_faces(centres, edges, density, false)
+        @test left[2:3] ≈ [3900, 3750] rtol = 1e-12
+        @test right[2:3] ≈ [3900, 3750] rtol = 1e-12
+    end
+
     @testset "Partial closure and a change of sign" begin
         # The neighbours each change by 1 across a central jump of 4.
         contrast = [1, 2, 6, 7, 7]
@@ -44,6 +53,10 @@ using Obliqua.common: face_closure, limited_at, limited_faces
         left, right = limited_faces(rc, rb, contrast, false, closure)
         @test (left[2] + right[2]) / 2 ≈ 4 rtol = 1e-12
         @test right[2] - left[2] ≈ 3 * (1 - 1 / 4) rtol = 1e-12
+        # Neighbour jumps of 1 and 3 give weights of 3 and 1 for the face values 2.5 and 4.5.
+        left, right = limited_faces(rc, rb, [1, 2, 6, 9, 9], false)
+        @test left[2] ≈ 3 rtol = 1e-12
+        @test right[2] ≈ 3 rtol = 1e-12
         signed = [-2, -1, 0, 1, -1]
         @test all(iszero, face_closure(rc, (signed,), (true,)))
         @test limited_faces(rc, rb, signed, true) == (signed[1:end-1], signed[2:end])
