@@ -18,7 +18,7 @@ def rheology(rows):
     compliances and from the code, divided by the rigid modulus, and the largest relative error of a part.
     """
     fig, axes = panels()
-    x, error = rows[:, 0], rows[:, -1]
+    x, error = rows[:, 0], np.maximum(rows[:, -1], 1e-17)
     # each law has 4 columns, the imaginary parts are the second and the fourth
     reference, own = rows[:, 2:-1:4], rows[:, 4:-1:4]
     for i, law in enumerate(LAWS):

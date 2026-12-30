@@ -13,7 +13,7 @@ Each case says why it exists, what it tests, where the right answer comes from a
 A viscoelastic law describes the change between the two, and a wrong exponent or sign changes the heat by a large factor.
 
 **What it tests.** The function `complex_modulus` gives the complex shear modulus of the [viscoelastic laws](../reference/rheology.md#Viscoelastic-laws).
-Its real part is the stiffness, and its imaginary part shows how much of the energy of 1 cycle the rock turns into heat.
+Its real part is the stiffness, and its imaginary part gives the heat of 1 cycle for a given strain.
 The test has the laws of Maxwell, Andrade, Burgers, and Sundberg and Cooper at 41 frequencies over 10 powers of 10.
 The Burgers and the Sundberg-Cooper law have an extra spring and damper that react much faster than the Maxwell law.
 They give the imaginary part a second peak at a higher frequency.
@@ -24,7 +24,7 @@ The test adds the compliances of the elements one by one.
 The code uses 1 short formula for the Maxwell law, 1 for the Andrade law and a sum of ratios for the other 2.
 Table 1 of [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides) gives the Maxwell, Andrade and Burgers laws, and Table 2 of [Renaud and Henning (2018)](../reference/bibliography.md#Viscoelastic-laws) all 4.
 
-**Why it matters.** The tidal heat of a planet is proportional to the frequency times the imaginary part of its tidal Love number, which follows from this modulus.
+**Why it matters.** The tidal heat of a planet is proportional to the frequency times minus the imaginary part of its tidal Love number, which follows from this modulus.
 The page [Magma ocean](fluid.md) explains the Love number.
 
 ```@raw html
@@ -75,7 +75,7 @@ The dotted line is the limit of the test: a point above it is a failed test.
 The tide is then a sum of many waves with different frequencies, and the solver needs the strength of each wave.
 
 **What it tests.** The tide on an eccentric orbit is a sum of waves, and the Hansen coefficient ``X_k`` gives the strength of the wave number ``k``.
-Seen from a planet that does not rotate, this wave has ``k`` periods per orbit.
+Seen from a planet that does not rotate, this wave has ``|k|`` periods per orbit, and the sign of ``k`` gives its direction.
 For degree 2, ``X_k`` is the Fourier coefficient ``k`` of ``(a/r)^3 e^{imv}`` over the mean anomaly.
 Here ``r`` is the distance, ``a`` the semi-major axis and ``v`` the angle of the planet from its closest point.
 The mean anomaly is an angle that grows evenly in time, by ``2\pi`` per orbit.

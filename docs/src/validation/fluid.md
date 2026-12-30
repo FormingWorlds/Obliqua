@@ -33,7 +33,7 @@ A wrong sign in one of these terms moves the resonances to other frequencies.
 The ocean is about 50 km or about 200 km deep, and the core and the ocean both move with the tide.
 `fluid1d-relax` computes the tidal Love number at 4 frequencies from 1.5 × 10⁻⁴ to 5 × 10⁻⁴ rad/s, which are periods from 12 to 3.5 hours.
 A planet without friction makes no heat, so the imaginary part of ``k`` must be 0.
-The solver needs a viscosity in the ocean, and with 10⁻³ Pa s the imaginary part stays below 10⁻⁹.
+The solver needs a viscosity in the ocean, and with 10⁻³ Pa s the size of the imaginary part stays below 10⁻⁹.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same equations on its own grid.
 [Kamata (2023)](../reference/bibliography.md#Porous-tides) describes the program.
@@ -76,7 +76,7 @@ The largest difference is near a resonance.
 - Planet. The core has a radius of 3480 km and the planet 6371 km. The ocean floor lies 49.922 or 200.200 km below the surface with the steps of 400 m to 4 km, and 50.037 or 200.038 km with 100 m to 1 km. From the core up, densities of 10977, 4500 and 3300 kg/m³, a mantle shear modulus of 140 GPa and bulk moduli of 800, 300 and 100 GPa.
 - Grid. Steps of 400 m to 4 km and of 100 m to 1 km. The test asserts that each depth of the table lies on a boundary of the grid.
 - Tolerance. A relative difference of 10⁻⁵ for the real part, and an absolute limit of 10⁻⁹ for the imaginary part.
-- Control. An ocean that is 1 % deeper must change ``k`` by a relative amount of more than 10⁻³.
+- Control. An ocean that is about 1 % deeper must change ``k`` by a relative amount of more than 10⁻³.
 - Range. Below about 1.5 × 10⁻⁴ rad/s, the result of LNTools for this compressible ocean changes with its own error limit, so the table starts there.
 - Test id. `Surface ocean without friction against LNTools`.
 - Command. `julia --project=. test/test_fluid_references.jl`.
@@ -154,8 +154,8 @@ LNTools loses precision for a mobility of 3 × 10⁻⁸ m²/(Pa s) or less, so t
 - Reference. 18 Love numbers of LNTools, stored with 9 digits in `test/data/lntools_ocean_porous.csv`. To build the program, follow the test details of [Tidal response of a buried porous layer](porous.md#Tidal-response-of-a-buried-porous-layer). A porous model needs the change of the source that is described there.
 - Planet. The block below has all values. The solver grid has steps of 100 m to 1 km, and both boundaries of the porous layer lie on it.
 - Tolerance. A relative difference of 10⁻³ for the real part and 2 × 10⁻² for the imaginary part.
-- Control. In a planet with closed pores, where no melt flows between the ocean and the rock, the imaginary part must be less than half of the reference in each case.
-- Units. A permeability and a melt viscosity that are both 10 times larger must give the same Love number to 10⁻⁹.
+- Control. In a planet with closed pores, where no melt flows between the ocean and the rock, the imaginary part must keep its sign and have less than half of the size of the reference in each case.
+- Viscosity. A permeability and a melt viscosity that are both 10 times larger must give the same Love number and the same heat to 10⁻⁹. The heat must equal the work of the tide to 1 %.
 - Stability of LNTools. Between its error limits of 10⁻⁹ and 3 × 10⁻¹⁰, no value changes by more than 2 × 10⁻⁵ of its size.
 - Test id. `Ocean on a porous layer against LNTools`.
 - Command. `julia --project=. test/test_fluid_references.jl`.
@@ -238,9 +238,9 @@ The density of the ocean is ``\rho``, and ``\bar\rho`` is the mean density of th
 
 **How to read the plot.** The left panel gives minus the imaginary part of ``k`` of the 50 km ocean against the frequency.
 Lines show the formula and crosses `fluid1d-relax`; the colour gives the friction rate.
-A small friction rate gives a high and narrow peak at the resonance, and a large rate a low and wide one.
+A small friction rate gives a high and narrow peak close to the resonance, and a large rate a low and wide one.
 At 10⁻³ per second, the peak is at a much lower frequency than the resonance.
-The heat also has the frequency as a factor, so its largest value stays at the resonance.
+For a tide of constant strength, the heat also has the frequency as a factor, so its largest value stays at the resonance.
 The right panel gives the relative error of the imaginary part for all 24 cases: squares are `fluid0d` and crosses `fluid1d-relax`.
 Each dotted line is the limit for the solver with the same colour, and a point above it is a failed test.
 A square at 10⁻¹⁷ has an error of 0.
@@ -250,7 +250,7 @@ The test also checks the real part, which the plot does not show.
 `fluid1d-relax` solves the full equations, so its small error is a check of the friction term.
 The formula has a rigid body and a thin ocean, and the test planet is only very stiff, so small differences remain.
 The resonance of `fluid1d-relax` lies within 0.01 % of that of the formula.
-At the lowest friction rate, the peak is so narrow that this small shift can change ``k`` by up to 3 %.
+At the lowest friction rate, the peak is so narrow that this small shift changes the real part by up to 3 % of the size of ``k``.
 
 ```@raw html
 <details><summary>Test details</summary>
@@ -259,7 +259,7 @@ At the lowest friction rate, the peak is so narrow that this small shift can cha
 - Reference. [Farhat et al. (2025)](../reference/bibliography.md#Fluid-tides), equation 28, without a crust and without deformation of the mantle.
 - Planet. Radius 6371 km, a rigid body with a density of 5500 kg/m³ and an ocean with 3000 kg/m³. For `fluid1d-relax`, the body has a shear modulus of 10¹⁶ Pa and a bulk modulus of 10¹⁸ Pa, and the ocean a bulk modulus of 10¹⁶ Pa. The body is split at 3000 km into a solid core and a mantle with the same values.
 - Grid. Steps of 100 m to 1 km, with the ocean floor on a boundary of the grid. The depths are therefore not exactly 10 km and 50 km.
-- Tolerance. For `fluid0d`, a relative difference of 10⁻¹² for the complex value and for the imaginary part. For `fluid1d-relax`, 10⁻³ for the imaginary part. The real part can be 0, so its limit for `fluid1d-relax` is a part of the size of ``k``: 10⁻³, and 3 × 10⁻² at the resonance.
+- Tolerance. For `fluid0d`, a relative difference of 10⁻¹² for the complex value and for the imaginary part. For `fluid1d-relax`, 10⁻³ for the imaginary part. The real part can be 0, so its limit for `fluid1d-relax` is a part of the size of ``k``: 10⁻³, and 3 × 10⁻² at the resonance with the lowest friction rate.
 - Resonance. At the lowest friction rate, the real part of `fluid1d-relax` must change its sign between 0.9999 and 1.0001 times the resonance of the formula.
 - Test id. `Thin ocean with friction against Farhat et al. (2025)`.
 - Command. `julia --project=. test/test_fluid_references.jl`.

@@ -12,7 +12,7 @@ using SpecialFunctions: gamma
     spring, damper = 1 / μ0, 1 ./ (1im .* ω .* η)
     kelvin = 1 ./ (μ0 / Δ .+ 1im .* ω .* r .* η)
     worst = zero(ω)                                 # largest relative error of a real or imaginary part
-    tables = map((0.3, 0.2, 0.4)) do α
+    tables = map((0.2, 0.3, 0.4)) do α
         creep = gamma(1 + α) / μ0 .* (1im .* ω .* τ) .^ -α
         columns = map(("maxwell"         => spring .+ damper,
                        "andrade"         => spring .+ damper .+ creep,
@@ -21,7 +21,7 @@ using SpecialFunctions: gamma
             own = Obliqua.complex_modulus(ω, complex([μ0]), [η]; material=law, α, Δ, ηK_ratio=r)[1, :]
             reference = 1 ./ compliance
             for part in (real, imag)
-                error = abs.(part.(own) ./ part.(reference) .- 1)
+                error = abs.(part.(own) .- part.(reference)) ./ abs.(part.(reference))
                 @testset "$law, α = $α, $part" begin @test all(error .< 1e-12) end
                 worst .= max.(worst, error)
             end
@@ -30,5 +30,5 @@ using SpecialFunctions: gamma
         hcat(columns...)
     end
     haskey(ENV, "OBLIQUA_PLOT_DIR") &&              # for material_plots.py, the laws with α = 0.3
-        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [ω .* τ first(tables) worst], ',')
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [ω .* τ tables[2] worst], ',')
 end
