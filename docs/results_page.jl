@@ -21,10 +21,8 @@ const WHOLE_COLUMN = "fluid_column:run_tides: whole column and new profiles"
 const MELT = "fluid_column:run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"
 const ZERO_FREQUENCY = "fluid_column:run_tides: zero-frequency switch stays local"
 const SOLVERS = [
-    ("solid1d", "Propagator matrix", ["solid1d", "solid_references", "obliqua:solid1d module"], ["solid1d"]),
-    ("solid1d-relax", "Relaxation",
-     ["solid1d_relax", "solid_references", "surface_solve", "obliqua:solid1d-relax module", WHOLE_COLUMN, ZERO_FREQUENCY],
-     ["solid1d_relax"]),
+    ("solid1d", "Propagator matrix", ["solid1d", "obliqua:solid1d module"], ["solid1d"]),
+    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module", WHOLE_COLUMN, ZERO_FREQUENCY], ["solid1d_relax"]),
     ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module", MELT], ["solid1d_mush"]),
     ("solid1d-mush-relax", "Relaxation, two-phase",
      ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module", WHOLE_COLUMN], ["solid1d_mush_relax"]),
