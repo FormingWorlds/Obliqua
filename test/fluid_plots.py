@@ -1,0 +1,137 @@
+"""Draw the figures of the page "Magma ocean" from the numerical tests.
+
+Run from the root with `python test/fluid_plots.py`. The script calls Julia with the local project. Install
+proteus-mpl in the Python environment.
+"""
+
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+from porous_plots import check_legend
+from proteus_mpl.validation import save
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs/src/assets/validation"
+COMMAND = "python test/fluid_plots.py"
+RADIUS = 6371e3  # m
+
+
+def panels():
+    """Return a figure with 2 panels below a space for the legend. The text of the SVG stays text."""
+    plt.rcParams["svg.fonttype"] = "none"
+    plt.rcParams["font.family"] = list(
+        dict.fromkeys([*plt.rcParams["font.family"], "DejaVu Sans"])
+    )
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2))
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.8, bottom=0.15, wspace=0.3)
+    return fig, axes
+
+
+def legend(fig, axes, ncol):
+    """Put 1 legend for both panels above them."""
+    handles = [h for ax in axes for h in ax.get_legend_handles_labels()[0]]
+    check_legend(
+        fig,
+        fig.legend(
+            handles=handles, loc="upper center", ncol=ncol, frameon=False, fontsize=9
+        ),
+    )
+
+
+def ocean(rows):
+    """Plot the Love numbers of an ocean without friction against LNTools, and the relative errors.
+
+    The columns are depth (m), frequency (rad/s) and the real part of k from LNTools and from `fluid1d-relax`.
+    """
+    fig, axes = panels()
+    for i, km in enumerate((50, 200)):
+        pick = np.abs(rows[:, 0] / 1e3 - km) < 1
+        _, omega, reference, own = rows[pick].T
+        axes[0].plot(
+            omega * 1e4, reference, "_", ms=16, color=f"C{i}", label=f"LNTools, {km} km"
+        )
+        axes[0].plot(
+            omega * 1e4, own, "x", color=f"C{i}", label=f"fluid1d-relax, {km} km"
+        )
+        axes[1].semilogy(omega * 1e4, np.abs(own / reference - 1), "x", color=f"C{i}")
+    axes[1].axhline(1e-5, color="0.5", ls=":", label="Test limit")
+    axes[0].set_ylabel("Real part of k")
+    axes[1].set(ylabel="Relative error", ylim=(1e-8, 1e-4))
+    for ax in axes:
+        ax.set(xlabel="Frequency (10⁻⁴ rad/s)", xlim=(1, 5.5))
+    legend(fig, axes, 3)
+    return fig
+
+
+def thin_ocean(rows):
+    """Plot the dissipation of a thin ocean with friction against equation 28 of Farhat et al. (2025), and the errors.
+
+    The columns are depth (m), frequency and friction rate (1/s), then the real and imaginary parts of k from the
+    equation, `fluid0d` and `fluid1d-relax`.
+    """
+    fig, axes = panels()
+    depth, omega, drag = rows[:, :3].T
+    reference, shallow, column = (rows[:, i] + 1j * rows[:, i + 1] for i in (3, 5, 7))
+    deep = depth > 3e4
+    for i, rate in enumerate(np.unique(drag)):
+        pick = deep & (drag == rate)
+        axes[0].loglog(omega[pick], -column[pick].imag, "x", color=f"C{i}")
+        # equation 28 is k = -a / (w (w - i s) - b), so 1 row gives a and b
+        w, k = omega[pick][0], reference[pick][0]
+        b = w**2 - rate * w * k.real / k.imag
+        a = -k * (w * (w - 1j * rate) - b)
+        x = np.logspace(-4.7, -3.3, 150)
+        curve = -a / (x * (x - 1j * rate) - b)
+        axes[0].plot(x, -curve.imag, color=f"C{i}", label=f"Friction {rate:.0e} 1/s")
+    for own, name, marker in (
+        (shallow, "fluid0d", "s"),
+        (column, "fluid1d-relax", "x"),
+    ):
+        axes[1].loglog(
+            omega,
+            np.maximum(np.abs(own / reference - 1), 1e-17),
+            marker,
+            mfc="none",
+            color="C3" if own is shallow else "C4",
+            label=name,
+        )
+    axes[1].axhline(1e-12, color="C3", ls=":", label="Limit fluid0d")
+    axes[1].axhline(1e-3, color="C4", ls=":", label="Limit fluid1d-relax")
+    axes[0].set(xlabel="Frequency (rad/s)", ylabel="Minus imaginary part of k")
+    axes[1].set(xlabel="Frequency (rad/s)", ylabel="Relative error", ylim=(3e-18, 1e-1))
+    axes[1].set_xlim(axes[0].get_xlim())
+    legend(fig, axes, 4)
+    return fig
+
+
+def render(folder):
+    """Render the light and dark plots from the output of the Julia tests."""
+    figures = (
+        ("ocean", ocean, (16, 4), "Surface ocean without friction against LNTools"),
+        (
+            "thin_ocean",
+            thin_ocean,
+            (18, 9),
+            "Thin ocean with friction against Farhat et al. (2025)",
+        ),
+    )
+    for name, draw, shape, test in figures:
+        rows = np.loadtxt(folder / f"{name}.csv", delimiter=",")
+        assert rows.shape == shape, (name, rows.shape)
+        for path in save(lambda: draw(rows), name, OUT, test_id=test, command=COMMAND):
+            path.write_text(path.read_text().replace(" \n", "\n"))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        subprocess.run(
+            ["julia", "--project=.", "test/test_fluid_references.jl"],
+            cwd=ROOT,
+            env=dict(os.environ, OBLIQUA_PLOT_DIR=work),
+            check=True,
+        )
+        render(Path(work))

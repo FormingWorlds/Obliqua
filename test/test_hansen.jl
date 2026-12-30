@@ -1,5 +1,6 @@
 const TIER = :unit
 
+using DelimitedFiles
 using Test
 using Obliqua
 
@@ -37,17 +38,20 @@ end
     end
 
     @testset "spectrum against closed forms" begin
+        rows = Vector{Float64}[]        # e, m, closed form and sum of the spectrum, for material_plots.py
         # sum over s of (X_s^{-3,m})^2 is the orbit average of (a/r)^6 = (1 + 3e^2 + 3e^4/8) / (1 - e^2)^(9/2)
         for e in (0.05, 0.5, 0.9, 0.95, 0.99), m in (0, 2)
             s, X, N = HN.hansen_spectrum(-3, m, e)
             exact = (1 + 3e^2 + 3e^4 / 8) / (1 - e^2)^4.5
             @test isapprox(sum(abs2, X), exact; rtol = 1e-10)
+            push!(rows, [e, m, exact, sum(abs2, X)])
             # X_0^{-3,0} = (1 - e^2)^(-3/2) and X_0^{-3,2} = 0, exact for every e
             X0 = X[findfirst(==(0), s)]
             m == 0 ? (@test isapprox(X0, (1 - e^2)^-1.5; rtol = 1e-10)) : (@test abs(X0) < 1e-10 * sqrt(exact))
             # m = 0: the spectrum is even in s
             m == 0 && @test isapprox(X[findfirst(==(3), s)], X[findfirst(==(-3), s)]; rtol = 1e-9, atol = 1e-12)
         end
+        haskey(ENV, "OBLIQUA_PLOT_DIR") && writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "spectrum.csv"), stack(rows; dims=1), ',')
         # small-e series of the three leading semidiurnal coefficients (Kaula's G functions)
         e = 0.02
         s, X, _ = HN.hansen_spectrum(-3, 2, e)

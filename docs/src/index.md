@@ -157,8 +157,11 @@ Obliqua/
 ├── 📂 test/
 │   ├── 📂 data/
 │   │   ├── 📄 hay2025.csv
-│   │   └── 📄 lntools.csv
+│   │   ├── 📄 lntools.csv
+│   │   └── 📄 lntools_ocean.csv
 │   ├── 📄 counts.jl
+│   ├── 📄 fluid_plots.py
+│   ├── 📄 material_plots.py
 │   ├── 📄 model_profiles.jl
 │   ├── 📄 porous_plots.py
 │   ├── 📄 recorder.jl
@@ -175,6 +178,7 @@ Obliqua/
 │   ├── 📄 test_fluid1d_relax.jl
 │   ├── 📄 test_fluid_column.jl
 │   ├── 📄 test_fluid_heating.jl
+│   ├── 📄 test_fluid_references.jl
 │   ├── 📄 test_gassmann.jl
 │   ├── 📄 test_hansen.jl
 │   ├── 📄 test_helper.jl

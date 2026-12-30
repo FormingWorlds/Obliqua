@@ -1,6 +1,6 @@
 const TIER = :unit
 
-using Test
+using DelimitedFiles, Test
 using Obliqua
 using SpecialFunctions: gamma
 
@@ -25,8 +25,10 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
     @testset "closed forms" begin
         s = 1im .* σs .* τM
         # Maxwell and Andrade (unchanged forms)
-        @test cm(σs, "maxwell") ≈ x0 .* s ./ (1 .+ s) rtol = 1e-13
-        @test cm(σs, "andrade"; α=0.3) ≈ x0 .* s ./ (1 .+ s .+ gamma(1.3) .* s .^ 0.7) rtol = 1e-13
+        maxwell = x0 .* s ./ (1 .+ s)
+        andrade = x0 .* s ./ (1 .+ s .+ gamma(1.3) .* s .^ 0.7)
+        @test cm(σs, "maxwell") ≈ maxwell rtol = 1e-13
+        @test cm(σs, "andrade"; α=0.3) ≈ andrade rtol = 1e-13
         # Burgers from its mechanical analogue, independent of the τ_K algebra in the source: spring x, dashpot η and a
         # Kelvin-Voigt element (spring x / Δ parallel to dashpot ηK = r η) in series, so the compliances add
         Δ, r = 0.5, 1e-3
@@ -35,6 +37,11 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
         # Sundberg-Cooper: the same plus the Andrade compliance Γ(1+α) (iσ τ_M)^(-α) / x
         Jsc = Jb .+ gamma(1.3) .* s .^ -0.3 ./ x0
         @test cm(σs, "sundberg-cooper"; α=0.3, Δ=Δ, ηK_ratio=r) ≈ 1 ./ Jsc rtol = 1e-12
+        if haskey(ENV, "OBLIQUA_PLOT_DIR")      # σ τ_M, then the closed form and the code for each law, for material_plots.py
+            own = [cm(σs, law; α=0.3, Δ=Δ, ηK_ratio=r) for law in ("maxwell", "andrade", "burgers", "sundberg-cooper")]
+            columns = [f(x) ./ x0 for pair in zip((maxwell, andrade, 1 ./ Jb, 1 ./ Jsc), own) for x in pair for f in (real, imag)]
+            writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [σs .* τM reduce(hcat, columns)], ',')
+        end
         # parallel models
         @test cm(σs, "voigt") ≈ x0 .+ 1im .* σs .* η0 rtol = 1e-15
         @test cm(σs, "newton") ≈ 1im .* σs .* η0 rtol = 1e-15

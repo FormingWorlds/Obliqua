@@ -80,7 +80,11 @@ makedocs(
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
         ],
-        "Validation" => ["Melt flow" => "validation/porous.md"],
+        "Validation" => [
+            "Rheology and tidal spectrum" => "validation/material.md",
+            "Melt flow" => "validation/porous.md",
+            "Magma ocean" => "validation/fluid.md",
+        ],
         "Reference" => [
             "Overview" => "reference/index.md",
             "Bibliography" => "reference/bibliography.md",

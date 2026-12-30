@@ -24,6 +24,10 @@ Journal of Petrology, 25(3), 713-765.
 
 ### Viscoelastic laws
 
+Renaud, J. P. and Henning, W. G. (2018).
+[*Increased Tidal Dissipation Using Advanced Rheological Models: Implications for Io and Tidally Active Exoplanets*](https://doi.org/10.3847/1538-4357/aab784).
+The Astrophysical Journal, 857(2), 98.
+
 Sundberg, M. and Cooper, R. F. (2010).
 [*A composite viscoelastic model for incorporating grain boundary sliding and transient diffusion creep; correlating creep and attenuation responses for materials with a fine grain size*](https://doi.org/10.1080/14786431003746656).
 Philosophical Magazine, 90(20), 2817-2840.
