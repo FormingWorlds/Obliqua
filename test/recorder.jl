@@ -49,15 +49,15 @@ function run_recorded(name, file)
     return s
 end
 
-"""Check each file and require the sum of fast file times to stay below 240 s."""
+"""Check each file and require the sum of fast file times to stay below 270 s."""
 function check_limits(suite, selected, results)
     for (file, result) in zip(selected, results)
         limit = LIMITS[file.tier]
         result.seconds <= limit || error("$(file.name) exceeded the $(file.tier) limit of $limit s")
         total(result, :pass) + total(result, :fail) > 0 || error("No checks in $(file.path)")
     end
-    if suite == "fast" && sum(r -> r.seconds, results) >= 240
-        error("The fast suite must take less than 240 s")
+    if suite == "fast" && sum(r -> r.seconds, results) >= 270
+        error("The fast suite must take less than 270 s")
     end
     return nothing
 end

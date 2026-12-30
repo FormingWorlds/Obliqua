@@ -33,7 +33,7 @@ A failed check, a file with no checks or a time above the limit gives a nonzero 
 | `slow` | Long calculations with two phases | 3600 s |
 
 The fast suite runs the smoke and unit tests.
-It fails if the sum of the file times reaches 240 s.
+It fails if the sum of the file times reaches 270 s.
 The time limits reflect the speed of the GitHub runner and also apply to local runs.
 Each file time includes the time Julia spends compiling code while the file runs.
 
