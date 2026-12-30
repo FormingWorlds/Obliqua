@@ -79,13 +79,14 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     # matrices from a pooled workspace; the solution refers to them, so only the heating and k are used after
     w = take_work()
     c = try
-        cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+        sl = slave_options(o.grid_tol)
+        cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w, slaving=sl)
         # solved again with the auto pieces whose shear share is above the budget made viscous
         vis = isempty(fs.info.auto) || static ? vis0 :
               union(vis0, viscous_pieces(fs, cc.sol, cc.heating.P_total, o.grid_tol))
         if length(vis) > length(vis0)
             fs = face_spec_at(ω, p, o; nodes = radii, viscous = sort(vis))
-            cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
+            cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w, slaving=sl)
         end
         cc
     finally
@@ -209,7 +210,7 @@ mush test state it rose between checks before it fell (1e-11 rad/s: 1.6e-3, 8.5e
 checks brought all 22 single goals from 1e-2 to 3e-12 rad/s within `grid_tol`. Checking until the tolerance is met
 has no such bound where the estimate sits at a floor above it: the same state at 1e-10 rad/s and `grid_tol` 1e-5
 estimates 1.4e-5 to 5.1e-5 over 12 checks of 1 to 16 nodes each, with Im k within 1.2e-7 of the grid with its cells
-cut in nine.
+cut in nine. The slaving settings follow `grid_tol` (`slave_options(grid_tol)`).
 """
 function column_grid(p, o, σs)
     # grids are cached per output folder
@@ -231,7 +232,8 @@ function column_grid(p, o, σs)
     # the rotating chains join on the last pass, when the grid is near its size; the result is checked (GRID_CHECKS)
     adapt(start, passes, chains, checks) = adapt_nodes(mk, band; tol = o.grid_tol, passes = passes, start = start,
                                                        keep = keep, chains = chains, cell_rule = o.cell_rule,
-                                                       checks = checks, forms = forms)
+                                                       checks = checks, forms = forms,
+                                                       slaving = slave_options(o.grid_tol))
     first_grid() = first(adapt(coarse_start(mk(band[1]).pieces), 2, (nothing,), 0))
     t = @elapsed (radii, _, err) = adapt(prev === nothing ? first_grid() : prev, 1, o.grid_chains, GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)

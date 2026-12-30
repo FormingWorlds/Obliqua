@@ -1593,7 +1593,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         Nl = length(s.ρ)
         mods(ω; μ = nothing) = (x = stack_inputs(ω); (μc = μ === nothing ? x.μ : μ, κc = x.κc, κdc = x.κdc,
                                 μ_core = x.μ_core, κ_core = x.κ_core, σt = fill(1e-4, Nl), σr = zeros(Nl)))
-        o = (moduli = mods, visc_l = 1.0, cell_rule = :slaved, kw = Base.structdiff(face_kw(3000, 30000), (σ_R = 0,)))
+        o = (moduli = mods, visc_l = 1.0, cell_rule = :slaved, grid_tol = 1e-3,
+             kw = Base.structdiff(face_kw(3000, 30000), (σ_R = 0,)))
         @test FC.relaxes_static(o)
         r0 = FC.forced_response(0.0, p, o, 2, nothing)
         @test isapprox(real(r0.k), ke; rtol = 1e-14) && imag(r0.k) == 0 && r0.closure == 1.0 && all(iszero, r0.prf)
@@ -1610,6 +1611,20 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         ra, rb = FC.forced_response(1e-5, p, op, 2, nothing), FC.forced_response(3e-5, p, op, 2, nothing)
         big = abs(imag(ra.k)) >= abs(imag(rb.k)) ? (1e-5, abs(imag(ra.k))) : (3e-5, abs(imag(rb.k)))
         @test FC.PEAKS[key][(-1, 0)] == big && abs(imag(ra.k)) != abs(imag(rb.k))
+        # the slaving settings follow grid_tol (`slave_options(grid_tol)`), the defaults bit for bit at 1e-3; on the
+        # stiff stack (4 slaved nodes) a grid_tol of 10 accepts the maps at a change of 1 and moves k by rounding only
+        @test FC.slave_options(1e-3) == FC.slave_options()
+        s5 = FC.slave_options(1e-5)
+        @test s5.tol == FC.MODEL_SHARE * 1e-5 && s5.stop == s5.inner == s5.tol / 100
+        @test s5.order == FC.slave_options().order
+        ps = merge(p, (K = s.k .* 1e-4,))
+        rs = first(FC.adapt_nodes(_ -> stiff_stack(1e-6, 3000, 30000), (1e-6,); tol = 1e-3, passes = 2))
+        fsp = FC.face_spec_at(1e-6, ps, op; nodes = rs)
+        kd = FC.face_solve_column(fsp; n = 2, cell_rule = :slaved).k
+        kl = FC.face_solve_column(fsp; n = 2, cell_rule = :slaved, slaving = FC.slave_options(10.0)).k
+        @test kl != kd
+        @test FC.forced_response(1e-6, ps, op, 2, rs).k == kd
+        @test FC.forced_response(1e-6, ps, merge(op, (grid_tol = 10.0,)), 2, rs).k == kl
         delete!(FC.PEAKS, key)
     end
 
