@@ -7,12 +7,13 @@ include("counts.jl")
 @testset "Selection by tier and file name" begin
     files = [(name = name, tier = tier) for (name, tier) in
              zip(("setup", "small", "column", "reference"), keys(LIMITS))]
-    @test select_tests(files, "fast") == files[1:2]
-    @test select_tests(files, "all") == files
-    @test select_tests(files, "column") == files[[1, 3]]
-    @test select_tests(files, "none") == select_tests(files, "0") == files[1:1]
-    @test_throws ErrorException select_tests(files, "typo")
-    @test vcat([select_tests(files, string(t)) for t in keys(LIMITS)]...) == files
+    @test suite_files(files, "fast") == files[1:2]
+    @test suite_files(files, "all") == files
+    @test suite_files(files, "column") == files[[1, 3]]
+    @test suite_files(files, "none") == suite_files(files, "0") == files[1:1]
+    @test_throws ErrorException suite_files(files, "typo")
+    @test_throws ErrorException select_tests(files[1:2], "slow")
+    @test vcat([suite_files(files, string(t)) for t in keys(LIMITS)]...) == files
 end
 
 @testset "Each file declares one known tier" begin
@@ -93,20 +94,27 @@ end
         end
         write(joinpath(dir, "helper.jl"), "error(\"not a test\")")
         files = test_files(dir)
-        @test [f.name for f in files] == ["left", "right"]
         log = joinpath(dir, "console.txt")
-        results = open(log, "w") do io
-            redirect_stdout(io) do
-                [Main.run_recorded(f.name, f.path) for f in files]
+        results = Main.RecordedSet[]
+        @testset "Independent module scopes" begin
+            open(log, "w") do io
+                redirect_stdout(io) do
+                    for file in files
+                        push!(results, Main.run_recorded(file.name, file.path))
+                    end
+                end
             end
+            @test [f.name for f in files] == ["left", "right"]
+            @test isempty(read(log, String))
         end
-        @test isempty(read(log, String))
-        path = joinpath(dir, "results.json")
-        Main.save_tests(path, results, files)
-        rows = JSON.parsefile(path)["files"]
-        @test [r["tier"] for r in rows] == ["unit", "unit"]
-        @test [only(r["children"])["pass"] for r in rows] == [2, 2]
-        @test pass_counts(rows, Dict(f.name => f.tier for f in files))[:total] == 4
+        @testset "Recorded files and counts" begin
+            path = joinpath(dir, "results.json")
+            Main.save_tests(path, results, files)
+            rows = JSON.parsefile(path)["files"]
+            @test [r["tier"] for r in rows] == ["unit", "unit"]
+            @test [only(r["children"])["pass"] for r in rows] == [2, 2]
+            @test pass_counts(rows, Dict(f.name => f.tier for f in files))[:total] == 4
+        end
     end
 end
 

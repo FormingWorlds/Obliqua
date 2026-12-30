@@ -15,7 +15,7 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
     gravity = 1.62 # m/s² at the outer boundary
     # The enclosed mean density follows from g = GM/R² and M = 4πR³ρ/3.
     rho_ratio = first(density) * (4π * G * surface) / (3 * gravity)
-    depth = (radius[1:end-1] + radius[2:end]) / 2 .- first(radius)
+    z = (radius[1:end-1] + radius[2:end]) / 2 .- first(radius) # m above the base
     blank = zeros(nlats, nlons)
     weights = sin.(lat_vals) .* dres^2
 
@@ -24,8 +24,8 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
     volume_integral(profile) = sum(volume .* profile)
     # Degree 2 in mode_power for a unit squared potential amplitude.
     tidal_power(k) = -5 * surface * omega * imag(k) / (8π * G)
-    function shell(profile, visc, basal)
-        return Obliqua.run_fluid1d(omega, density, radius, visc, rho_ratio, [basal, blank, blank], surface;
+    function shell(profile, visc, shear, bulk = blank, darcy = blank)
+        return Obliqua.run_fluid1d(omega, density, radius, visc, rho_ratio, [shear, bulk, darcy], surface;
                                     sigma_R_prf = profile, H_R = height, g_top = gravity)
     end
 
@@ -39,7 +39,7 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
         @test all(iszero, friction)
         # Below the exponential component the shell retains a uniform baseline.
         excess = tidal_power(k) - baseline
-        shape = baseline .+ excess .* exp.(-depth ./ height)
+        shape = baseline .+ excess .* exp.(-z ./ height)
         @test heat ≈ shape .* (tidal_power(k) / volume_integral(shape)) rtol = 1e-12
         # Consecutive differences cancel the constant background and the normalisation.
         drop = -diff(heat)
@@ -52,19 +52,32 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
         @test all(iszero, shear)
         @test heat ≈ angular(friction) + angular(drag) rtol = 1e-12
         @test volume_integral(heat) ≈ tidal_power(k) rtol = 1e-12
-        # The Gaussian is centred at 40 km and has a standard deviation of 5 km.
+        # The friction peak lies 40 km above the base. Its width is 5 km.
+        # Subtract the value exp(-32) at the base before taking the ratio.
         f = angular(friction)
         @test f[4] ≈ f[5] rtol = 1e-12
         @test f[3] / f[4] ≈ (exp(-4.5) - exp(-32)) / (exp(-0.5) - exp(-32)) rtol = 1e-12
+
+        # All viscosities exceed 100 Pa s. The last centre sets the transition height.
+        # The sigmoid reaches 1 there before subtraction of its value at the base.
+        d = angular(drag)
+        offset = (1 + tanh(-4)) / 2
+        sigmoid = (1 .+ tanh.(8 .* z[1:end-1] ./ last(z) .- 4)) ./ 2
+        @test d[1:end-1] ./ last(d) ≈ (sigmoid .- offset) ./ (1 - offset) rtol = 1e-12
     end
 
     @testset "Basal heating below the cap" begin
-        # Even without decay, this map supplies only a tenth of the baseline.
-        basal = fill(baseline / (10 * sum(volume) * nlons * sum(weights)), nlats, nlons)
-        _, shear, _, _, _, drag, _, _ = shell("dynamic_interp", viscosity, basal)
-        expected = baseline / (10 * sum(volume)) .* exp.(-(depth ./ height) .^ 1.5)
+        # The three maps together supply a tenth of the baseline before decay.
+        mean_heat = baseline / (60 * sum(volume))
+        basal = fill(mean_heat / (nlons * sum(weights)), nlats, nlons)
+        heat, shear, bulk, darcy, friction, drag, _, _ =
+            shell("dynamic_interp", viscosity, basal, 2 .* basal, 3 .* basal)
+        expected = mean_heat .* exp.(-(z ./ height) .^ 1.5)
         @test angular(shear) ≈ expected rtol = 1e-12
-        @test volume_integral(expected + angular(drag)) ≈ baseline rtol = 1e-12
+        @test angular(bulk) ≈ 2 .* expected rtol = 1e-12
+        @test angular(darcy) ≈ 3 .* expected rtol = 1e-12
+        @test volume_integral(6 .* expected + angular(drag)) ≈ baseline rtol = 1e-12
+        @test heat ≈ 6 .* expected + angular(friction) + angular(drag) rtol = 1e-12
     end
 
     @testset "Saturated basal heating" begin

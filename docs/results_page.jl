@@ -17,16 +17,19 @@ const STAGES = [
      ["clamps", "obliqua:cap_lovenumber", "profile_coupling:nonnegative_heating: clamp and report, never flip"], ["clamps"]),
     ("Output", "Heating, power and netCDF file", ["output"], ["output"]),
 ]
+const ZERO_FREQUENCY = "fluid_column:run_tides: zero-frequency switch stays local"
 const SOLVERS = [
     ("solid1d", "Propagator matrix", ["solid1d", "obliqua:solid1d module"], ["solid1d"]),
-    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module"], ["solid1d_relax"]),
+    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module", ZERO_FREQUENCY], ["solid1d_relax"]),
     ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module"], ["solid1d_mush"]),
     ("solid1d-mush-relax", "Relaxation, two-phase", ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module"],
      ["solid1d_mush_relax"]),
-    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax", "fluid_column"], ["fluid1d_relax"]),
+    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax",
+     "fluid_column:run_tides: whole column and new profiles",
+     "fluid_column:run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"], ["fluid1d_relax"]),
     ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax"], String[]),
     ("solid0d", "Homogeneous sphere", ["solid0d"], String[]),
-    ("fluid0d, fluid1d", "Magma ocean", ["fluid0d", "fluid_heating", "obliqua:Fluid module models"], String[]),
+    ("fluid0d, fluid1d", "Magma ocean", ["fluid0d", "fluid_heating", "obliqua:Fluid module models", ZERO_FREQUENCY], String[]),
 ]
 
 const HISTORY_SHOWN = 100            # changes of main in the charts

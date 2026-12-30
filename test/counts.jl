@@ -7,7 +7,7 @@ function coverage_floor(path)
     return value
 end
 
-"""Compare the proposed floor with the base commit when it has a floor."""
+"""Reject a decrease when the base commit defines a coverage floor."""
 function check_base_floor(minimum_pct, base)
     if isfile(base)
         minimum_pct >= coverage_floor(base) || error("The coverage floor cannot decrease")

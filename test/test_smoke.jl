@@ -5,12 +5,16 @@ include("model_profiles.jl")
 
 """Check heating in W/kg and total power in W for one tidal mode."""
 function valid_heating(model, heat, power)
-    return power >= 0 && (model == "solid1d-equil-relax" || power > 0)
+    if model == "solid1d-equil-relax"
+        return iszero(power) && all(iszero, heat)
+    end
+    return power > 0
 end
 
 """Check the phase lag at each forcing frequency in rad/s."""
 function valid_lag(model, frequency, love)
-    return all(frequency .* imag.(love) .<= 0)
+    model == "solid1d-equil-relax" && return all(isreal, love)
+    return all(frequency .* imag.(love) .< 0)
 end
 
 @testset "Equilibrium and dissipative limits" begin
@@ -30,6 +34,7 @@ end
     @test all(isfinite, heat)
     @test isfinite(power)
     @test valid_heating(model, heat, power)
+    @test length(frequency) == length(love) == 1
     @test valid_lag(model, frequency, love)
     @test !isempty(love) && all(isfinite, love)
 end

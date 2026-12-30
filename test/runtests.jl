@@ -26,19 +26,7 @@ OUT_DIR         = joinpath(ROOT_DIR,"out/")
 TEST_DIR        = joinpath(ROOT_DIR,"test/")
 
 suite = isempty(ARGS) ? "all" : strip(only(ARGS))
-files = test_files(TEST_DIR)
-# Let the smoke tests compile each solver before the unit tests vary its inputs.
-sort!(files; by = f -> (f.name != "setup", f.tier != :smoke))
-selected = select_tests(files, suite)
-isempty(selected) && error("No tests selected for $suite")
-# Place the input checks between component tests so either unit order compiles solvers first.
-if suite == "unit"
-    sort!(selected; by = f -> (f.name != "setup", f.name == "model_inputs" ? "rheology" : f.name))
-end
-# Reverse complete suites to expose shared state. Named checks keep their prerequisites.
-if get(ENV, "REVERSE_TESTS", "") == "true" && (suite in ("fast", "all") || haskey(LIMITS, Symbol(suite)))
-    reverse!(selected)
-end
+selected = select_tests(test_files(TEST_DIR), suite)
 
 # remove old files
 rm(OUT_DIR,force=true,recursive=true)

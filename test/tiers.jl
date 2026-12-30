@@ -14,14 +14,14 @@ function file_tier(path)
     return tier
 end
 
-"""Read the same test inventory for the runner and the result badges."""
+"""Return names, paths and tiers in alphabetical file order for the runner and badges."""
 function test_files(dir)
     return [(name = splitext(basename(path))[1][6:end], path = path, tier = file_tier(path))
             for path in sort(glob("test_*.jl", dir))]
 end
 
 """Select all files, fast tests, one tier, or a named test file."""
-function select_tests(files, suite)
+function suite_files(files, suite)
     suite == "all" && return files
     suite == "fast" && return filter(f -> f.tier in (:unit, :smoke), files)
     suite in ("0", "none") && return filter(f -> f.name == "setup", files)
@@ -32,4 +32,19 @@ function select_tests(files, suite)
     # The input checks exercise every solver. Count their first calls in the timed smoke tests.
     names = suite == "model_inputs" ? ("setup", "smoke", suite) : ("setup", suite)
     return filter(f -> f.name in names, files)
+end
+
+"""Order selected files for execution. Named tests always keep their prerequisites."""
+function select_tests(files, suite)
+    selected = suite_files(files, suite)
+    isempty(selected) && error("No tests selected for $suite")
+    if suite == "unit"
+        # Put model_inputs between response and rheology to reuse compiled methods in either order.
+        ordered = sort(selected; by = f -> (f.name != "setup", f.name == "model_inputs" ? "rheology" : f.name))
+    else
+        ordered = sort(selected; by = f -> (f.name != "setup", f.tier != :smoke))
+    end
+    complete = suite in ("fast", "all") || haskey(LIMITS, Symbol(suite))
+    get(ENV, "REVERSE_TESTS", "") == "true" && complete && reverse!(ordered)
+    return ordered
 end

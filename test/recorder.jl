@@ -34,13 +34,14 @@ total(s::RecordedSet, f::Symbol) = getfield(s, f) + sum(c -> total(c, f), s.chil
 as_dict(s::RecordedSet) = Dict("name" => s.name, "pass" => total(s, :pass), "fail" => total(s, :fail),
                                "broken" => total(s, :broken), "seconds" => s.seconds, "children" => as_dict.(s.children))
 
-"""Run each file in its own module so its definitions cannot affect other files."""
+"""Return the results from a fresh module. Print one summary per top-level file."""
 function run_recorded(name, file)
     s = @testset RecordedSet "$name" begin
         scope = Core.eval(Main, :(module $(gensym(:Tests)) end))
         Core.eval(scope, :(using Main: ROOT_DIR, RES_DIR, TEST_DIR, OUT_DIR, visc_interfaces, rtol, atol))
         Base.include(scope, file)
     end
+    Test.get_testset_depth() > 0 && return s
     p, f, b = total(s, :pass), total(s, :fail), total(s, :broken)
     println(f == 0 ? "✓ " : "✗ ", rpad(name, 22), lpad(p, 6), " passed", f > 0 ? ", $f FAILED" : "",
             b > 0 ? ", $b broken" : "", "  (", round(s.seconds; digits = 1), " s)")
@@ -48,7 +49,7 @@ function run_recorded(name, file)
     return s
 end
 
-"""Check each file and require the fast suite to finish in less than 150 seconds."""
+"""Check each file and require the sum of fast file times to stay below 150 s."""
 function check_limits(suite, selected, results)
     for (file, result) in zip(selected, results)
         limit = LIMITS[file.tier]

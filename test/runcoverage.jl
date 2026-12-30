@@ -16,7 +16,6 @@ using LoggingExtras
 using Coverage
 using Printf
 using Dates
-using Glob
 
 target_good = 80.0
 target_bad  = 50.0
