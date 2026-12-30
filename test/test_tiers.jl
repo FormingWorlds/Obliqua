@@ -28,11 +28,55 @@ end
     end
 end
 
-@testset "Solver checks before a named input test" begin
-    files = [(name = name, tier = name == "smoke" ? :smoke : :unit)
-             for name in ("setup", "smoke", "other", "model_inputs")]
-    @test select_tests(files, "model_inputs") == files[[1, 2, 4]]
-    @test select_tests(files, "other") == files[[1, 3]]
+@testset "Test order from an alphabetical inventory" begin
+    files = test_files(TEST_DIR)
+    names(suite) = [f.name for f in select_tests(files, suite)]
+    @test issorted([f.name for f in files])
+    withenv("REVERSE_TESTS" => "false") do
+        @test names("model_inputs") == ["setup", "smoke", "model_inputs"]
+        @test names("common") == ["setup", "common"]
+        @test names("fast")[1:2] == ["setup", "smoke"]
+        unit = names("unit")
+        @test first(unit) == "setup"
+        @test findfirst(==("response"), unit) < findfirst(==("model_inputs"), unit) < findfirst(==("rheology"), unit)
+        suites = ("unit", "fast", "all", "integration", "slow", "smoke")
+        forward = Dict(suite => names(suite) for suite in suites)
+        withenv("REVERSE_TESTS" => "true") do
+            @test names("model_inputs") == ["setup", "smoke", "model_inputs"]
+            for suite in suites
+                @test names(suite) == reverse(forward[suite])
+            end
+        end
+    end
+end
+
+include(joinpath(ROOT_DIR, "docs", "results_page.jl"))
+
+@testset "Solver cards for the fluid column" begin
+    switch = "run_tides: zero-frequency switch stays local"
+    whole = "run_tides: whole column and new profiles"
+    melt = "run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"
+    cases = [Dict("name" => name, "pass" => 1, "fail" => 0) for name in (whole, melt, switch)]
+    column = Dict("pass" => 2, "fail" => 1, "children" => [Dict("children" => cases)])
+    files = Dict("fluid_column" => column)
+    for failed in cases
+        for row in cases
+            row["fail"] = Int(row === failed)
+            row["pass"] = 1 - row["fail"]
+        end
+        for (name, _, specs, _) in SOLVERS
+            found = find_tests(files, specs)
+            expected = if name == "fluid1d-relax"
+                [whole, melt]
+            elseif name in ("solid1d-relax", "fluid0d, fluid1d")
+                [switch]
+            else
+                String[]
+            end
+            @test [row["name"] for row in found] == expected
+            @test sum(row -> row["fail"], found; init = 0) == Int(failed["name"] in expected)
+        end
+    end
 end
 
 @testset "Test inventory and module isolation" begin
@@ -50,7 +94,13 @@ end
         write(joinpath(dir, "helper.jl"), "error(\"not a test\")")
         files = test_files(dir)
         @test [f.name for f in files] == ["left", "right"]
-        results = [Main.run_recorded(f.name, f.path) for f in files]
+        log = joinpath(dir, "console.txt")
+        results = open(log, "w") do io
+            redirect_stdout(io) do
+                [Main.run_recorded(f.name, f.path) for f in files]
+            end
+        end
+        @test isempty(read(log, String))
         path = joinpath(dir, "results.json")
         Main.save_tests(path, results, files)
         rows = JSON.parsefile(path)["files"]

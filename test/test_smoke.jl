@@ -3,6 +3,25 @@ const TIER = :smoke
 using Test, Obliqua
 include("model_profiles.jl")
 
+"""Check heating in W/kg and total power in W for one tidal mode."""
+function valid_heating(model, heat, power)
+    return power >= 0 && (model == "solid1d-equil-relax" || power > 0)
+end
+
+"""Check the phase lag at each forcing frequency in rad/s."""
+function valid_lag(model, frequency, love)
+    return all(frequency .* imag.(love) .<= 0)
+end
+
+@testset "Equilibrium and dissipative limits" begin
+    equilibrium = "solid1d-equil-relax"
+    @test !valid_heating(equilibrium, [1.0], 1.0)
+    @test !valid_heating(equilibrium, [0.0], 1.0)
+    @test !valid_heating(equilibrium, [1.0], 0.0)
+    @test !valid_lag("solid1d", [1.0], [1 + 0im])
+    @test !valid_lag(equilibrium, [1.0], [1 - 1im])
+end
+
 @testset "Tidal response of $model" for model in sort(collect(keys(Obliqua.MODEL_INPUTS)))
     cfg, phase = inp_config(model)
     profiles = inp_profiles(phase)
@@ -10,10 +29,7 @@ include("model_profiles.jl")
     @test length(heat) == length(profiles.rho)
     @test all(isfinite, heat)
     @test isfinite(power)
-    @test power >= 0
-    if model != "solid1d-equil-relax"
-        @test power > 0
-    end
-    @test all(frequency .* imag.(love) .<= 0)
+    @test valid_heating(model, heat, power)
+    @test valid_lag(model, frequency, love)
     @test !isempty(love) && all(isfinite, love)
 end
