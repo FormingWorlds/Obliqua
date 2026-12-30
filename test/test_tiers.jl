@@ -67,7 +67,7 @@ include(joinpath(ROOT_DIR, "docs", "results_page.jl"))
         end
         for (name, _, specs, _) in SOLVERS
             found = find_tests(files, filter(t -> startswith(t, "fluid_column:"), specs))
-            expected = if name == "fluid0d, fluid1d"
+            expected = if name in ("fluid0d, fluid1d", "solid1d-equil-relax")
                 [whole, melt, switch]
             elseif name == "solid1d-mush-relax"
                 [whole]
@@ -104,6 +104,12 @@ end
         failed["fail"] = 0
         failed["pass"] = 1
     end
+    solver = only(filter(s -> first(s) == "solid1d-equil-relax", SOLVERS))
+    partial = sprint(io -> card(io, solver, data; chart = false))
+    @test occursin("ob-mark none", first(split(partial, "</summary>")))
+    @test count("fluid_column (not run)", partial) == 1
+    @test !occursin("smoke:", partial)
+    @test occursin("Tidal response of solid1d-equil-relax", partial)
     html = sprint(io -> card(io, only(RUN_TIDES), data; chart = false))
     @test occursin("obliqua (not run)", html)
     @test !occursin("ob-mark bad", html)
