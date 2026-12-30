@@ -12,6 +12,10 @@ Journal of Geophysical Research, Planets, 128, e2022JE007700.
 
 ### Viscoelastic tides
 
+Efroimsky, M. (2012).
+[*Bodily tides near spin-orbit resonances*](https://doi.org/10.1007/s10569-011-9397-4).
+Celestial Mechanics and Dynamical Astronomy, 112(3), 283-330.
+
 Melini, D., Saliby, C. and Spada, G. (2022).
 [*On computing viscoelastic Love numbers for general planetary models: the ALMA3 code*](https://doi.org/10.1093/gji/ggac263).
 Geophysical Journal International, 231, 1502-1517.

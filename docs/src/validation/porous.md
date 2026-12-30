@@ -55,7 +55,7 @@ A comparison of 2 heat estimates from the same model can miss an error in a shar
 The top panels show the real part and minus the imaginary part of the Love number for the 24 cases with a Biot coefficient of 0.99 and a melt modulus of 1 GPa.
 Circles are LNTools and lines are `solid1d-mush-relax`; the colour gives the melt density and the line style the porosity.
 `fluid1d-relax` differs from these lines by less than 0.04 % and is not drawn.
-The bottom panels give the largest relative error of each solver over all 72 cases at each mobility.
+The bottom panels give the largest relative error of each solver over the 18 cases at each mobility, 72 in total.
 The short horizontal marks are the limits, and all points must lie below them.
 The 3 % limit at the largest mobility is a test criterion for two models with different inertia terms.
 It gives no estimate of the error in a planet.
@@ -72,7 +72,7 @@ It gives no estimate of the error in a planet.
 - Command. `julia --project=. test/test_two_phase.jl`.
 - Plot. `python test/porous_plots.py`, which needs `proteus-mpl`.
 
-To calculate a reference value again, take `LNTools.tar.gz` from the archive (SHA-256 `3df95ee0ce04dcb8727e3af635eab97a3eac2892fd06e47384d74f96f2770d57`).
+To calculate a reference value again, take `LNTools_Open_230406.tar.gz` from the archive (SHA-256 `3df95ee0ce04dcb8727e3af635eab97a3eac2892fd06e47384d74f96f2770d57`).
 In `src/mod_poro.f90`, delete the diagnostic `print` and `stop` statements at line 874, because they end every porous run.
 Build with `compile.sh`, save the block below as `model.txt` and run `prog_vargrid.exe model.txt`.
 Each list in the file runs from the surface down: lid, porous layer, inner mantle, core.
@@ -180,7 +180,7 @@ Obliqua uses the signs that agree with LNTools, and the program of the authors u
 - Control. At the mobility of each published peak, a melt density multiplied by the porosity must give less than 80 % of the published height. Over the full curves, the highest value with this density is 1 % to 12 % of the published height.
 - Heat profile. At each published peak, the heat of all layers must agree with the work of the tide within 0.1 %. Each elastic layer must hold less than 0.3 % of this work. This is about the share of 1 solver cell, because the solver grid has no point at the layer boundary.
 - Melt viscosity. A viscosity of 10 Pa s with 10 times the permeability must give the same heat.
-- Peak mobility. The points are a factor of 1.58 apart. The peak is the top of a parabola through the largest heat and its 2 neighbours, all on logarithmic scales.
+- Peak mobility. The points are a factor of 1.58 apart. The mobility of a peak is the top of a parabola through the largest heat and its 2 neighbours, on logarithmic scales. The height of a peak is the largest heat of the points.
 - Sign convention. Equations S4.6 and S5.15 in the supplement of the paper take the potential with opposite signs. Both programs use S4.6 in the mantle. With S4.6, the 3 potential terms at the core need a minus sign. The [core matrix](../reference/solid-phase.md) of Obliqua has these minus signs, and Love.jl uses the plus signs of S5.15. Two calculations show the effect. With plus signs, Obliqua gives the published peaks to 0.05 % but fails the comparison with LNTools above. With minus signs, Love.jl agrees with LNTools to 0.4 % at mobilities below 0.01 m²/(Pa s).
 - Test id. `Darcy heat against the mobility of the melt`.
 - Command. `julia --project=. test/test_two_phase.jl`.
@@ -196,7 +196,7 @@ It must follow the published laws for a packing of grains.
 
 **What it tests.** The melt volume fraction is ``φ`` and the grain radius is ``a`` in metres.
 The test uses radii of 1 mm and 10 mm.
-Darcy permeability must increase with porosity and scale with the square of the radius.
+Darcy permeability must never decrease with porosity, and at the reference points it must scale with the square of the radius.
 
 **How we know the right answer.** Equations 4.3 and 4.4 of [McKenzie (1984)](../reference/bibliography.md#Melt-transport) give the 2 laws.
 At ``φ = 0.01`` the reference is ``a^2 φ^3/[1000(1-φ)^2]``.

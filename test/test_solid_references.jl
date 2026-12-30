@@ -36,14 +36,13 @@ const KIND = Dict("tide" => 1, "load" => 2)              # place in the result o
 modulus(law, ω, shear, η) = Obliqua.complex_modulus([ω], complex.(shear), η; material=law, α=0.3, Δ=0.5, ηK_ratio=0.02)[:, 1]
 
 """
-Rows of the table `name` in `test/data` and the Love number of its last 2 columns. The rows must be exactly `cases`, so
-that a lost, repeated or renamed case fails.
+Rows of the table `name` in `test/data` and the Love number of its last 2 columns. The rows must be exactly `cases`, in
+this order, so that a lost, repeated or renamed case fails.
 """
 function reference_table(name, cases)
     data = readdlm(joinpath(@__DIR__, "data", name), ',', Any; skipstart=1)
     data = map(x -> x isa AbstractString ? String(x) : x, data)
-    @test size(data, 1) == length(cases)
-    @test Set(Tuple.(eachrow(data[:, 1:end-2]))) == Set(cases)
+    @test Tuple.(eachrow(data[:, 1:end-2])) == cases
     return eachrow(data), complex.(Float64.(data[:, end-1]), Float64.(data[:, end]))
 end
 
@@ -67,8 +66,8 @@ end
 
 @testset "Love numbers of a layered planet against ALMA3" begin
     periods = round.(exp10.(range(-9, 2, 10)); sigdigits=8)                                # [kyr]
-    cases = [(law, kind, n, period) for law in ("maxwell", "andrade", "burgers"), kind in ("tide", "load"), n in 2:3,
-             period in periods]
+    cases = [(law, kind, n, period) for law in ("maxwell", "andrade", "burgers") for kind in ("tide", "load")
+             for n in 2:3 for period in periods]
     rows, ref = reference_table("alma3.csv", cases)
     r = [3480e3, 5971e3, 6371e3]
     incompressible = fill(complex(1e20), 2)
@@ -97,22 +96,23 @@ const LN_R, LN_ρ, LN_μ, LN_K = [3480e3, 5000e3, 5971e3, 6371e3], [5000., 4500.
 const LN_MANTLES = ((1e-4, 1e30, 1e30, 1e30), (1e-4, 1e17, 1e16, 1e18), (1e-6, 1e18, 1e17, 1e20), (1e-9, 1e21, 1e20, 1e22))
 
 @testset "Love numbers of a compressible planet with inertia against LNTools" begin
-    static = [(law, m..., 8e11, "liquid", kind, n) for law in ("maxwell", "andrade"), m in LN_MANTLES,
-              kind in ("tide", "load"), n in 2:3]
-    moving = [("maxwell", ω, 1e17, 1e16, 1e18, Kc, "inertial-liquid", "tide", n) for n in 2:3, (Kc, ωs) in
-              (8e11 => (2e-4, 5e-4), 1e15 => (1e-5, 5e-5, 1e-4, 2e-4, 5e-4)) for ω in ωs]
+    static = [(law, m..., 8e11, "liquid", kind, n) for law in ("maxwell", "andrade") for m in LN_MANTLES
+              for n in 2:3 for kind in ("tide", "load")]
+    core_frequencies = (8e11 => (2e-4, 5e-4), 1e15 => (1e-5, 5e-5, 1e-4, 2e-4, 5e-4))       # bulk modulus [Pa] => [rad/s]
+    moving = [("maxwell", ω, 1e17, 1e16, 1e18, Kc, "inertial-liquid", "tide", n) for (Kc, ωs) in core_frequencies
+              for ω in ωs for n in 2:3]
     rows, ref = reference_table("lntools_solid.csv", [static..., moving...])
     function table_love(solver, (law, ω, η1, η2, η3, Kc, core, kind, n); inertia=true)
         μ = modulus(law, ω, LN_μ, [η1, η2, η3])
         return love_numbers(solver, ω, n, LN_R, LN_ρ, μ, LN_K; Kc, core, inertia)[KIND[kind]]
     end
     solvers = ("solid1d" => 1e-6, "solid1d-relax" => 1e-3, "fluid1d-relax" => 1e-3)
-    love = [fill(complex(NaN), 46) for _ in solvers]
+    love = [fill(complex(NaN, NaN), 46) for _ in solvers]
     for (i, row) in enumerate(rows)
         law, ω, _, _, _, _, core, kind, n = row
         @testset "case $i: $law, $kind, n=$n, $ω rad/s, $core core, $solver" for (k_solver, (solver, tol)) in zip(love, solvers)
-            solver == "fluid1d-relax" && core == "liquid" && continue        # this solver has no static core
-            solver == "solid1d" && ω in (1e-5, 5e-5) && (tol = 3e-5)     # LNTools itself is less exact here
+            solver == "fluid1d-relax" && core == "liquid" && continue        # it takes a moving core where it can
+            solver == "solid1d" && ω == 1e-5 && (tol = 3e-5)             # LNTools itself is less exact here
             k_solver[i] = table_love(solver, row)
             test_love(k_solver[i], ref[i], tol, tol)
         end
@@ -124,6 +124,8 @@ const LN_MANTLES = ((1e-4, 1e30, 1e30, 1e30), (1e-4, 1e17, 1e16, 1e18), (1e-6, 1
     k = table_love("solid1d", rows[i]; inertia=false)
     @test abs(real(k) / real(ref[i]) - 1) > 1e-3
     @test abs(imag(k) / imag(ref[i]) - 1) > 1e-3
+    # A static core in place of the moving one is outside the limit too: case 35 at 5e-4 rad/s.
+    @test abs(real(table_love("solid1d", [rows[35][1:6]; "liquid"; rows[35][8:9]])) / real(ref[35]) - 1) > 1e-2
 end
 
 @testset "Heating of each layer against LNTools" begin
@@ -148,7 +150,7 @@ end
 end
 
 @testset "Uniform incompressible sphere against the closed form" begin
-    # Melini et al. (2022), equations 29 to 31 and 38: 1 + μ̂ divides the fluid limits 3/(2(n - 1)) and -1.
+    # Efroimsky (2012), equation 3, and k' = k - h with h = (2n + 1)/3 k: 1 + μ̂ divides the fluid limits.
     R, ρ = 6e6, 5e3
     pressure = 4π/3 * Obliqua.constants.G * ρ^2 * R^2
     cases, ref, love = Vector{Float64}[], ComplexF64[], ComplexF64[]
@@ -156,7 +158,7 @@ end
                                                         x in (1e-4, 1e-2, 1., 1e3), n in 2:4, φ in (0., 0.3, 1.2)
         μ̂ = x * cis(φ)
         μ = μ̂ * pressure * n / (2n^2 + 4n + 3)
-        k = love_numbers(solver, 1e-9, n, [0.1R, 0.5R, R], [ρ, ρ], [μ, μ], fill(complex(1e22), 2);
+        k = love_numbers(solver, 1e-4, n, [0.1R, 0.5R, R], [ρ, ρ], [μ, μ], fill(complex(1e22), 2);
                          ρc=ρ, μc=μ, Kc=1e22, core="solid", inertia=false)
         push!(cases, [solver == "solid1d", n, x, φ])
         push!(ref, 3 / (2 * (n - 1)) / (1 + μ̂))

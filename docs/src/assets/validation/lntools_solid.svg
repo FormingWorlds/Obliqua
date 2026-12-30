@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: Love numbers of a compressible planet with inertia against LNTools; command: python test/solid_plots.py; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -9.611789614668055, -4.89915142618718, -8.051090682652603, 0.19802673828869816], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -6.0, -4.522878745280337, -5.871554673502638, 0.08563021766490787], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.7513603906329687, -3.523963838707669, -3.604934846257762, -0.004920762019282296], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.0, -3.0, -3.0, -7.240584943207543e-17], [14, 33.0, 46.0, 39.5, 2.500000000000004, -5.29753830384511, -4.553688000455153, -5.082086321980695, 0.0005590911715006314]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "log"], "categories": [null, null], "lines": [[42, 5.0, 46.0, 25.499999999999996, 7.166666666666668, -9.894377478039214, -4.766530550019991, -8.185012364717725, 0.34173741683860404], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -6.0, -4.522878745280337, -5.871554673502638, 0.08563021766490787], [42, 5.0, 46.0, 25.499999999999996, 7.166666666666668, -5.465038015552032, -3.7498820723670456, -4.43510522763701, -0.08984522153716945], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.0, -3.0, -3.0, -7.240584943207543e-17], [42, 5.0, 46.0, 25.499999999999996, 7.166666666666668, -3.9501852432966174, 0.0, -1.2572776085684758, -0.85773439349691]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: Love numbers of a compressible planet with inertia against LNTools; command: python test/solid_plots.py; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -9.611789614668055, -4.89915142618718, -8.051090682652603, 0.19802673828869816], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -6.0, -4.522878745280337, -5.935777336751319, 0.03996076824362358], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.7513603906329687, -3.523963838707669, -3.604934846257762, -0.004920762019282296], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.0, -3.0, -3.0, -7.240584943207543e-17], [14, 33.0, 46.0, 39.5, 2.500000000000004, -5.29753830384511, -4.553688000455153, -5.082086321980695, 0.0005590911715006314]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "log"], "categories": [null, null], "lines": [[42, 5.0, 46.0, 25.499999999999996, 7.166666666666668, -9.894377478039214, -4.766530550019991, -8.185012364717725, 0.34173741683860404], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -6.0, -4.522878745280337, -5.935777336751319, 0.03996076824362358], [42, 5.0, 46.0, 25.499999999999996, 7.166666666666668, -5.465038015552032, -3.7498820723670456, -4.43510522763701, -0.08984522153716945], [46, 1.0, 46.0, 23.500000000000004, 7.833333333333335, -3.0, -3.0, -3.0, -7.240584943207543e-17], [14, 33.0, 46.0, 39.5, 2.500000000000004, -3.9501852432966174, -3.708925896998062, -3.7718328257054274, 0.008460670740924192]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -383,10 +383,10 @@ L 236.681259 114.774734
 L 241.251888 114.774734
 L 241.251888 114.774734
 L 245.822517 114.774734
-L 245.822517 114.774734
-L 250.393147 114.774734
-L 250.393147 114.774734
-L 254.963776 114.774734
+L 245.822517 148.524
+L 250.393147 148.524
+L 250.393147 148.524
+L 254.963776 148.524
 L 254.963776 148.524
 L 259.534406 148.524
 L 259.534406 148.524
@@ -872,10 +872,10 @@ L 481.027105 114.774734
 L 485.597734 114.774734
 L 485.597734 114.774734
 L 490.168364 114.774734
-L 490.168364 114.774734
-L 494.738993 114.774734
-L 494.738993 114.774734
-L 499.309622 114.774734
+L 490.168364 148.524
+L 494.738993 148.524
+L 494.738993 148.524
+L 499.309622 148.524
 L 499.309622 148.524
 L 503.880252 148.524
 L 503.880252 148.524
@@ -1033,34 +1033,6 @@ L 524.448084 79.98
    </g>
    <g id="line2d_50">
     <g clip-path="url(#p287e0f19b8)">
-     <use xlink:href="#m0f97fe0353" x="337.05228" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="341.622909" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="346.193538" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="350.764168" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="355.334797" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="359.905427" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="364.476056" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="369.046685" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="373.617315" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="378.187944" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="382.758573" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="387.329203" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="391.899832" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="396.470462" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="401.041091" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="405.61172" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="410.18235" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="414.752979" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="419.323608" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="423.894238" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="428.464867" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="433.035497" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="437.606126" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="442.176755" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="446.747385" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="451.318014" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="455.888643" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
-     <use xlink:href="#m0f97fe0353" x="460.459273" y="11.436" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m0f97fe0353" x="465.029902" y="98.363824" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m0f97fe0353" x="469.600531" y="96.197222" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m0f97fe0353" x="474.171161" y="98.351654" style="fill-opacity: 0; stroke: #e0a32e"/>

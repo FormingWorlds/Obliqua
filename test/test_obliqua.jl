@@ -708,11 +708,11 @@ liq(x) = fill(1e9, length(x))
 
                             @test isapprox(power_blk, power_blk_ref; rtol=analytic_rtol)
                             @test length(imag_k2) == length(imag_k2_ref)
-                            @test imag_k2 == -imag.(k_tidal)
+                            @test imag_k2 == -imag.(k_tidal) && imag_k2_ref == -imag.(k_tidal_ref)
                             # The sphere is nearly fluid at the lowest frequency, 2e-15 rad/s: Im k is 1.5e-3, and the
                             # shooting solvers have an absolute error of up to 6.5e-5.
-                            for (k, k_ref, slowest) in ((k_tidal, k_tidal_ref, 5e-2), (k_load, k_load_ref, 5e-3))
-                                limit = ifelse.(sigma .< 1e-14, slowest, 5e-3)
+                            tidal_limit = ifelse.(sigma .< 1e-14, 5e-2, 5e-3)
+                            for (k, k_ref, limit) in ((k_tidal, k_tidal_ref, tidal_limit), (k_load, k_load_ref, 5e-3))
                                 @test all(isapprox.(real.(k), real.(k_ref); rtol=analytic_rtol))
                                 @test all(abs.(imag.(k .- k_ref)) .<= limit .* abs.(imag.(k_ref)))
                             end
