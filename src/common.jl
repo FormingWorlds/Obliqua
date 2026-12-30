@@ -17,7 +17,8 @@ module common
     using LinearAlgebra
     using Optim
 
-    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, heating_density, shell_average, scale_maps!, shear_integral, strain_amplitudes, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, solve_surface, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export heating_density, shell_average, scale_maps!, strain_amplitudes
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
@@ -1667,6 +1668,19 @@ module common
         else
             return B, b
         end
+    end
+
+
+    """
+        solve_surface(X, r, g, n, free; G0=1, Y=[1,2,3,4,5,6])
+
+    Tidal solution at the surface node. The boundary condition gives y3, y4, y6 (and y8) exactly. The rows `X` of the
+    last recursion step without this condition (`X * y = 0`) then give the components `free`.
+    """
+    function solve_surface(X, r, g, n, free; G0=1, Y=[1,2,3,4,5,6])
+        _, y = get_surface_bc!(r, g, n, 1, 0, 0, 0; G0=G0, Y=Y)
+        y[free] = -(X[:, free] \ (X * y))
+        return y
     end
 
 

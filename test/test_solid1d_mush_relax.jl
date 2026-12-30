@@ -272,13 +272,12 @@ using Obliqua.constants
         μs = fill(complex(1.0), Nr)
         Ks = fill(complex(2.0), Nr)
 
-        # Initialize propagation history matrices with Identity properties
-        R = [Matrix{precc}(I, 8, 8) for _ in 1:Nr]
+        # A different recursion matrix at each node, so that a wrong node or a dropped matrix fails
+        R = [rand(precc, 8, 8) for _ in 1:Nr]
         idx_6 = [1, 2, 3, 5, 6, 7]
         R6_view = [view(R[i], idx_6, idx_6) for i in 1:Nr]
         R8_view = [view(R[i], 1:8, 1:8) for i in 1:Nr]
 
-        # FIXED: Populated with rand() instead of zeros to prevent SingularException(1)
         CNm_l6 = rand(precc, 3, 6)
         DN_l6  = rand(precc, 3, 6)
         y_t6 = solid1d_mush_relax.surface_boundary(
@@ -286,9 +285,14 @@ using Obliqua.constants
         )
         @test length(y_t6) == 6
         @test y_t6[4:6] == [0, 0, 5]                              # y3, y4 and y6 of the surface condition for n = 2
-        @test CNm_l6 * y_t6 ≈ -DN_l6 * y_t6
+        @test CNm_l6 * R6_view[Nr-1] * y_t6 ≈ -DN_l6 * y_t6
 
-        # FIXED: Random complex population for the mushy surface boundary run
+        # Default order of the components, with the term of a mush -> solid interface below the surface node
+        Pn_extra = rand(precc, 3, 6)
+        y_t6 = solid1d_mush_relax.surface_boundary(R6_view, CNm_l6, DN_l6, (Nr-1, Nr), rs, ρs, gs, μs, Ks, ω, n; Pn_extra)
+        @test y_t6[[3, 4, 6]] == [0, 0, 5]
+        @test CNm_l6 * R6_view[Nr-1] * y_t6 ≈ -(DN_l6 + Pn_extra) * y_t6
+
         CNm_l8 = rand(precc, 4, 8)
         DN_l8  = rand(precc, 4, 8)
         y_t8 = solid1d_mush_relax.surface_boundary_mush(
@@ -296,7 +300,7 @@ using Obliqua.constants
         )
         @test length(y_t8) == 8
         @test y_t8[5:8] == [0, 0, 5, 0]                           # y3, y4, y6 and the melt flux y8
-        @test CNm_l8 * y_t8 ≈ -DN_l8 * y_t8
+        @test CNm_l8 * R8_view[Nr-1] * y_t8 ≈ -DN_l8 * y_t8
     end
 
     @testset "6. Physical limit: vanishing melt fraction recovers the pure-elastic solution" begin

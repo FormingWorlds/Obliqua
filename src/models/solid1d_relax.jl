@@ -254,17 +254,11 @@ module solid1d_relax
     - `G0::prec=1`                      : Gravitational constant used for non-dimensional scaling.
 
     # Returns
-    - `y_t::Matrix{precc}`              : 6x1 matrix representing the solution at the surface for the tidal problem.
+    - `y_t::Vector{precc}`              : Tidal solution at the surface, components y1 to y6.
     """
     function surface_boundary(R::Vector, CNm_l::Matrix{precc}, DN_l::Matrix{precc}, ids::Tuple{Int, Int}, r::Vector{prec}, ρ::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, K::Vector{precc}, ω::prec, n::Int; G0=1)
 
-        # the boundary condition gives y3, y4 and y6, the lower half of the recursion the other values
-        _, y_t = get_surface_bc!(r[end], g[end], n, 1, 0, 0, 0; G0=G0)
-        D = CNm_l * R[first(ids)] + DN_l
-        free = [1, 2, 5]
-        y_t[free] = -(D[:, free] \ (D * y_t))
-
-        return y_t
+        return solve_surface(CNm_l * R[first(ids)] + DN_l, r[end], g[end], n, [1, 2, 5]; G0=G0)
 
     end
 
@@ -359,10 +353,7 @@ module solid1d_relax
             y_t[:, i] = S * y_t[:, i]
         end
 
-        # convert to ComplexF64
-        y_t = ComplexF64.(y_t)
-
-        return y_t
+        return ComplexF64.(y_t)
     end
 
 end
