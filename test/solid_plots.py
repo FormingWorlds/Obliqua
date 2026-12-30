@@ -230,14 +230,8 @@ def heating(share):
     axes[0].set(xlabel="Case", ylabel="Share of the tidal work")
     axes[1].set(xlabel="Case", ylabel="Relative error")
     axes[0].axis((0.5, 6.5, 1e-5, 3))
-    axes[1].axis((0.5, 6.5, 1e-6, 5e-2))
-    handles = [h for ax in axes for h in ax.get_legend_handles_labels()[0]]
-    check_legend(
-        fig,
-        fig.legend(
-            handles=handles, loc="upper center", ncol=4, frameon=False, fontsize=8
-        ),
-    )
+    axes[1].axis((0.5, 6.5, 1e-10, 5e-2))
+    check_legend(fig, fig.legend(loc="upper center", ncol=4, frameon=False, fontsize=8))
     return fig
 
 

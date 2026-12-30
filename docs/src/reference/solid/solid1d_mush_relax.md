@@ -153,11 +153,14 @@ Obliqua.run_solid1d_mush_relax
 
 ### Heating profile
 
-The cycle-averaged dissipation density is evaluated on the solver grid and integrated over the sphere. The strain has a
-single degree ``n``, so this integral has a closed form (`shear_integral` in `src/common.jl`). The density is then
-volume-averaged onto the interior-model layers, which conserves the integrated heating. The heating maps are evaluated on
-the angular grid of `constants.res`, and each cell of a map is scaled to its value in the profile.
-There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eqs. 38-39):
+The solver calculates the heating averaged over one tidal cycle, as a radial profile and as maps.
+
+**Radial profile.** The strain has a single degree ``n``, so the integral of the dissipation density over the sphere has a closed form (`shear_integral` in `src/common.jl`).
+
+**Maps.** The solver calculates the pattern of the heating on the angular grid of `constants.res`. For each channel it scales the whole map at each radius by one factor, so that its integral over the sphere equals the profile.
+
+The solver then averages both over the volume of each layer of the interior model, which conserves the integrated heating.
+There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), equations 2.38 and 2.39):
 
 - **Shear:** $\omega\,\mathrm{Im}(\tilde\mu)\left[\sum_i |\epsilon_{ii}|^2 + 2\sum_{i<j}|\epsilon_{ij}|^2 - \tfrac13|\mathrm{tr}\,\epsilon|^2\right]$.
 - **Darcy:** $\tfrac12\,\omega^2(\eta_l/k)\,|\boldsymbol w|^2$, with $\boldsymbol w = \phi\,\boldsymbol u_{rel}$ the melt flux relative to the matrix.
@@ -169,8 +172,8 @@ $$
 $$
 
   where the second form uses $\tilde\alpha = 1 - \tilde\kappa_d/\kappa_s$ and $\tilde S = \phi/\kappa_l + (\tilde\alpha - \phi)/\kappa_s$ with real $\kappa_s, \kappa_l$.
-  This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of Hay et al. Eq. 38).
-  Hay et al. Eq. 39b, $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
+  This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of equation 2.38 of Hay et al.).
+  Equation 2.39b of Hay et al., $\tfrac{\omega}{2}\mathrm{Im}(\tilde\kappa_d)\,(|e|^2 + |p/\kappa_s|^2)$, lacks the cross term $2\,\mathrm{Re}(p\,e^*)/\kappa_s$.
   It is exact only for incompressible grains ($\kappa_s\to\infty$). Without the cross term, a porous layer with a lossy
   drained modulus overestimates the heating by ~9 % against the Love-number dissipation $-(2n+1)R\omega\,\mathrm{Im}(k_2)/(8\pi G)$.
   With it, the balance closes to < 0.1 % (`test/test_profile_coupling.jl`).

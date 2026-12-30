@@ -492,7 +492,7 @@ module solid1d_mush
 
     # Arguments
     - `y::Array{<:Complex,3}`            : Solution vector y (8 x sublayer x layer), returned by `compute_y`.
-    - `r::Matrix`                        : Faces of the sublayers (columns) of every layer [m].
+    - `r::Matrix`                        : Faces of the sublayers [m], 1 column per layer. `y[:, i, j]` is at `r[i+1, j]`.
     - `g::Matrix`                        : Gravity at the faces `r` [m s^-2].
     - `μ, Ks, Kd`                        : Complex shear, grain bulk and drained bulk modulus of each layer [Pa].
     - `ω::Real`                          : Forcing frequency [rad s^-1].

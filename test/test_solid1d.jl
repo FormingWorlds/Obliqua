@@ -3,7 +3,6 @@ const TIER = :unit
 using Test
 using LinearAlgebra
 using StaticArrays
-using AssociatedLegendrePolynomials
 using Obliqua
 using Obliqua.solid1d
 using Obliqua.constants: prec, precc
@@ -103,7 +102,7 @@ using Obliqua.constants: prec, precc
     end
 
     @testset "8. Heating of each layer" begin
-        # one layer of 2 sublayers and one of 1, against the strain on a fine angular grid
+        # 2 sublayers per layer, against the strain on a fine angular grid
         r = [1000.0 2000.0; 1500.0 3500.0; 2000.0 5000.0]
         μ = [complex(1e10, 1e8), complex(2e10, 3e8)]
         κ = [complex(5e10, 2e8), complex(6e10, 1e8)]
@@ -119,10 +118,11 @@ using Obliqua.constants: prec, precc
             return quad(ω * imag(μ[j]) .* shear), quad(ω / 2 * imag(κ[j]) .* tr)
         end
         Eμ, Eκ = solid1d.get_heating_profile(y, r, μ, κ, 2, ω)
-        for (c, E) in enumerate((Eμ, Eκ)), j in 1:2
-            q1, q2 = density(1, j)[c], density(2, j)[c]
+        for j in 1:2
             v1, v2 = 4π / 3 .* diff(r[:, j].^3)
-            @test E[j] ≈ (q1 * v1 + (q1 + q2) / 2 * v2) / (v1 + v2) / 4π rtol=1e-3
+            for (E, q1, q2) in zip((Eμ, Eκ), density(1, j), density(2, j))
+                @test E[j] ≈ (q1 * v1 + (q1 + q2) / 2 * v2) / (v1 + v2) / 4π rtol=1e-3
+            end
         end
     end
 end

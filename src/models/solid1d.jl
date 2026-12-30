@@ -300,7 +300,7 @@ module solid1d
 
     # Arguments
     - `y::Array{<:Complex,3}`            : Solution vector y (6 x sublayer x layer), returned by `compute_y`.
-    - `r::Matrix`                        : Faces of the sublayers (columns) of every layer [m].
+    - `r::Matrix`                        : Faces of the sublayers [m], 1 column per layer. `y[:, i, j]` is at `r[i+1, j]`.
     - `μ::AbstractVector`                : Complex shear modulus of each layer [Pa].
     - `κ::AbstractVector`                : Complex bulk modulus of each layer [Pa].
     - `n::Int`                           : Tidal degree.

@@ -1848,7 +1848,7 @@ module common
     """
         get_heating_profile(y, r, μ, κ, n, ω)
 
-    Tidal heating of a one-phase solution `y` in every cell, per unit forcing, for a single degree `n`: shear
+    Tidal heating of a one-phase solution `y` at the cell centres, per unit forcing, for a single degree `n`: shear
     ω Im(μ) |ε_dev|^2 and compaction ω Im(κ) |tr ε|^2 / 2 with the exact angular integrals of `shear_integral`.
 
     # Arguments
@@ -1863,10 +1863,9 @@ module common
     - `Eμ_tot, Eκ_tot`                   : Shear and compaction heating of each cell (W/m³ per unit forcing).
     """
     function get_heating_profile(y::AbstractMatrix, r::AbstractVector, μ::AbstractVector, κ::AbstractVector, n::Int, ω::Real)
-        r = Float64.(r)
-        density = [heating_density(@view(y[:, i]), r[i], n, ComplexF64(μ[i]), ComplexF64(κ[i]), Float64(ω)) for i in eachindex(μ)]
-        weight = 3 / 4π .* r[1:end-1].^2 .* diff(r) ./ diff(r.^3)
-        return first.(density) .* weight, last.(density) .* weight
+        centre(i) = (Float64(r[i]) + Float64(r[i+1])) / 2
+        density = [heating_density(@view(y[:, i]), centre(i), n, ComplexF64(μ[i]), ComplexF64(κ[i]), Float64(ω)) for i in eachindex(μ)]
+        return first.(density) ./ 4π, last.(density) ./ 4π
     end
 
 
@@ -1887,7 +1886,8 @@ module common
 
     Volume mean, over the shell from `r[1]` to `r[end]` and over solid angle, of a heating density that is known at the outer
     face of each sublayer: `q[i]` is its integral over solid angle at `r[i+1]`. A sublayer takes the mean of its 2 faces,
-    the lowest one the value at its outer face. The error falls with the square of the sublayer thickness.
+    the lowest one the value at its outer face. In a layer, the error falls with the square of the sublayer thickness; with 1
+    sublayer per layer it falls with the layer thickness only.
     """
     function shell_average(q::AbstractVector, r::AbstractVector)
         inner = vcat(q[1], q[1:end-1])
@@ -1924,14 +1924,14 @@ module common
     """
         get_heating_profile(y, r, ρ, g, μ, Ks, ω, ρl, Kl, Kd, α, ηl, ϕ, k, n)
 
-    Shear, compaction and Darcy heating (W/m³ per unit forcing) of a two-phase solution `y` (8 x number of cells) in every
-    cell between the faces `r`: `get_heating_profile_nodal` with the strain from the stresses and without drag. A cell is
-    porous where its permeability `k` is above 0.
+    Shear, compaction and Darcy heating (W/m³ per unit forcing) of a two-phase solution `y` (8 x number of cells) at the
+    centres of the cells between the faces `r`: `get_heating_profile_nodal` with the strain from the stresses and without
+    drag. A cell is porous where its porosity `ϕ` and its permeability `k` are above 0.
     """
     function get_heating_profile(y::AbstractMatrix, r::AbstractVector, ρ::AbstractVector, g::AbstractVector, μ::AbstractVector, Ks::AbstractVector, ω::Real, ρl::AbstractVector, Kl::AbstractVector, Kd::AbstractVector, α::AbstractVector, ηl::AbstractVector, ϕ::AbstractVector, k::AbstractVector, n::Int)
         Nc = length(ϕ)
-        return get_heating_profile_nodal(y, r[1:end-1], r, ρ, g, μ, Ks, Kd, α, ϕ, Kl, ηl, k, ρl, zeros(Nc), k .> 0, n, ω;
-                                         disp=falses(Nc), jump=falses(Nc - 1))[1:3]
+        return get_heating_profile_nodal(y, (r[1:end-1] .+ r[2:end]) ./ 2, r, ρ, g, μ, Ks, Kd, α, ϕ, Kl, ηl, k, ρl, zeros(Nc),
+                                         (ϕ .> 0) .& (k .> 0), n, ω; disp=falses(Nc), jump=falses(Nc - 1))[1:3]
     end
 
 
@@ -1984,9 +1984,7 @@ module common
 
         for i in 1:Nr-1
 
-            rr = r[i]
-            dr = r[i+1] - r[i]
-            dvol = 4π/3 * (r[i+1]^3 - r[i]^3)
+            rr = (r[i] + r[i+1]) / 2        # the solution is at the cell centre
             yrr = y[:, i]
 
             # 1. Compute the strain tensor for the current shell
@@ -2003,8 +2001,8 @@ module common
             Eκ_loc = ω/2 * imag(κ[i]) .* abs.(sum(ϵ[:,:,1:3], dims=3)).^2
 
             # 4. Accumulate the heat flux from each shell into the final map (W/m³)
-            Eμ_3d[:, :, i] = Eμ_loc * rr^2 * dr / dvol
-            Eκ_3d[:, :, i] = Eκ_loc * rr^2 * dr / dvol
+            Eμ_3d[:, :, i] = Eμ_loc / 4π
+            Eκ_3d[:, :, i] = Eκ_loc / 4π
 
         end
 
@@ -2080,18 +2078,17 @@ module common
 
         for i in 1:Nr-1
 
-            rr = r[i]
-            dr = r[i+1] - r[i]
-            dvol = 4π/3 * (r[i+1]^3 - r[i]^3)
+            rr = (r[i] + r[i+1]) / 2        # the solution is at the cell centre
             yrr = y[:, i]
+            porous = ϕ[i] > 0 && k[i] > 0
 
             # 1. Compute Tensors/Fields for the current shell
             # bulk modulus of the node's own motion matrix: the drained K_d for a porous node, the grain K_s for a
             # non-porous node (solved with the 6x6 matrix and K_s); see biot_bulk_dissipation
-            Kb = k[i] > 0 ? Kd[i] : Ks[i]
+            Kb = porous ? Kd[i] : Ks[i]
             compute_strain_ten!(ϵ, yrr, n, rr, ρ[i], g[i], μ[i], Ks[i], ω, ρl[i], Kl[i], Kb, α[i], ηl[i], ϕ[i], k[i], SphericalGrid)
             
-            if ϕ[i] > 0
+            if porous
                 compute_darcy_flux!(d_disp, yrr, n, rr, ω, ϕ[i], ηl[i], k[i], g[i], ρl[i], SphericalGrid)
                 p .= yrr[7] .* Y 
             else
@@ -2109,14 +2106,14 @@ module common
 
             # 4. Local Volumetric Darcy Dissipation (Liquid)
             El_loc = zeros(nlats, nlons)
-            if ϕ[i] > 0
+            if porous
                 El_loc .= 0.5 * ω^2 * (ηl[i] / k[i]) .* (abs.(d_disp[:,:,1]).^2 .+ abs.(d_disp[:,:,2]).^2 .+ abs.(d_disp[:,:,3]).^2)
             end
 
             # 5. Accumulate the heat flux from each shell into the final map (W/m³)
-            Eμ_3d[:, :, i] = Eμ_loc * rr^2 * dr / dvol
-            Eκ_3d[:, :, i] = Eκ_loc * rr^2 * dr / dvol
-            El_3d[:, :, i] = El_loc * rr^2 * dr / dvol
+            Eμ_3d[:, :, i] = Eμ_loc / 4π
+            Eκ_3d[:, :, i] = Eκ_loc / 4π
+            El_3d[:, :, i] = El_loc / 4π
 
         end
 
@@ -2149,12 +2146,11 @@ module common
         ε = e Y r̂r̂ + s (r̂ ∇₁Y + ∇₁Y r̂) + a Y I_h + b D(Y),     D = traceless part of ∇₁∇₁Y,
         integral |ε|^2 dΩ = |e|^2 + 2L|s|^2 + 2|a|^2 + L(L-2)|b|^2 / 2,     tr ε = (e + 2a) Y.
 
-    The deviatoric part subtracts |tr ε|^2 / 3. On the grid of `define_spherical_grid` the same strain is
+    The deviatoric part subtracts |tr ε|^2 / 3, which leaves 2|e - a|^2 / 3 of e and a. On the grid of `define_spherical_grid` the same strain is
     `strain_on_grid!`, whose angular quadrature converges to this value.
     """
     function shear_integral(e::Number, s::Number, a::Number, b::Number, L::Int)
-        tot = abs2(e) + 2L * abs2(s) + 2abs2(a) + 0.5L * (L - 2) * abs2(b)
-        return tot - abs2(e + 2a) / 3
+        return 2 / 3 * abs2(e - a) + 2L * abs2(s) + 0.5L * (L - 2) * abs2(b)
     end
 
 
@@ -2220,7 +2216,7 @@ module common
       material change between nodes j and j+1, each half takes the strain of the neighbouring interval on its own side,
       so no difference is taken across a jump of V (free slip), U (open pores) or R (porosity jump).
     - Other nodes use the stress-based node strain of `compute_strain_ten!` (from y3, y4 and the pore pressure y7, with
-      the bulk modulus `Kb` of the node's motion matrix), at r_grid[q] with the weight r^2 dr.
+      the bulk modulus `Kb` of the node's motion matrix), at the cell centre.
 
     # Returns
     NamedTuple of vectors over the parts: `q` (cell), `e, s, a, b`, `y` (the state vector the part uses), `r` (its
@@ -2259,10 +2255,10 @@ module common
         # stress-based node strain
         for q in 1:Nc
             disp[q] && continue
-            rr = rg[q]
+            rr = rc[q]
             yq = ComplexF64.(y[:, q])
             amplitudes = strain_amplitudes(yq, rr, n, ComplexF64(μ[q]), ComplexF64(Kb[q]), ComplexF64(α[q]) * yq[7])
-            add!(q, amplitudes..., yq, rr, rr^2 * (rg[q+1] - rg[q]))
+            add!(q, amplitudes..., yq, rr, (rg[q+1]^3 - rg[q]^3) / 3)
         end
 
         return (q = q_, e = e_, s = s_, a = a_, b = b_, y = y_, r = r_, w = w_)

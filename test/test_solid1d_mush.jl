@@ -4,7 +4,6 @@ using Test
 using LinearAlgebra
 using StaticArrays
 using DoubleFloats
-using AssociatedLegendrePolynomials
 using Obliqua
 using Obliqua.solid1d_mush
 using Obliqua.constants
@@ -155,6 +154,7 @@ using Obliqua.constants
         ρl, ηl, ϕ, k = [3000.0, 2800.0], [1e2, 1e2], [0.0, 0.2], [0.0, 1e-9]
         y = [(0.3i + 0.2im * j) * (3 <= i <= 7 && i != 5 ? 1e6 : 1.0) for i in 1:8, _ in 1:1, j in 1:2]
         y[7:8, 1, 1] .= 0
+        y[8, 1, 2] *= 1e-5                  # the melt flux along r and across it give similar heat
         ω = 1e-4
         grid = solid1d_mush.common.define_spherical_grid(1.0, 2, 2)
         quad(F) = sum(sin.(grid.clats) .* F) * deg2rad(1.0)^2 / 4π

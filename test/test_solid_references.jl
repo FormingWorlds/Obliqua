@@ -8,7 +8,7 @@ boundary up) over a core with the density `ρc`, shear modulus `μc` and bulk mo
 and hold for the forcing frequency `ω`. The solver is "solid1d", "solid1d-relax" or, for the tide only, "fluid1d-relax".
 Without `inertia` the inertia terms are 0.
 """
-function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e20, core="liquid", inertia=true)
+function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e20, core="liquid", inertia=true, strain=:auto)
     dry, mc = zeros(length(ρ)), 4π/3 * r[1]^3 * ρc
     η, inner = fill(1e20, length(ρ)), (mc, ρc, ComplexF64(μc), complex(Kc))      # only the fluid search of the column reads η
     if solver == "solid1d"
@@ -23,7 +23,7 @@ function tidal_response(solver, ω, n, r, ρ, μ, K; ρc=10977., μc=0im, Kc=1e2
     # no melt (Biot coefficient, porosity and permeability 0): the liquid modulus 1e9 Pa and viscosity 1 Pa s have no effect
     spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, K, K, complex(dry), fill(1e9, length(ρ)), 1., dry, dry,
                                              inner...; dr_min=100, dr_max=1000, core, inertial_terms=inertia)
-    column = Obliqua.fluid1d_relax.solve_column(spec; n)
+    column = Obliqua.fluid1d_relax.solve_column(spec; n, solid=strain)
     return Obliqua.fluid1d_relax.cell_average(spec.r_grid, column.heating.shear .+ column.heating.bulk, r), column.k
 end
 
@@ -132,21 +132,27 @@ end
     # The table has the share of each layer in the tidal work, which follows from Im k (Kamata 2023, equation 179).
     data = readdlm(joinpath(@__DIR__, "data", "lntools_heat.csv"), ',', Any; skipstart=1)
     @test Tuple.(eachrow(data[:, 1:5])) == vec([(law, m...) for m in LN_MANTLES[2:4], law in ("maxwell", "andrade")])
-    share = [zeros(6, 3) for _ in 1:3]
+    share = [zeros(6, 3) for _ in 1:4]
     for (i, (law, ω, η1, η2, η3, ref...)) in enumerate(eachrow(data)),
-        (x, solver) in zip(share, ("solid1d", "solid1d-relax", "fluid1d-relax"))
-        @testset "$law, $ω rad/s, $solver" begin
-            heating, k = tidal_response(solver, ω, 2, LN_R, LN_ρ, modulus(String(law), ω, LN_μ, [η1, η2, η3]), LN_K; Kc=8e11)
-            work = 5 * last(LN_R) * ω / (8π * Obliqua.constants.G) * -imag(k)
-            x[i, :] = heating .* (4π/3 .* diff(LN_R.^3)) ./ work
+        (x, solver, strain) in zip(share, ("solid1d", "solid1d-relax", "fluid1d-relax", "fluid1d-relax"),
+                                   (:auto, :auto, :stress, :displacement))
+        @testset "$law, $ω rad/s, $solver, strain $strain" begin
+            shares(n) = begin
+                heating, k = tidal_response(solver, ω, n, LN_R, LN_ρ, modulus(String(law), ω, LN_μ, [η1, η2, η3]), LN_K;
+                                            Kc=8e11, strain)
+                work = (2n + 1) * last(LN_R) * ω / (8π * Obliqua.constants.G) * -imag(k)
+                heating .* (4π/3 .* diff(LN_R.^3)) ./ work
+            end
+            x[i, :] = shares(2)
             @test sum(x[i, :]) ≈ 1 rtol=1e-3
+            @test sum(shares(4)) ≈ 1 rtol=1e-3
             @testset "layer $j" for j in 1:3
                 @test x[i, j] ≈ ref[j] rtol=1e-2
             end
         end
     end
     haskey(ENV, "OBLIQUA_PLOT_DIR") &&
-        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "heating.csv"), [data[:, 6:8] reduce(hcat, share)], ',')
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "heating.csv"), [data[:, 6:8] reduce(hcat, share[1:3])], ',')
 end
 
 @testset "Uniform incompressible sphere against the closed form" begin

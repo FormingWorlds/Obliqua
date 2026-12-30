@@ -964,13 +964,11 @@ module Obliqua
         kn_L = kn_T - g_grid[end] * y_t[1, end]     # k' = k - h, Saito (1978) eq. 7
 
         # heating profile
-        Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(
-            y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n
-        )
-
-        Eμ_glb, Eκ_glb, El_glb = scale_maps!(solid1d_mush_relax.get_heating_map(
-            y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n, SphericalGrid
-        ), (Eμ_tot, Eκ_tot, El_tot), SphericalGrid)
+        args = (y_t, r_grid, ρ, g_grid, μc, κs, ω, ρl, κl, κd, α, ηl, ϕ, k, n)
+        profiles = solid1d_mush_relax.get_heating_profile(args...)
+        maps = solid1d_mush_relax.get_heating_map(args..., SphericalGrid)
+        Eμ_tot, Eκ_tot, El_tot = profiles
+        Eμ_glb, Eκ_glb, El_glb = scale_maps!(maps, profiles, SphericalGrid)
 
         power_prf = nonnegative_heating(Eμ_tot .+ Eκ_tot .+ El_tot, r_grid)
 
