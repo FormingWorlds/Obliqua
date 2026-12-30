@@ -200,6 +200,7 @@ Obliqua/
 │   ├── 📄 test_solid1d_relax.jl
 │   ├── 📄 test_spectrum.jl
 │   ├── 📄 test_stacking.jl
+│   ├── 📄 test_surface_solve.jl
 │   ├── 📄 test_tiers.jl
 │   ├── 📄 test_two_phase.jl
 │   ├── 📄 tiers.jl
