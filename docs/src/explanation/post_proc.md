@@ -88,13 +88,13 @@ returned by the black box tides models. The global heating follows from
 $$H(\sigma) = \text{prefactor} \times (-\Im[k_n(\sigma)]) \times |U_{n,m,k}|^2$$
 
 Finally, in every spectrum case, the heating rates are summed
-over the modes 
+over the $N_\sigma$ entries of the spectrum
 
-$$H(r) = \sum_{(n,m,k)} H(r, \sigma)$$
+$$H(r) = \sum_{i=1}^{N_\sigma} H(r, \sigma_i)$$
 
 and 
 
-$$H = \sum_{(n,m,k)} H(\sigma)$$ 
+$$H = \sum_{i=1}^{N_\sigma} H(\sigma_i)$$ 
 
 The
 resulting heating profile and global heating rates can be (and should

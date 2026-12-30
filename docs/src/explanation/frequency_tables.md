@@ -23,7 +23,7 @@ solved on its own, at the relaxed limit, and gives Re k only.
 
 #### Sampling
 
-The starting samples are the targets nearest to a grid of spacing `table_dx0` or less in ln σ. In every interval between
+The starting samples are the targets nearest to a grid of spacing `table_dx0` in ln σ, with at least 5 points and at most as many as there are targets. In every interval between
 samples the target nearest the midpoint is solved and compared with the prediction made before that solve; an interval
 whose test passes is accepted, one whose test fails is split and tested again. Every test solve is kept as a sample.
 
@@ -48,7 +48,7 @@ heating profile test (`table_rtol_h`) is loosened by the share of the heating su
 
 #### Prior from the previous call
 
-With `table_prior = true` (default `false`), a table also starts from the support points of the rational fit to the previous call's table of the same
+With `table_prior = true` (default `false`), a table also starts from the support points of a coarse rational fit to the previous call's table of the same
 output folder and degree (where that response needed information: the flanks of its resonances). An interval of the
 first level is accepted without a test when the table through these samples agrees with the prior at every target in it,
 in Im k and in the heating profile; where they disagree, the interval is tested as without a prior.

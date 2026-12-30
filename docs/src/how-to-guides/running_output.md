@@ -81,7 +81,7 @@ end
 Markdown.parse(join(rows, "\n"))
 ```
 
-- Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, with `phi` set to zero below `porosity_thresh`, so a model that reads `bulk_visc` then reads `phi` too.
+- Where `bulk_visc` is not finite and positive, Obliqua uses `visc / (phi + 1e-15)` instead, with `phi` set to zero below `porosity_thresh`, so a model that reads `bulk_visc` then reads `phi` too.
 - An interface in `[[orbit.obliqua.interfaces]]` on viscosity, porosity or permeability reads that profile to sort the layers into phases, whatever the model.
 - `solid1d-equil-relax` gives the fully relaxed (equilibrium) tide, so it reads no modulus or viscosity.
 - `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`. The marks of `fluid1d` hold for every `sigma_R_prf` but `"dynamic_interp"`: with it, `fluid1d` also compares `visc` with the melt viscosity `visc_l`, to place the drag heating.

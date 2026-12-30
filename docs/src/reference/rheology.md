@@ -20,6 +20,7 @@ A one-phase layer has 5 properties, each given as one value per layer from the c
 | `bulk_visc` | ``\zeta`` | Bulk viscosity | Pa s |
 
 `solid1d` and `solid1d-relax` combine the shear modulus with the shear viscosity, and the bulk modulus with the bulk viscosity, through the [viscoelastic laws](#Viscoelastic-laws) chosen by `material_mu` and `material_k`.
+With a two-phase model in another phase, their bulk modulus is elastic.
 `solid0d` is incompressible and uses only the shear modulus and the shear viscosity.
 Where `bulk_visc` is not a finite positive number, Obliqua uses the compaction viscosity
 
@@ -195,7 +196,7 @@ The grain density is then 3234 kg/m³ instead of 3300 kg/m³.
 ### Viscoelastic laws
 
 The frequency response of each layer enters through its complex moduli: the shear modulus ``\tilde\mu(\sigma)`` and the bulk modulus.
-The one-phase models apply the bulk rheology to the bulk modulus; the two-phase models apply it to the drained modulus of the frame and keep the grain modulus elastic.
+With one-phase models only, the bulk rheology applies to the bulk modulus. With a two-phase model in any phase, it applies to the drained modulus of the frame, and the grain modulus is elastic in every layer.
 Obliqua uses the time dependence ``e^{\mathrm{i}\sigma t}``, so ``\mathrm{Im}\,\tilde\mu > 0`` for ``\sigma > 0`` is dissipation.
 The rheology is chosen separately for shear (`material_mu`) and bulk (`material_k`); for the bulk modulus replace ``\mu`` with ``\kappa`` and ``\eta`` with the bulk viscosity ``\zeta``.
 

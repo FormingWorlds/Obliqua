@@ -45,7 +45,7 @@ julia --project=. bench/abba.jl --a=main --b=. --rounds=3 --quick
 `--a` and `--b` are git refs (checked out once under `bench/nogit_trees/`) or project directories. Each round runs
 A, B, B, A, every run in a fresh Julia process with its own sources and the benchmark files of the current checkout.
 The comparison gives, per case, the ratio B/A of the fastest times, its range over the rounds, and calls a
-case faster or slower only when every round lies beyond the noise (5 % by default, or the spread between equal runs if that is larger). Results that differ by more than 1e-8 between A and
+case faster or slower only when every round lies beyond the noise (5 % by default, or the spread between equal runs if that is larger). Results with a relative difference above 1e-8 between A and
 B are listed separately. Running a version against itself shows the noise of the machine.
 
 ### Reading the times
