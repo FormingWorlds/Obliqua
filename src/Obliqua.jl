@@ -657,7 +657,7 @@ module Obliqua
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = kn_T - g_grid[end] * y_t[1, end]     # reciprocity: load number = k - h
+        kn_L = kn_T - g_grid[end] * y_t[1, end]     # k' = k - h, Saito (1978) eq. 7
 
         # heating profile
         Eμ_tot, Eκ_tot = solid1d_relax.get_heating_profile(
@@ -976,7 +976,7 @@ module Obliqua
 
         # Love numbers
         kn_T = y_t[5, end] - 1
-        kn_L = kn_T - g_grid[end] * y_t[1, end]     # reciprocity: load number = k - h
+        kn_L = kn_T - g_grid[end] * y_t[1, end]     # k' = k - h, Saito (1978) eq. 7
 
         # heating profile
         Eμ_tot, Eκ_tot, El_tot = solid1d_mush_relax.get_heating_profile(

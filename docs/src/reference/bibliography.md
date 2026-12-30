@@ -16,6 +16,10 @@ Melini, D., Saliby, C. and Spada, G. (2022).
 [*On computing viscoelastic Love numbers for general planetary models: the ALMA3 code*](https://doi.org/10.1093/gji/ggac263).
 Geophysical Journal International, 231, 1502-1517.
 
+Saito, M. (1978).
+[*Relationship between tidal and load Love numbers*](https://doi.org/10.4294/jpe1952.26.13).
+Journal of Physics of the Earth, 26(1), 13-16.
+
 ### Melt transport
 
 McKenzie, D. (1984).

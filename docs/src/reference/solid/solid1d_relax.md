@@ -68,9 +68,16 @@ The system is then solved in two passes:
 
     $$y_N = X_N^{-1} b$$
 
+    The surface condition gives $y_3$, $y_4$ and $y_6$ of $y_N$, so the solver solves only for $y_1$, $y_2$ and $y_5$.
+
     Then propagate the solution back down to the CMB:
 
     $$y_n = R_n y_{n+1}$$
+
+3.  **Love numbers:**
+    The surface values give the tidal Love numbers $k_n = y_5(a) - 1$ and $h_n = g(a)\, y_1(a)$.
+    The load Love number follows without a second solve: $k'_n = k_n - h_n$, equation 7 of [Saito (1978)](../bibliography.md#Viscoelastic-tides).
+    Saito proves it for a static elastic planet. With inertia, dissipation and melt (`solid1d-mush-relax`) it agrees with a direct load solve to $10^{-5}$.
 
 > **Conceptual Analogy:** Imagine a string in a river tied to two endpoints. The river's flow (the physics/differential equations) dictates the string's curve, while the endpoints (boundaries) fix its absolute position. If a rock (internal boundary) is in the river, the string naturally bends around it. 
 
