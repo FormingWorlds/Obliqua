@@ -194,6 +194,48 @@ def sphere(love):
     return fig
 
 
+def heating(share):
+    """Plot the share of each layer in the tidal work for the 6 cases, and the relative errors.
+
+    The columns are the bottom, middle and top layer of LNTools, `solid1d`, `solid1d-relax` and `fluid1d-relax`.
+    """
+    set_fonts()
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 4.2))
+    fig.subplots_adjust(left=0.1, right=0.97, top=0.78, bottom=0.14, wspace=0.28)
+    case = np.arange(1, len(share) + 1)
+    reference = share[:, :3]
+    for i, layer in enumerate(("Bottom", "Middle", "Top")):
+        label = f"{layer} layer, LNTools"
+        axes[0].semilogy(case, reference[:, i], "_", ms=18, color=f"C{i}", label=label)
+        axes[0].plot(case, share[:, 6 + i], "x", color=f"C{i}")
+    solvers = (("solid1d", "s"), ("solid1d-relax", "x"), ("fluid1d-relax", "o"))
+    for i, (name, marker) in enumerate(solvers):
+        own = share[:, 3 * i + 3 : 3 * i + 6]
+        worst = np.abs(own / reference - 1).max(axis=1)
+        color = f"C{3 + i}"
+        axes[1].semilogy(
+            case, worst, marker, mfc="none", color=color, label=f"{name}, layer"
+        )
+        total = np.abs(own.sum(axis=1) - 1)
+        axes[1].plot(
+            case, total, marker, color=color, alpha=0.5, ls=":", label=f"{name}, sum"
+        )
+    axes[1].axhline(1e-2, color="0.5", ls="--", label="Limit, layer")
+    axes[1].axhline(1e-3, color="0.5", ls=":", label="Limit, sum")
+    axes[0].set(xlabel="Case", ylabel="Share of the tidal work")
+    axes[1].set(xlabel="Case", ylabel="Relative error")
+    axes[0].axis((0.5, 6.5, 1e-5, 3))
+    axes[1].axis((0.5, 6.5, 1e-6, 5e-2))
+    handles = [h for ax in axes for h in ax.get_legend_handles_labels()[0]]
+    check_legend(
+        fig,
+        fig.legend(
+            handles=handles, loc="upper center", ncol=4, frameon=False, fontsize=8
+        ),
+    )
+    return fig
+
+
 def render(folder):
     """Render the light and dark plots from the output of the Julia tests."""
     figures = (
@@ -204,6 +246,7 @@ def render(folder):
             (46, 8),
             "Love numbers of a compressible planet with inertia against LNTools",
         ),
+        ("heating", heating, (6, 12), "Heating of each layer against LNTools"),
         (
             "sphere",
             sphere,

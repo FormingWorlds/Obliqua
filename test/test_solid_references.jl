@@ -129,7 +129,8 @@ end
             end
         end
     end
-    save_love("heating.csv", []; lead=[data[:, 6:8] reduce(hcat, share)])
+    haskey(ENV, "OBLIQUA_PLOT_DIR") &&
+        writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "heating.csv"), [data[:, 6:8] reduce(hcat, share)], ',')
 end
 
 @testset "Uniform incompressible sphere against the closed form" begin

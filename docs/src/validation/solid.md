@@ -7,7 +7,7 @@ The tidal Love number ``k`` is this change divided by the tide itself.
 The load Love number ``k'`` is the same ratio for a mass that lies on the surface, such as an ocean tide.
 Both depend on the degree ``n``: degree 2 is a planet with 2 opposite bulges, and higher degrees have shorter waves.
 The real part of ``k`` is in phase with the tide, and the imaginary part gives the energy that the rock turns into heat.
-We compare the Love numbers of 3 solvers with a closed formula and with 2 programs of other authors.
+We compare the Love numbers of 3 solvers with a closed formula and with 2 programs of other authors, and the heat of each layer with one of them.
 An error here would give a wrong orbit evolution and a wrong tidal heat.
 The planets on this page have solid layers over a liquid or solid core, without melt.
 
@@ -234,7 +234,67 @@ cv, cv, cv, cl_st               # Viscoelastic mantle, static liquid
 </details>
 ```
 
+### Heat in each layer
+
+**Why this check exists.** The Love number gives the total heat, but not the depth at which it appears.
+A solver can have the right Love number and still put the heat in the wrong layer.
+
+**What it tests.** The planet is the one of the check above, with the core without inertia and degree 2.
+Its 3 mantle layers have very different viscosities, so their shares of the heat differ by up to a factor of 8000.
+Cases 1 to 3 have the Maxwell law and cases 4 to 6 the Andrade law, at 10⁻⁴, 10⁻⁶ and 10⁻⁹ rad/s.
+The solvers are `solid1d`, `solid1d-relax` and `fluid1d-relax`.
+
+**How we know the right answer.** LNTools gives the heat of each layer from its own solution.
+A second condition needs no other program: the heat of all layers must equal the work of the tide, which follows from the imaginary part of ``k``.
+[Kamata (2023)](../reference/bibliography.md#Porous-tides) gives this law in equation 179.
+
+**Why it matters.** The depth of the heat decides which layer melts first.
+
+```@raw html
+<div class="display-light-only" style="width:100%">
+```
+
+![Share of 3 layers in the tidal work for 6 cases, and the relative errors of 3 solvers with the limits.](../assets/validation/heating.svg)
+
+```@raw html
+</div>
+<div class="display-dark-only" style="width:100%">
+```
+
+![Share of 3 layers in the tidal work for 6 cases, and the relative errors of 3 solvers with the limits.](../assets/validation/heating_dark.svg)
+
+```@raw html
+</div>
+```
+
+**How to read the plot.** The left panel gives the share of each layer in the work of the tide, on a logarithmic axis.
+Each short line is LNTools and the cross on it is `solid1d-relax`.
+The right panel gives the relative errors: open symbols and crosses for the worst layer, faint symbols with a dotted line for the sum of the layers.
+A layer must stay below the dashed line and a sum below the dotted grey line.
+
+**Known limit.** The heat of `solid1d-relax` can differ from the work of its own Love number when a planet has many thin layers.
+We measured it on a rock mantle of 98 layers of 29 km, with a soft layer at the core, at 1.2 × 10⁻⁶ rad/s.
+With the default steps of 300 m to 3 km, the imaginary part of ``k`` is 2.0 % too small, while the total heat is right within 0.2 %.
+The error of ``k`` falls to 0.7 % with steps of 100 m to 1 km, and to 0.2 % with 30 m to 300 m.
+With `enforce_ec = true` the heat is scaled to the work, so it takes over the error of ``k``.
+`solid1d` with 1000 sublayers has no such difference: its heat and its work agree within 0.02 %.
+
+```@raw html
+<details><summary>Test details</summary>
+```
+
+- Reference. The share of each layer in the work, from LNTools, stored with 9 digits in `test/data/lntools_heat.csv`. The columns give the law, the frequency and the viscosities (Pa s) of the 3 layers from the core up.
+- Planet. The input file of the check above, with the core `cl_st`, a tide of degree 2 and `TOL=1e-6`.
+- Tolerance. 1 % for each layer and 0.1 % for the sum, with 2000 sublayers for `solid1d` and steps of 100 m to 1 km for the other 2 solvers.
+- Test id. `Heating of each layer against LNTools`.
+- Command. `julia --project=. test/test_solid_references.jl`.
+- Plot. `python test/solid_plots.py`, which needs `proteus-mpl`.
+
+```@raw html
+</details>
+```
+
 ### Limits of the comparison
 
-These checks cover the Love numbers, not the heating profile.
+These checks cover 1 depth profile of the heat, not the pattern of the heat over the surface.
 ALMA3 and LNTools have no melt in these cases; [Melt flow in a porous layer](porous.md) has cases with melt.

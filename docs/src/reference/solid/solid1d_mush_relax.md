@@ -153,8 +153,10 @@ Obliqua.run_solid1d_mush_relax
 
 ### Heating profile
 
-The cycle-averaged dissipation density is evaluated on the solver grid and integrated over the sphere on the angular grid
-of `constants.res`. It is then volume-averaged onto the interior-model layers, which conserves the integrated heating.
+The cycle-averaged dissipation density is evaluated on the solver grid and integrated over the sphere. The strain has a
+single degree ``n``, so this integral has a closed form (`shear_integral` in `src/common.jl`). The density is then
+volume-averaged onto the interior-model layers, which conserves the integrated heating. The heating maps are evaluated on
+the angular grid of `constants.res`, and each cell of a map is scaled to its value in the profile.
 There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eqs. 38-39):
 
 - **Shear:** $\omega\,\mathrm{Im}(\tilde\mu)\left[\sum_i |\epsilon_{ii}|^2 + 2\sum_{i<j}|\epsilon_{ij}|^2 - \tfrac13|\mathrm{tr}\,\epsilon|^2\right]$.
