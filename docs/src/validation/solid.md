@@ -51,7 +51,7 @@ All points must lie below the dotted line.
 <details><summary>Test details</summary>
 ```
 
-- Reference. Melini et al. (2022), equations 29 to 31 and 38, with ``x = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``.
+- Reference. [Melini et al. (2022)](../reference/bibliography.md#Viscoelastic-tides), equations 29 to 31 and 38, with ``x = \frac{2n^2+4n+3}{n} \frac{\mu}{\rho g R}``.
 - Cases. ``x`` = 10⁻⁴, 10⁻² and 1 for both solvers, 1000 for `solid1d` and 10 for `fluid1d-relax`. The test has the load Love number for `solid1d` only.
 - Tolerance. 10⁻⁶ for the real part and for the imaginary part, or an absolute difference of 10⁻¹⁰ for the imaginary part.
 - Relaxation solver. `test/test_obliqua.jl` compares `solid1d-relax` with the same formula, with a limit of 10⁻³ for the heat and for the real part of the load Love number. In a nearly liquid sphere its imaginary part has an absolute error of about 10⁻⁵, so the limit there is 10 %.
