@@ -172,4 +172,41 @@ using Obliqua.constants
         @test eltype(y_t) == ComplexF64
         @test eltype(y_l) == ComplexF64
     end
+
+    @testset "Surface solve with rows and columns of different size" begin
+        # The solution must not depend on the units of the rows and the columns: x is known, X has condition number > 1e20
+        A = ComplexF64[i == j ? 4 : 1 / (i + 2j) + im / (3i + j) for i in 1:6, j in 1:6]
+        rows, cols = 10.0 .^ [0, 9, -6, 4, -10, 2], 10.0 .^ [-7, 0, 5, -3, 8, 1]
+        x = ComplexF64[1, 2im, -3, 0.5, -1im, 4] ./ cols
+        X = rows .* A .* transpose(cols)
+        @test cond(X) > 1e20 && cond(A) < 10
+        @test solid1d_relax.regularized_solve(X, X * x, 1e-8) .* cols ≈ x .* cols rtol=1e-10
+
+        # A zero row and column (a function without a condition) gives a finite solution of the other equations. The free
+        # function takes round-off divided by the floor, about 1e-16 / 1e-8.
+        A[3, :] .= 0; A[:, 3] .= 0; y = [1, 1, 0, 1, 1, 1]
+        @test solid1d_relax.regularized_solve(A, A * y, 1e-8) ≈ y atol=1e-6
+    end
+
+    @testset "Planet with a soft surface layer against fluid1d-relax" begin
+        # The shear and bulk moduli of the top 50 km are small, as in a molten layer at a low forcing frequency. The
+        # solver of the whole column has its own surface solve. It has no singular-value floor.
+        ω, R, r, ρ = 1e-5, 5e6, [3e6, 4.95e6, 5e6], [4.5e3, 3e3]
+        m_core = 4π / 3 * 1e4 * r[1]^3
+        g = G .* (m_core .+ cumsum(4π / 3 .* diff(r .^ 3) .* ρ)) ./ r[2:end] .^ 2
+        dry, η, inner = zeros(2), fill(1e20, 2), (m_core, 1e4, 0.0im, complex(5e11))
+        dr = (; dr_min=100, dr_max=1000)
+        @testset "$soft Pa, n=$n" for soft in (1e2, 1e-2), n in (2, 3)
+            μ, κ = [1e11, soft * cis(1.2)], [2e11, soft * cis(1.2)]
+            spec = Obliqua.fluid1d_relax.column_spec(ω, r, ρ, ρ, η, μ, κ, κ, complex(dry), fill(1e9, 2), 1.0, dry, dry,
+                                                     inner...; dr...)
+            ref = Obliqua.fluid1d_relax.solve_column(spec; n).k
+            for k in (Obliqua.run_solid1d_relax(ω, ρ, r, g, η, μ, κ, R, inner...; dr..., n)[4],
+                      Obliqua.run_solid1d_mush_relax(ω, ρ, ρ, r, g, η, μ, κ, κ, dry, complex(dry), dry, R, inner...;
+                                                     dr..., n)[5])
+                @test real(k) ≈ real(ref) rtol=1e-3
+                @test imag(k) ≈ imag(ref) rtol=1e-3 atol=2e-7    # solid1d-relax has an absolute error of 1e-7
+            end
+        end
+    end
 end
