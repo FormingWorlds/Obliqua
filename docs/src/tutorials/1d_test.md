@@ -38,11 +38,11 @@ version = "1.0"
 [orbit]
     [orbit.obliqua]
         store_3D    = false
-        enforce_ec  = true          # Enable enforce energy conservation to clean up the tidal response at low frequencies
+        enforce_ec  = true          # Scale the heating profile to the tidal work of the Love numbers
         optimize_scales = false
         solid_shell = false
 
-        min_frac    = 0.05          # Set 5% of the radius as the minimum fraction of the radius to consider for the tidal response
+        min_frac    = 0.05          # Merge segments thinner than 5% of the mantle thickness into their neighbours
         visc_l      = 1e2           # Set the liquid viscosity to 100 Pa s
         n           = [2]
         m           = [0, 2]
@@ -92,8 +92,8 @@ version = "1.0"
             efficiency  = 1e0
 
         [orbit.obliqua.mushy]
-            b_width     = 5e-1      # Arbitrary smoothing width for the mushy layer from the solid
-            t_width     = 3e-2      # Arbitrary smoothing width for the mushy layer from the fluid
+            b_width     = 5e-1      # Decay length of the heating from the solid side, as a fraction of the mush thickness
+            t_width     = 3e-2      # Decay length of the heating from the fluid side, as a fraction of the mush thickness
 
 [struct]
     core_density = 10738.33         # Core density used for the core solution vector. This is close to the mean density of the Earth's core.

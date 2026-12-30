@@ -21,7 +21,7 @@ as the tests check it for correctness. Their conventions are in `bench/rules.md`
 | `response` | the adaptive spectrum at e = 0.5 with frequency tables on and off, cold and warm | -->
 ```
 
-The inputs are the interiors of `res/interior_data/` and `test/test.toml`; `--quick` uses one interior.
+The inputs are `test/test.toml` and three interiors of `res/interior_data/` (two for the `solid1d` suites); with `--quick` each suite uses one interior.
 
 ### Running
 
@@ -32,9 +32,9 @@ julia --project=. bench/report.jl run bench/results/<file>.json    # Markdown ta
 ```
 
 Each case is called once untimed (compilation), then repeatedly for about one second (3 to 30 calls; with
-`--quick` 0.3 s). The time of a case is its fastest call, as load on the machine only adds time. The run records the
-minimum and median time, the memory, and at least one result per case (a Love number, the power, the
-number of solves), together with the machine, the commit and a hash of the sources.
+`--quick` 0.3 s and at most 20 calls). The time of a case is its fastest call, as load on the machine only adds time. The run records the
+minimum and median time, the memory, and at least one result per case (for example a Love number or the
+power), together with the machine, the commit and a hash of the sources.
 
 ### Comparing two versions
 
@@ -59,8 +59,8 @@ needs an A/B comparison on one machine.
 ### Continuous integration
 
 The workflow `.github/workflows/bench.yml` runs the quick suites and an A/B comparison (two rounds) against the base of
-the change (on `main`: the newest entry of the performance history). It runs on every push to `main` that touches `src/`
-or `bench/`, on pull requests with the label `benchmark`, and
+the change (on `main`: the newest entry of the performance history). It runs on every push to `main` that touches `src/`,
+`bench/`, `Project.toml` or the workflow file, on pull requests with the label `benchmark`, and
 by hand. The tables appear in the summary of the job, and the files are kept as the artifact `bench-results`.
 
 After a push to `main` the job also adds one entry to the performance history on the branch `bench-data`

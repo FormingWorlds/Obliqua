@@ -5,7 +5,7 @@ CollapsedDocStrings = true
 # Development manual
 
 ### Contributing
-If you are interested in contributing to the model, please contact the developers using the information on the Home page.
+If you are interested in contributing to the model, please open an issue on [GitHub](https://github.com/FormingWorlds/Obliqua/issues).
 
 ### Coding style
 - Indentation uses 4 spaces, no tabs.

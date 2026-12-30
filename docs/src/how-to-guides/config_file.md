@@ -1,9 +1,7 @@
 
 # Configuration file
 
-Obliqua uses [TOML](https://toml.io/en/) to structure its configuration files. This page lists all parameters with their types and descriptions. For topic-specific parameter guides, see the configuration reference pages:
-
-
+Obliqua uses [TOML](https://toml.io/en/) to structure its configuration files. This page lists the main parameters with their types and descriptions. The [configuration reference](@ref "Configuration") lists every parameter, topic by topic.
 
 For worked examples, see the [tutorials](@ref "Zero-dimensional test case: The Moon").
 
@@ -33,7 +31,7 @@ These define metadata and output behavior.
 This block controls output and logging.
 
 ```@raw html
-<p class="class-header"><span class="class-label">config</span> <span class="class-name">[params]</span></p>
+<p class="class-header"><span class="class-label">config</span> <span class="class-name">[params.out]</span></p>
 ```
 
 ```@raw html
@@ -44,8 +42,8 @@ This block controls output and logging.
 | :--- | :--- | :--- |
 | `path` | str | Directory where output files are stored. |
 | `time` | float | Current time of the simulation run in years (used for output file naming). |
-| `logging` | str | Logging level (`INFO`, `WARNING`, `DEBUG`). |
-| `plot_fmt` | str | Output format for generated plots. |
+| `logging` | str | Not read by Obliqua. |
+| `plot_fmt` | str | Not read by Obliqua. |
 
 ```@raw html
 </div>
@@ -72,7 +70,7 @@ Controls the tidal response model.
 | `optimize_scales` | bool | Boolean flag to optimize scaling factors for numerical stability. |
 | `solid_shell` | bool | Boolean flag to add an infinitesimal solid shell around the core to couple y2 and y4 in fluid mantles. |
 | `cap_LN` | bool | Boolean flag to cap the Love number response to avoid divergences. |
-| `min_frac` | float | Minimum segment fraction of total mantle before it is considered. |
+| `min_frac` | float | Minimum segment thickness, as a fraction of the mantle thickness. Thinner segments are merged into their neighbours. |
 | `visc_l` | float | Liquid viscosity. |
 | `interfaces` | array of tables | Required. Phase interfaces (`lower`, `upper`, `variable`, `value`), e.g. the solid-mush and mush-fluid viscosities; see the configuration reference. |
 | `n` | array | Radial dependence exponent in $(r/a)^n$. |
@@ -114,10 +112,10 @@ Controls the tidal response model.
 | `dr_min` | int | Minimum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `dr_max` | int | Maximum grid spacing for relaxation solver [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
 | `core` | str | Core boundary condition (`"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`). |
-| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for CMB boundary condition (`"core"`, `"mantle"`). |
+| `core_props` | str | Source of the core density, shear modulus and bulk modulus: `[struct]` (`"core"`) or the lowest mantle layer (`"mantle"`). |
 | `inertial_terms` | bool | Boolean flag to include inertial terms in the motion matrix. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
-| `porosity_thresh` | float | Threshold below which no mush is formed. |
+| `porosity_thresh` | float | Percolation threshold: melt volume fraction below which the pore space is closed and no melt flows. |
 
 ```@raw html
 </div>
@@ -161,8 +159,8 @@ Controls the tidal response model.
 
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
-| `b_width` | float | Width of the bottom dissipation peak as a fraction of layer thickness. |
-| `t_width` | float | Width of the top dissipation peak as a fraction of layer thickness. |
+| `b_width` | float | Width of the bottom dissipation peak as a fraction of the thickness of the mush segment. |
+| `t_width` | float | Width of the top dissipation peak as a fraction of the thickness of the mush segment. |
 
 ```@raw html
 </div>
@@ -185,7 +183,7 @@ Defines bulk planetary properties.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `core_density` | float | Core density [kg m$^{-3}$]. |
-| `core_shear` | float | Core shear [Pa s]. |
+| `core_shear` | float | Core shear modulus [Pa]. |
 | `core_bulk` | float | Core bulk modulus [Pa]. |
 
 ```@raw html

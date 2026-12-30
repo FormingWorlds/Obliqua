@@ -15,7 +15,7 @@ GNU/Linux and MacOS (including ARM) are supported.
 
 ### Installation
 
-1. Install Julia's package manager (Mac and Linux): 
+1. Install Julia with its version manager `juliaup` (Mac and Linux): 
    ```sh
    curl -fsSL https://install.julialang.org | sh
    ```
@@ -27,14 +27,14 @@ GNU/Linux and MacOS (including ARM) are supported.
    ```sh
    cd Obliqua
    ```
-4. Open Julia package manager
+4. Open Julia in the project environment
    ```sh
-   julia
+   julia --project=.
    ```
-5. Install `Obliqua`
+5. Install the dependencies of `Obliqua`
    ```sh
    julia> ]
-   pkg> add .
+   pkg> instantiate
    ```
 
 ---
@@ -60,7 +60,7 @@ If you do not have miniconda or miniforge installed yet:
 ```@raw html
 <div class="os-tabs" data-tab-group="os">
   <div role="tablist">
-    <button role="tab" data-tab="macos" aria-selected="true">macOS (Homebrew)</button>
+    <button role="tab" data-tab="macos" aria-selected="true">macOS</button>
     <button role="tab" data-tab="debian" aria-selected="false">Debian / Ubuntu</button>
     <button role="tab" data-tab="fedora" aria-selected="false">Fedora / RHEL</button>
   </div>
@@ -96,5 +96,5 @@ pip install numpy matplotlib netCDF4 jupyter cmcrameri proteus_mpl
 Then launch the notebook:
 
 ```sh
-jupyter lab visualize_output.ipynb
+jupyter lab examples/visualize_output.ipynb
 ```

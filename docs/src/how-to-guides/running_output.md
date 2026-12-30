@@ -84,8 +84,8 @@ Markdown.parse(join(rows, "\n"))
 - Where `bulk_visc` is not positive, Obliqua uses `visc / phi` instead, so a model that reads `bulk_visc` then reads `phi` too.
 - An interface in `[[orbit.obliqua.interfaces]]` on viscosity, porosity or permeability reads that profile to sort the layers into phases, whatever the model.
 - `solid1d-equil-relax` gives the fully relaxed (equilibrium) tide, so it reads no modulus or viscosity.
-- `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`, and for `fluid1d` also the melt viscosity `visc_l` instead of `visc`.
-- `interp` reads no material profile: it spreads the heating at the boundaries of its neighbouring segments over its own layers.
+- `fluid0d` and `fluid1d` take their dissipation from the configuration: the Rayleigh drag rate `sigma_R`, and for `fluid1d` also the melt viscosity `visc_l`. With `sigma_R_prf = "dynamic_interp"`, `fluid1d` reads `visc` too, to place the drag heating.
+- `interp` reads no viscosity, modulus or melt profile: it spreads the heating at the boundaries of its neighbouring segments over its own layers.
 
 The table comes from `Obliqua.MODEL_INPUTS`, and `test/test_model_inputs.jl` checks it: a 10 % change in a marked profile changes the output, and NaN in all the others leaves it bit-identical.
 For `interp` the test puts `solid0d` below and `fluid0d` above, and changes only the layers of `interp`.
