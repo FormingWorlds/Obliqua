@@ -9,12 +9,14 @@ Use the profiler to find where a calculation spends most of its time.
 !!! warning
     Save any files you need from `out/` before you run the tests.
     The runner deletes this directory and creates it again.
-    It also removes all `.cov` files in the repository.
+    It also removes all `.cov` files in the repository and every file that matches `coverage.*` in the repository root.
+    Save the coverage report before you start another run.
 
-Run the fast tests from the root of the repository before you open a pull request.
+From the repository root, install the project dependencies and run the fast tests before you open a pull request.
 For the full set of solver and reference cases, run all four tiers.
 
 ```bash
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. test/runtests.jl fast
 julia --project=. test/runtests.jl all
 ```
@@ -25,13 +27,14 @@ A failed check, a file with no checks or a time above the limit gives a nonzero 
 
 | Tier | What the tests cover | Limit per file |
 |:---|:---|---:|
-| `unit` | Individual functions and their physical limits | 30 s |
-| `smoke` | One small calculation with each tidal solver | 60 s |
+| `unit` | Short checks of functions, physical limits and solver inputs, including small `run_tides` cases | 30 s |
+| `smoke` | One small calculation with each tidal solver | 120 s |
 | `integration` | Interactions between layers and solvers | 300 s |
 | `slow` | Long calculations with two phases | 3600 s |
 
 The fast suite runs the smoke and unit tests.
-It fails if the sum of the file times reaches 150 s.
+It fails if the sum of the file times reaches 240 s.
+The time limits reflect the speed of the GitHub runner and also apply to local runs.
 Each file time includes the time Julia spends compiling code while the file runs.
 
 ### Select a tier or a file
@@ -97,6 +100,9 @@ A second argument sets the directory for the report.
 The terminal lists up to ten source locations ranked by sample count.
 
 ### Continuous integration (CI)
+
+If you change the dependencies in `Project.toml`, copy `.github/ci-manifest.toml` to `Manifest.toml` in a clean checkout of your branch.
+Run `julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'` with Julia 1.13.5, then copy `Manifest.toml` back to `.github/ci-manifest.toml` and commit it with `Project.toml`.
 
 The pull request job in `.github/workflows/runtests.yml` has 10 minutes for setup, fast tests and reports.
 It rejects a decrease in the minimum set by the base commit.

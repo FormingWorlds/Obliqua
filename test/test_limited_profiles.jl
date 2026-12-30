@@ -30,7 +30,7 @@ using Obliqua.common: face_closure, limited_at, limited_faces
             left, right = limited_faces(rc, rb, v, logarithmic)
             @test left[2:3] ≈ profile.(rb[3:4]) rtol = 1e-12
             @test right[2:3] ≈ left[2:3] rtol = 1e-12
-            for x in (2250, 2750)
+            for x in (2100, 2900)
                 @test limited_at(v, left, right, logarithmic, rc, rb, 3, x) ≈ profile(x) rtol = 1e-12
             end
         end

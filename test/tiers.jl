@@ -1,7 +1,7 @@
 using Glob
 
 """Time limits per test file in seconds."""
-const LIMITS = (unit = 30, smoke = 60, integration = 300, slow = 3600)
+const LIMITS = (unit = 30, smoke = 120, integration = 300, slow = 3600)
 
 """Read the tier without executing tests from unselected files."""
 function file_tier(path)

@@ -69,7 +69,9 @@ include(joinpath(ROOT_DIR, "docs", "results_page.jl"))
             found = find_tests(files, filter(t -> startswith(t, "fluid_column:"), specs))
             expected = if name == "fluid0d, fluid1d"
                 [whole, melt, switch]
-            elseif name in ("fluid1d-relax", "solid1d-mush-relax")
+            elseif name == "solid1d-mush-relax"
+                [whole]
+            elseif name == "fluid1d-relax"
                 [whole, melt]
             elseif name == "solid1d-relax"
                 [whole, switch]

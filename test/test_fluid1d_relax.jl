@@ -12,6 +12,11 @@ const F1R = Obliqua.fluid1d_relax
 const CMN1 = Obliqua.fluid1d_relax.common
 const Gc1 = Float64(Obliqua.constants.G)
 
+@testset "Finite column solution" begin
+    @test_throws ErrorException Obliqua.check_finite((sol = (finite = false,),), 1e-5, "liquid")
+    @test Obliqua.check_finite((sol = (finite = true,),), 1e-5, "liquid")
+end
+
 maxwell1(μ, η, ω) = μ * (1im * ω * η) / (μ + 1im * ω * η)
 reldiff1(a, b) = abs(a - b) / abs(b)
 # fluid class by the viscosity cutoff (fluid_measure ignores μ for this criterion)

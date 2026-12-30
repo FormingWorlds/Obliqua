@@ -65,18 +65,16 @@ This software is available under the MIT license. Different components within th
    ```sh
    cd Obliqua
    ```
-4. Open Julia package manager
+4. Install the project dependencies and check that Obliqua loads.
+   Use the local project for each command.
+   Save any files you need from `out/`, all `.cov` files and the `coverage.*` files in the repository root before you run the tests.
    ```sh
-   julia
-   ```
-5. Install `Obliqua`
-   ```sh
-   julia> ]
-   pkg> add .
+   julia --project=. -e 'using Pkg; Pkg.instantiate()'
+   julia --project=. test/runtests.jl setup
    ```
 
 ### Integrations
 
 [PROTEUS](https://github.com/FormingWorlds/PROTEUS) uses Obliqua to calculate tidal dissipation and Love numbers as the planetary interior evolves.
 
-For detailed instructions on installing and using Obliqua in combination with PROTEUS, please refer to the [installation guide](https://proteus-framework.org/Obliqua/dev/install/) in the Obliqua documentation.
+For detailed instructions on installing and using Obliqua in combination with PROTEUS, please refer to the [installation guide](https://proteus-framework.org/Obliqua/dev/how-to-guides/install/) in the Obliqua documentation.

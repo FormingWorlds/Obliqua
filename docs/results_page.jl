@@ -1,5 +1,5 @@
 # The page "Latest results": tests and benchmarks of run_tides, of its parts and of the solvers, one card each.
-# Included by make.jl. Inputs are the files of the test and benchmark runs; what is missing is left out of the page.
+# Included by make.jl. Inputs are the files of the test and benchmark runs.
 
 include(joinpath(@__DIR__, "..", "bench", "history.jl"))
 
@@ -11,26 +11,31 @@ const STAGES = [
     ("Spectrum", "Tidal modes and Hansen coefficients", ["spectrum", "hansen"], ["spectrum", "hansen"]),
     ("Rheology", "Complex moduli per frequency", ["rheology", "gassmann"], ["rheology"]),
     ("Segments", "Layers to segments, a model for each", ["segments"], ["segments"]),
-    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling"], ["solver"]),
+    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling", "smoke:Equilibrium and dissipative limits"], ["solver"]),
     ("Stacking", "Segments to one planet", ["stacking", "segments:load rule of the stacking"], ["stacking"]),
     ("Clamps", "Passivity and Love number limits",
      ["clamps", "obliqua:cap_lovenumber", "profile_coupling:nonnegative_heating: clamp and report, never flip"], ["clamps"]),
     ("Output", "Heating, power and netCDF file", ["output"], ["output"]),
 ]
+const WHOLE_COLUMN = "fluid_column:run_tides: whole column and new profiles"
+const MELT = "fluid_column:run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"
 const ZERO_FREQUENCY = "fluid_column:run_tides: zero-frequency switch stays local"
 const SOLVERS = [
     ("solid1d", "Propagator matrix", ["solid1d", "obliqua:solid1d module"], ["solid1d"]),
-    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module", ZERO_FREQUENCY], ["solid1d_relax"]),
-    ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module"], ["solid1d_mush"]),
-    ("solid1d-mush-relax", "Relaxation, two-phase", ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module"],
-     ["solid1d_mush_relax"]),
-    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax",
-     "fluid_column:run_tides: whole column and new profiles",
-     "fluid_column:run_tides: melt below porosity_thresh keeps its fraction (Gassmann layers)"], ["fluid1d_relax"]),
+    ("solid1d-relax", "Relaxation", ["solid1d_relax", "obliqua:solid1d-relax module", WHOLE_COLUMN, ZERO_FREQUENCY], ["solid1d_relax"]),
+    ("solid1d-mush", "Propagator matrix, two-phase", ["solid1d_mush", "obliqua:solid1d-mush module", MELT], ["solid1d_mush"]),
+    ("solid1d-mush-relax", "Relaxation, two-phase",
+     ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module", WHOLE_COLUMN], ["solid1d_mush_relax"]),
+    ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax", WHOLE_COLUMN, MELT], ["fluid1d_relax"]),
     ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax"], String[]),
     ("solid0d", "Homogeneous sphere", ["solid0d"], String[]),
-    ("fluid0d, fluid1d", "Magma ocean", ["fluid0d", "fluid_heating", "obliqua:Fluid module models", ZERO_FREQUENCY], String[]),
+    ("fluid0d, fluid1d", "Magma ocean",
+     ["fluid0d", "fluid_heating", "obliqua:Fluid module models", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
+    ("interp", "Interpolation between segments", String[], String[]),
 ]
+for (models, _, tests, _) in SOLVERS
+    append!(tests, ["smoke:Tidal response of $model" for model in split(models, ", ")])
+end
 
 const HISTORY_SHOWN = 100            # changes of main in the charts
 
@@ -91,6 +96,8 @@ end
 """One card: a summary line (check mark, name, tests, time, change; open when something failed), and the chart, cases and testsets when opened."""
 function card(io, (title, about, tests, suites), d; open = false, chart = true)
     found = find_tests(d.files, tests)
+    absent = unique(first(split(spec, ":"; limit = 2)) for spec in tests)
+    filter!(file -> !haskey(d.files, file), absent)
     pass, fail = (sum(c -> c[k], found; init = 0) for k in ("pass", "fail"))
     recs = [r for s in suites for r in d.records if r["suite"] == s]
     rows = [r for s in suites for r in d.rows if r[1] == s]
@@ -98,9 +105,9 @@ function card(io, (title, about, tests, suites), d; open = false, chart = true)
     broken = length(timed) < length(recs)                  # a benchmark case that does not run
 
     println(io, "<details class=\"ob-card\"", open || fail > 0 || broken ? " open" : "", "><summary>")
-    println(io, mark(fail > 0 || broken ? false : isempty(found) ? nothing : true))
+    println(io, mark(fail > 0 || broken ? false : isempty(found) || !isempty(absent) ? nothing : true))
     println(io, "<span class=\"ob-name\"><b>", esc(title), "</b><small>", esc(about), "</small></span>")
-    println(io, "<span class=\"ob-tests\">", isempty(found) ? "" : fail > 0 ? "$fail of $(fmt_count(pass + fail)) failed" : "$(fmt_count(pass)) checks", "</span>")
+    println(io, "<span class=\"ob-tests\">", fail > 0 ? "$fail of $(fmt_count(pass + fail)) failed" : isempty(found) ? "not run" : "$(fmt_count(pass)) checks", "</span>")
     print(io, "<span class=\"ob-time\">")
     if !isempty(timed)
         t = timed[1]["time_min_s"]
@@ -135,8 +142,11 @@ function card(io, (title, about, tests, suites), d; open = false, chart = true)
     for (s, c, n, va, vb, _) in d.diffs
         s in suites && println(io, "<p class=\"ob-note\">Result changed: ", esc("$c, $n: $(fmt(va)) → $(fmt(vb))"), "</p>")
     end
-    if !isempty(found)
+    if !isempty(found) || !isempty(absent)
         println(io, "<ul class=\"ob-checks\">")
+        for file in absent
+            println(io, "<li>", mark(nothing), esc(file), " (not run)</li>")
+        end
         for c in found
             println(io, "<li>", mark(c["fail"] == 0), esc(c["name"]), " <small>", c["pass"] + c["fail"], "</small></li>")
         end

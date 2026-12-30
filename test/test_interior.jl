@@ -17,6 +17,18 @@ ir_cfg(; b=0.5, phicrit=nothing) = begin
                      "interior_energetics" => Dict{String,Any}("grain_size" => 1e-3))
 end
 
+@testset "Melt below the permeability threshold" begin
+    cfg = Obliqua.open_config(joinpath(TEST_DIR, "test.toml"))
+    thr = 0.03
+    cfg["orbit"]["obliqua"]["solid"]["porosity_thresh"] = thr
+    path = joinpath(RES_DIR, "interior_data", "runtests_mantle.json")
+    _, _, _, _, _, _, _, _, _, _, phi, _ = Obliqua.load.load_interior_mush_full(path, false)
+    perm, phi_l = Obliqua.interior.limit_porosity(Obliqua.interior.get_permeability(phi, cfg), copy(phi), cfg)
+    @test count(0 .< phi .< thr) == 2
+    @test phi_l == phi
+    @test all(iszero, perm[phi .< thr]) && all(perm[phi .>= thr] .> 0)
+end
+
 @testset "interior: drained bulk modulus and skeleton collapse" begin
     Ks = 1.0e11
     phi = [0.0, 0.05, 0.0769 - 1e-9, 0.1, 0.2, 0.3, 0.45, 0.7715 - 1e-9, 0.7715, 0.9, 1.0]

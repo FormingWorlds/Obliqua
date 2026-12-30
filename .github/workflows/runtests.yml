@@ -101,7 +101,8 @@ jobs:
           path: ${{ runner.temp }}/counts
       - name: Publish counts for the current main commit
         run: |
-          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
+          main=$(git ls-remote --exit-code origin refs/heads/main)
+          if [[ "${main%%[[:space:]]*}" != "$GITHUB_SHA" ]]; then
             exit 0
           fi
           if git show-ref --verify --quiet refs/remotes/origin/badges; then

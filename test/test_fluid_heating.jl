@@ -12,6 +12,7 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
     omega = 4e-5 # rad/s
     height = 2e4 # m
     surface = last(radius)
+    planet_radius = 2e6 # m, above the fluid segment
     gravity = 1.62 # m/s² at the outer boundary
     # The enclosed mean density follows from g = GM/R² and M = 4πR³ρ/3.
     rho_ratio = first(density) * (4π * G * surface) / (3 * gravity)
@@ -23,18 +24,22 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
     angular(map) = vec(sum(weights .* map; dims = (1, 2)))
     volume_integral(profile) = sum(volume .* profile)
     # Degree 2 in mode_power for a unit squared potential amplitude.
-    tidal_power(k) = -5 * surface * omega * imag(k) / (8π * G)
+    tidal_power(k) = -5 * planet_radius * omega * imag(k) / (8π * G)
     function shell(profile, visc, shear, bulk = blank, darcy = blank)
-        return Obliqua.run_fluid1d(omega, density, radius, visc, rho_ratio, [shear, bulk, darcy], surface;
+        return Obliqua.run_fluid1d(omega, density, radius, visc, rho_ratio, [shear, bulk, darcy], planet_radius;
                                     sigma_R_prf = profile, H_R = height, g_top = gravity)
     end
 
-    _, k_inf, _ = Obliqua.run_fluid0d(omega, density, radius, rho_ratio, surface;
+    _, k_inf, _ = Obliqua.run_fluid0d(omega, density, radius, rho_ratio, planet_radius;
                                          sigma_R = 1e-7, g_top = gravity)
     baseline = tidal_power(k_inf)
     @testset "Exponential decay above the uniform background" begin
         heat, _, _, _, friction, drag, k, _ = shell("exp", viscosity, blank)
         @test volume_integral(heat) ≈ tidal_power(k) rtol = 1e-12
+        # The effective drag is 0.3 times 0.001 per second.
+        expected_k, _ = Obliqua.fluid0d.compute_fluid_lovenumbers(
+            omega, surface, surface - first(radius), gravity, rho_ratio, 2, 3e-4)
+        @test k ≈ expected_k rtol = 1e-12
         @test angular(drag) ≈ heat rtol = 1e-12
         @test all(iszero, friction)
         # Below the exponential component the shell retains a uniform baseline.
@@ -64,6 +69,12 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
         offset = (1 + tanh(-4)) / 2
         sigmoid = (1 .+ tanh.(8 .* z[1:end-1] ./ last(z) .- 4)) ./ 2
         @test d[1:end-1] ./ last(d) ≈ (sigmoid .- offset) ./ (1 - offset) rtol = 1e-12
+
+        # With the crossing at 10 km the drag width is max(10/8, 20/10) km.
+        visc = [110.0; fill(90.0, length(z) - 1)]
+        narrow = angular(shell("dynamic_interp", visc, blank)[6])
+        offset = (1 + tanh(-2.5)) / 2
+        @test first(narrow) / last(narrow) ≈ (0.5 - offset) / (1 - offset) rtol = 1e-12
     end
 
     @testset "Basal heating below the cap" begin
@@ -72,6 +83,8 @@ using Obliqua.constants: G, dres, lat_vals, nlats, nlons
         basal = fill(mean_heat / (nlons * sum(weights)), nlats, nlons)
         heat, shear, bulk, darcy, friction, drag, _, _ =
             shell("dynamic_interp", viscosity, basal, 2 .* basal, 3 .* basal)
+        exp_heat, _, _, _, _, exp_drag, _, _ = shell("exp", viscosity, basal)
+        @test exp_heat ≈ mean_heat .+ angular(exp_drag) rtol = 1e-12
         expected = mean_heat .* exp.(-(z ./ height) .^ 1.5)
         @test angular(shear) ≈ expected rtol = 1e-12
         @test angular(bulk) ≈ 2 .* expected rtol = 1e-12
