@@ -255,5 +255,4 @@ One more case has the inertia terms.
 
 Other tests in `test/test_two_phase.jl` check the dry and immobile limits, the heat integral against the tidal work and the matrix scales.
 The tests also check the density of refined layers and the passage of the density profile to each solver.
-For a mush beside a molten layer, a change in the response of `fluid1d-relax` with melt density tests the input path only.
-There is no independent accuracy estimate for that case.
+For a porous layer below a magma ocean, see [Ocean on a layer with melt in its pores](fluid.md#Ocean-on-a-layer-with-melt-in-its-pores).

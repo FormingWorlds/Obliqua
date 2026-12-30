@@ -1,14 +1,11 @@
 const TIER = :unit
 
-using DelimitedFiles, Test
+using Test
 using Obliqua
-using SpecialFunctions: gamma
 
-# Tests of the rheologies in Obliqua.complex_modulus: closed forms of every model, the limits that connect them
-# (Burgers -> Maxwell and Sundberg-Cooper -> Andrade for Δ -> 0, the relaxed plateau x / (1 + Δ) of Burgers, the
-# unrelaxed and relaxed ends), the Debye peak of the Kelvin-Voigt element in the compliance, passivity
-# (Im x̃ >= 0 for σ > 0), the reality condition x̃(-σ) = conj(x̃(σ)), the argument checks, and the Kelvin-Voigt
-# config keys through run_tides (shear and bulk, one- and two-phase), compared with direct solver calls.
+# Tests of Obliqua.complex_modulus: the parallel models (test_rheology_laws.jl has the series models), the limits between
+# the models, the Debye peak of the Kelvin-Voigt element, Im x̃ >= 0 for σ > 0, x̃(-σ) = conj(x̃(σ)), the argument checks,
+# and the Kelvin-Voigt config keys through run_tides (shear and bulk, 1 and 2 phases) against direct solver calls.
 
 const CM = Obliqua.complex_modulus
 const PC = Obliqua.precc
@@ -22,27 +19,7 @@ cm(σ, mat; kw...) = CM(collect(Float64, σ), PC[x0], Float64[η0]; material=mat
     σs = 10.0 .^ range(-8, 2; length=41)                   # rad/s
     τM = η0 / x0
 
-    @testset "closed forms" begin
-        s = 1im .* σs .* τM
-        # Maxwell and Andrade (unchanged forms)
-        maxwell = x0 .* s ./ (1 .+ s)
-        andrade = x0 .* s ./ (1 .+ s .+ gamma(1.3) .* s .^ 0.7)
-        @test cm(σs, "maxwell") ≈ maxwell rtol = 1e-13
-        @test cm(σs, "andrade"; α=0.3) ≈ andrade rtol = 1e-13
-        # Burgers from its mechanical analogue, independent of the τ_K algebra in the source: spring x, dashpot η and a
-        # Kelvin-Voigt element (spring x / Δ parallel to dashpot ηK = r η) in series, so the compliances add
-        Δ, r = 0.5, 1e-3
-        Jb = 1 / x0 .+ 1 ./ (1im .* σs .* η0) .+ 1 ./ (x0 / Δ .+ 1im .* σs .* (r * η0))
-        @test cm(σs, "burgers"; Δ=Δ, ηK_ratio=r) ≈ 1 ./ Jb rtol = 1e-12
-        # Sundberg-Cooper: the same plus the Andrade compliance Γ(1+α) (iσ τ_M)^(-α) / x
-        Jsc = Jb .+ gamma(1.3) .* s .^ -0.3 ./ x0
-        @test cm(σs, "sundberg-cooper"; α=0.3, Δ=Δ, ηK_ratio=r) ≈ 1 ./ Jsc rtol = 1e-12
-        if haskey(ENV, "OBLIQUA_PLOT_DIR")      # σ τ_M, then the closed form and the code for each law, for material_plots.py
-            own = [cm(σs, law; α=0.3, Δ=Δ, ηK_ratio=r) for law in ("maxwell", "andrade", "burgers", "sundberg-cooper")]
-            columns = [f(x) ./ x0 for pair in zip((maxwell, andrade, 1 ./ Jb, 1 ./ Jsc), own) for x in pair for f in (real, imag)]
-            writedlm(joinpath(ENV["OBLIQUA_PLOT_DIR"], "rheology.csv"), [σs .* τM reduce(hcat, columns)], ',')
-        end
-        # parallel models
+    @testset "parallel models" begin
         @test cm(σs, "voigt") ≈ x0 .+ 1im .* σs .* η0 rtol = 1e-15
         @test cm(σs, "newton") ≈ 1im .* σs .* η0 rtol = 1e-15
         @test all(cm(σs, "elastic") .== x0) && all(cm(σs, "none") .== x0)

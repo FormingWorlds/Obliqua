@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: spectrum against closed forms; command: python test/material_plots.py; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[300, 0.0, 0.992, 0.496, 0.16643924191750278, 0.0, 8.724307594339997, 1.4044983943635727, 0.8222895128991975], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, 0.008137995497874018, 8.288682481724587, 3.614358257419522, 2.0902990648988817], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, 0.008137995497874301, 8.288682481724589, 3.6143582574195214, 2.0902990648988813]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "log"], "categories": [null, null], "lines": [[5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, -15.176438519807359, -14.238586426556203, -14.772164922944368, 0.17755006456098069], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, -17.0, -14.18373775854886, -15.255625948609145, 0.39708169406852023], [2, 0.0, 1.0, 0.5, 0.5, -10.0, -10.0, -10.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: spectrum against closed forms; command: python test/material_plots.py; summary: {"v": 1, "axes": [{"scales": ["linear", "log"], "categories": [null, null], "lines": [[300, 0.0, 0.992, 0.496, 0.16643924191750278, 0.0, 8.724307594339997, 1.4044983943635727, 0.8222895128991975], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, 0.008137995497874018, 8.288682481724587, 3.614358257419522, 2.0902990648988817], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, 0.008137995497874301, 8.288682481724589, 3.6143582574195214, 2.0902990648988813]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "log"], "categories": [null, null], "lines": [[5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, -15.184576515305235, -14.241833695715119, -14.773557941470079, 0.1741205815440385], [5, 0.05, 0.99, 0.6779999999999999, 0.23299999999999998, -17.0, -14.183841748737432, -15.258279747201435, 0.3873742231040316], [2, 0.0, 1.0, 0.5, 0.5, -10.0, -10.0, -10.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -209,7 +209,7 @@ L 264.071223 66.467825
      </g>
     </g>
     <g id="text_10">
-     <text style="font-size: 18px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #e9eef2" x="20.356875" y="161.46" transform="rotate(-90 20.356875 161.46)">Sum of the squared numbers</text>
+     <text style="font-size: 18px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #e9eef2" x="20.356875" y="161.46" transform="rotate(-90 20.356875 161.46)">Sum of the squared coefficients</text>
     </g>
    </g>
    <g id="line2d_17">
@@ -491,20 +491,20 @@ L 533.150875 63.18
    </g>
    <g id="line2d_36">
     <g clip-path="url(#p71cda3d2d1)">
-     <use xlink:href="#m2de3be0f99" x="341.787987" y="214.840704" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
-     <use xlink:href="#m2de3be0f99" x="429.658701" y="213.425908" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
-     <use xlink:href="#m2de3be0f99" x="507.766002" y="202.915875" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
-     <use xlink:href="#m2de3be0f99" x="517.529415" y="195.020941" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
-     <use xlink:href="#m2de3be0f99" x="525.340145" y="205.282232" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
+     <use xlink:href="#m2de3be0f99" x="341.787987" y="215.012685" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
+     <use xlink:href="#m2de3be0f99" x="429.658701" y="212.895403" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
+     <use xlink:href="#m2de3be0f99" x="507.766002" y="203.118173" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
+     <use xlink:href="#m2de3be0f99" x="517.529415" y="195.089566" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
+     <use xlink:href="#m2de3be0f99" x="525.340145" y="205.517027" style="fill-opacity: 0; stroke: #f2f5f7; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="line2d_37">
     <g clip-path="url(#p71cda3d2d1)">
      <use xlink:href="#m9ecd12d8f6" x="341.787987" y="253.37829" style="fill-opacity: 0; stroke: #e23d28"/>
-     <use xlink:href="#m9ecd12d8f6" x="429.658701" y="213.425908" style="fill-opacity: 0; stroke: #e23d28"/>
-     <use xlink:href="#m9ecd12d8f6" x="507.766002" y="200.702488" style="fill-opacity: 0; stroke: #e23d28"/>
-     <use xlink:href="#m9ecd12d8f6" x="517.529415" y="193.861816" style="fill-opacity: 0; stroke: #e23d28"/>
-     <use xlink:href="#m9ecd12d8f6" x="525.340145" y="221.202414" style="fill-opacity: 0; stroke: #e23d28"/>
+     <use xlink:href="#m9ecd12d8f6" x="429.658701" y="212.895403" style="fill-opacity: 0; stroke: #e23d28"/>
+     <use xlink:href="#m9ecd12d8f6" x="507.766002" y="200.751815" style="fill-opacity: 0; stroke: #e23d28"/>
+     <use xlink:href="#m9ecd12d8f6" x="517.529415" y="193.864014" style="fill-opacity: 0; stroke: #e23d28"/>
+     <use xlink:href="#m9ecd12d8f6" x="525.340145" y="221.961809" style="fill-opacity: 0; stroke: #e23d28"/>
     </g>
    </g>
    <g id="line2d_38">

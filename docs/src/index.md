@@ -193,6 +193,7 @@ Obliqua/
 │   ├── 📄 test_rational.jl
 │   ├── 📄 test_response.jl
 │   ├── 📄 test_rheology.jl
+│   ├── 📄 test_rheology_laws.jl
 │   ├── 📄 test_segments.jl
 │   ├── 📄 test_setup.jl
 │   ├── 📄 test_smoke.jl
