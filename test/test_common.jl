@@ -307,17 +307,26 @@ using Obliqua.solid1d.common
         end
         @test mush[3] == zeros(3)
         grid = define_spherical_grid(20.0, 2, 2)
-        for heat in (get_heating_map(y, r, zeros(3), zeros(3), μ, K, 2, ω, grid), get_heating_map(y, r, two_phase..., grid))
+        nodal = get_heating_map_nodal(y, x, r, zeros(3), zeros(3), μ, K, K ./ 2, fill(0.5, 3), zeros(3), ones(3), ones(3),
+                                      zeros(3), zeros(3), zeros(3), falses(3), 2, ω, grid; disp=falses(3), jump=falses(2))
+        for (heat, channels) in ((get_heating_map(y, r, zeros(3), zeros(3), μ, K, 2, ω, grid), 2),
+                                 (get_heating_map(y, r, two_phase..., grid), 3), (nodal, 4))
+            @test length(heat) == channels
             @test heat[2] ≈ bulk .* abs2.(grid.Y[1, :, :]) .* ones(1, 1, 3) rtol=1e-12
             @test all(0 .<= heat[1] .< 1e-28 * bulk)
-            @test length(heat) == 2 || all(iszero, heat[3])
+            @test all(all.(iszero, heat[3:end]))
         end
-        @test_throws DimensionMismatch get_heating_profile(y, r[1:3], μ, K, 2, ω)
+        for (cells, faces) in ((1:3, 1:2), (1:1, 1:4), (1:3, 1:3))       # no array is stretched to the length of the others
+            @test_throws DimensionMismatch get_heating_profile(y[:, cells], r[faces], μ, K, 2, ω)
+        end
+        @test_throws DimensionMismatch get_heating_profile(y, r, μ[1:1], K, 2, ω)
+        @test_throws DimensionMismatch get_heating_profile(y, r, μ, K[1:1], 2, ω)
     end
 
-    @testset "shear_integral of a nearly uniform expansion" begin
+    @testset "shear of a nearly uniform expansion" begin
         for δ in (2.0^-30, 2.0^-30 * im)                    # the difference of the squares gives 0 or a negative number
-            @test shear_integral(1 + δ, 0, 1, 0, 6) ≈ 2 / 3 * 2.0^-60 rtol=1e-12
+            @test shear_integral(1 + δ, 0, 1, 0, 6) ≈ 2 / 3 * abs2(δ) rtol=1e-12
+            @test only(Obliqua.common.deviatoric_square(reshape([1 + δ, 1, 1, 0, 0, 0], 1, 1, 6))) ≈ 2 / 3 * abs2(δ) rtol=1e-7
         end
     end
 
