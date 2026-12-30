@@ -161,10 +161,10 @@ There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eq
 - **Darcy:** $\tfrac12\,\omega^2(\eta_l/k)\,|\boldsymbol w|^2$, with $\boldsymbol w = \phi\,\boldsymbol u_{rel}$ the melt flux relative to the matrix.
 - **Compaction (volumetric):** with the solver's constitutive law (total mean stress $\tilde\kappa_d\,e - \tilde\alpha p$, fluid content $\tilde\alpha e + \tilde S p$, $e = \mathrm{tr}\,\epsilon$),
 
-$$
+```math
 \dot E_C = \frac{\omega}{2}\left[\mathrm{Im}(\tilde\kappa_d)\,|e|^2 - \mathrm{Im}(\tilde S)\,|p|^2 - 2\,\mathrm{Im}(\tilde\alpha)\,\mathrm{Re}(p\,e^*)\right]
          = \frac{\omega}{2}\,\mathrm{Im}(\tilde\kappa_d)\left|e + \frac{p}{\kappa_s}\right|^2,
-$$
+```
 
   where the second form uses $\tilde\alpha = 1 - \tilde\kappa_d/\kappa_s$ and $\tilde S = \phi/\kappa_l + (\tilde\alpha - \phi)/\kappa_s$ with real $\kappa_s, \kappa_l$.
   This follows from the work rate $\sigma_{ij}\dot\epsilon_{ij} + p\,\dot\zeta$ (the solid term of Hay et al. Eq. 2.38).
