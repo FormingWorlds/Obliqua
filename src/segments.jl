@@ -501,6 +501,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
            md = zeros(Float64, N_σ, nlat, nlon, N_layers))
 
     efficiency_seg = c.efficiency   # Rayleigh drag efficiency, at the core only
+    tally = zeros(2)                # the Love numbers cap_LN changed (`report_cap`)
     interp_previous = false         # the segment below is interp: its top is finished with this segment
     solve_idx, rep = distinct_modes(nmk, σ_range)
 
@@ -537,20 +538,21 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             σ = σ_range[iss]
             # cap this mode's Love numbers before the energy rescaling
             if c.cap_LN
-                out.kT[iss, iseg] = cap_lovenumber(out.kT[iss, iseg], n_i)
-                out.kL[iss, iseg] = cap_lovenumber(out.kL[iss, iseg], n_i)
+                out.kT[iss, iseg] = cap_tallied!(tally, out.kT[iss, iseg], n_i)
+                out.kL[iss, iseg] = cap_tallied!(tally, out.kL[iss, iseg], n_i)
             end
 
             # finish the interp mush segment below with the heating at the bottom of this one
-            interp_previous && interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+            interp_previous && interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = tally)
         end
 
         # rescale the segment's heating to the tidal work of its Love numbers (spectrum models do it per mode)
         if c.enforce_ec && !spectrum_model && any(out.prf[:, s.i_start:s.i_end] .!= 0.0)
             i0, i1 = s.i_start, s.i_end
-            @views enforce_energy_conservation!(out.prf[:, i0:i1], out.kT[:, iseg], σ_range, Float64(b.R),
+            ratio = @views enforce_energy_conservation!(out.prf[:, i0:i1], out.kT[:, iseg], σ_range, Float64(b.R),
                 Float64.(b.dv[i0:i1]), nmk, out.mμ[:, :, :, i0:i1], out.mκ[:, :, :, i0:i1], out.ml[:, :, :, i0:i1],
                 out.mf[:, :, :, i0:i1], out.md[:, :, :, i0:i1])
+            report_rescale(ratio, @sprintf("%s (%s segment %d)", s.model, s.seg, iseg))
         end
 
         # the next segment's drag efficiency becomes 1 (no longer in contact with the core)
@@ -558,6 +560,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
         # the next segment's heating at its bottom finishes the current interp segment
         interp_previous = s.model == "interp" && N_σ > 0
     end
+    report_cap(tally, 2 * N_σ * length(segments), "segments")
     return out
 end
 
@@ -673,12 +676,12 @@ end
 
 
 """
-    interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+    interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = zeros(2))
 
 Add the upper half of the interp mush segment below `s`: the heating interpolated down from the bottom layer of `s`,
-and its Love number increments (capped again with cap_LN).
+and its Love number increments (capped again with cap_LN, counted in `tally` for `report_cap`).
 """
-function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = zeros(2))
     iseg = s.iseg
     P_t = out.prf[iss, s.i_start]   # heating in the bottom layer of this segment
     i_sp, i_ep = is_seg[iseg-1]
@@ -688,8 +691,8 @@ function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
     out.kL[iss, iseg-1] += ΔkL
     # the increment can push the capped Love number back out of bounds
     if c.cap_LN
-        out.kT[iss, iseg-1] = cap_lovenumber(out.kT[iss, iseg-1], n_i)
-        out.kL[iss, iseg-1] = cap_lovenumber(out.kL[iss, iseg-1], n_i)
+        out.kT[iss, iseg-1] = cap_tallied!(tally, out.kT[iss, iseg-1], n_i)
+        out.kL[iss, iseg-1] = cap_tallied!(tally, out.kL[iss, iseg-1], n_i)
     end
 end
 

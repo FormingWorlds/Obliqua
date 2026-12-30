@@ -329,6 +329,35 @@ module Obliqua
 
 
     """
+        cap_tallied!(tally, k_val, n) -> precc
+
+    `cap_lovenumber(k_val, n)`, counted in `tally` (a 2-vector: the number of Love numbers it changed and the largest
+    change relative to |k|) for `report_cap`.
+    """
+    function cap_tallied!(tally::Vector{Float64}, k_val, n::Int)::precc
+        kc = cap_lovenumber(precc(k_val), n)
+        if kc != k_val
+            tally[1] += 1
+            tally[2] = max(tally[2], abs(kc - k_val) / abs(k_val))
+        end
+        return kc
+    end
+
+
+    """
+        report_cap(tally, ntotal, what)
+
+    Warn once that `cap_LN` changed `tally[1]` of `ntotal` Love numbers of `what`, the largest by `tally[2]` of |k|
+    (`cap_tallied!`). The cap is a model choice; the warning says how far the result left the solved physics.
+    """
+    function report_cap(tally::Vector{Float64}, ntotal::Integer, what::AbstractString)
+        tally[1] > 0 && @warn @sprintf("%s: cap_LN changed %d of %d Love numbers (largest change %.2e of |k|)",
+                                       what, Int(tally[1]), ntotal, tally[2])
+        return nothing
+    end
+
+
+    """
         nonnegative_heating(E, r_fine)
 
     Return the total heating density `E` on the solver grid with negative values set to zero.
@@ -353,6 +382,7 @@ module Obliqua
         enforce_energy_conservation!(prf_slice, knms_T_slice, ω, R, dv_slice, nmk, map_μ_slice, map_κ_slice, map_l_slice, map_f_slice, map_d_slice)
 
     Enforce energy conservation by scaling the heating profile and global maps to match the expected bulk heating from the k Lovenumber.
+    Returns the factor of every frequency (1 where it has no heating), for `report_rescale`.
 
     # Arguments
     - `prf_slice::Array{Float64,2}`         : Heating profile slice for the current segment.
@@ -391,6 +421,7 @@ module Obliqua
         map_l_slice  .*= ratio_4d
         map_f_slice  .*= ratio_4d
         map_d_slice  .*= ratio_4d
+        return vec(ratio)
     end
 
 

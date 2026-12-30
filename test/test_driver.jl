@@ -46,7 +46,10 @@ using LinearAlgebra: BLAS
             k, prf, ch = zeros(ComplexF64, 15), zeros(15, 2), zeros(15, 4, 2)
             o = (tables = tables, rtol_k = 1e-3, rtol_h = 1e-2, dx0 = 0.5, prior = false, enforce_ec = ec, cap_LN = cap,
                  key = "test_driver", model = "fluid1d-relax")
-            Obliqua.solve_spectrum!(k, prf, ch, resp, nmk, σ, ones(15), 0.1, dv, R, o)
+            run() = Obliqua.solve_spectrum!(k, prf, ch, resp, nmk, σ, ones(15), 0.1, dv, R, o)
+            # the cap reports the 15 Love numbers it changed, once per call; without it nothing warns
+            cap ? (@test_logs (:warn, r"cap_LN changed 15 of 15") min_level=Base.CoreLogging.Warn run()) :
+                  (@test_logs min_level=Base.CoreLogging.Warn run())
             im_k = cap ? 3.0 : 5.0
             @test k ≈ [complex(cap ? 4.5 : 10.0, -sign(x) * im_k) for x in σ] rtol = 1e-10
             # heating: the tidal work of the returned Love number with enforce_ec, else as solved ((1 x 2 + 2 x 3) σ / 1e-6)

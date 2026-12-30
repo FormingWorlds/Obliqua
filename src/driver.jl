@@ -124,6 +124,23 @@ end
 
 
 """
+    report_rescale(ratio, what; closure_tol=1e-2)
+
+Warn once when `enforce_ec` scaled the heating of a frequency by a factor `ratio` (the tidal work of its Love number
+over the heating solved) that differs from 1 by more than `closure_tol`, the bound of the energy closure in
+`report_checks`: the rescaling then hides a heating that does not match the Love number.
+"""
+function report_rescale(ratio, what; closure_tol=1e-2)
+    dev = abs.(ratio .- 1)
+    nc = count(>(closure_tol), dev)
+    nc == 0 && return nothing
+    @warn @sprintf("%s: enforce_ec scaled the heating by a factor off 1 by more than %.0e at %d of %d frequencies",
+                   what, closure_tol, nc, length(ratio)) * @sprintf(" (worst %.5f)", ratio[argmax(dev)])
+    return nothing
+end
+
+
+"""
     spectrum_groups(nmk, σ_range, rot; classify=nothing) -> Vector{Tuple{Tuple{Int,Int,Int,Symbol},Vector{Int}}}
 
 Modes that share one set of solves, keyed (n, m, g, class). Without rotation the response depends on n and |σ| only:
@@ -250,7 +267,9 @@ The modes `modes` of one group of `solve_spectrum!` from its response `rg(σ)` a
 `label` completes the info line after the degree.
 """
 function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label, nmk, σ_range, X_hansen, ecc, dv, R, o)
-    capped(k, n) = o.cap_LN ? cap_lovenumber(precc(k), n) : k
+    tally = zeros(2)
+    capped(k, n) = o.cap_LN ? cap_tallied!(tally, k, n) : k
+    what = @sprintf("%s (n = %d%s)", o.model, n, label)
 
     # static modes (σ = 0: m = 0, s = 0, or m Ω = s n at synchronous rotation); the Coriolis force vanishes there
     for i in modes
@@ -282,6 +301,7 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
             prf_mode[i, :] .= r.prf .* ratio
             ch_mode[i, :, :] .= r.ch .* ratio
         end
+        report_cap(tally, length(live), what)
         return
     end
 
@@ -347,4 +367,5 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
             ch_mode[i, j, :] .= q[j+1, :] .* total ./ dv
         end
     end
+    report_cap(tally, length(live), what)
 end
