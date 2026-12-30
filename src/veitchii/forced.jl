@@ -14,13 +14,14 @@
 
 Face-node specification of the interior `p` at frequency ω > 0 on the node radii `nodes`, or on the grid spacing of
 `o.kw` (dr_min, dr_max) without them; `viscous`: radii of the auto fluid pieces solved as viscous fluid
-(`column_pieces`).
+(`column_pieces`). The melt density is `p.ρl` where `p` has one, else that of equal phase densities.
 """
 function face_spec_at(ω::Float64, p, o; nodes = nothing, viscous = ())
     check_arg(!haskey(o.kw, :σ_R) && !haskey(o.kw, :σ_Rr), "face_spec_at: the drag rates come from o.moduli, not o.kw")
     m = o.moduli(ω)
     return face_spec(ω, p.r, p.ρ, p.η, m.μc, m.κc, m.κdc, p.κl, o.visc_l, p.ϕ, p.K, p.m_core, p.ρ_core, m.μ_core,
-                     m.κ_core; o.kw..., σ_R = m.σt, σ_Rr = m.σr, nodes = nodes, viscous = viscous)
+                     m.κ_core; o.kw..., σ_R = m.σt, σ_Rr = m.σr, nodes = nodes, viscous = viscous,
+                     ρl = hasproperty(p, :ρl) ? p.ρl : nothing)
 end
 
 

@@ -18,7 +18,7 @@ function seed_profile(p::LayerProfile)
     for j in 1:length(p.knots)-1
         Mk[j+1] = Mk[j] + shell_mass(p, p.knots[j], p.knots[j+1])
     end
-    return LayerProfile(p.rb, p.rc, p.ρ, p.η, p.ϕ, p.k, p.κl, p.step, m0, p.knots, Mk, p.lim, p.F, p.θ)
+    return LayerProfile(p.rb, p.rc, p.ρ, p.η, p.ϕ, p.k, p.κl, p.ρl, p.step, m0, p.knots, Mk, p.lim, p.F, p.θ)
 end
 
 """

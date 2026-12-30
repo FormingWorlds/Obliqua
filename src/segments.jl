@@ -408,8 +408,8 @@ g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`).
 function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     moduli(ω) = moduli_at(ω, p, c, mod)
     # parameters for the column solver
-    pv = (r = p.r, ρ = p.ρ, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core, R = b.R,
-          dv = b.dv)
+    pv = (r = p.r, ρ = p.ρ, ρl = p.ρl, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core,
+          R = b.R, dv = b.dv)
     # Veitchii specific config for the column solver
     v = c.veitchii
     full = v.coriolis === :full

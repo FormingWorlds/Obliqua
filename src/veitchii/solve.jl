@@ -27,6 +27,8 @@ per layer, `:interpolated` for tests). With `nodes` (radii) the grid is built fr
 material continued into the centre, with the mass of the profile's density there and the analytic core of the first
 node's class (`seed_core`); `m_core`, `ρ_core`, `μ_core`, `κ_core` and `core` are then not used. `viscous`: radii
 of the auto fluid pieces (`fluid_class` or `buried_class` `:auto`) to solve as viscous fluid; the others are inviscid.
+`ρl`: the intrinsic melt density per layer [kg m^-3] of the Darcy flow (`common.melt_densities`, which also checks it);
+equal phase densities without it.
 
 # Returns
 NamedTuple: `σ`, `material` (ColumnMaterial), `pieces`, `info` (class boundaries), `grid` (FaceGrid), `mat` (material
@@ -42,7 +44,7 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
                    fluid_criterion::Symbol = :viscosity, min_cells::Integer = 1,
                    profile::Symbol = :limited,
                    fluid_class::Symbol = :fluid, buried_class::Symbol = :off, coriolis_off = (), nodes = nothing,
-                   seed::Bool = false, viscous = ())
+                   seed::Bool = false, viscous = (), ρl = nothing)
     # check arguments
     check_arg(ω != 0, "face_spec: ω must be nonzero")
     check_arg(visc_fluid > 0, "face_spec: visc_fluid = $visc_fluid must be > 0")
@@ -61,7 +63,8 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
     material(p) = ColumnMaterial(p, Float64(ω), ComplexF64.(μc), ComplexF64.(κc), ComplexF64.(κdc), σt, σr,
                                  Float64(ηl), Float64(porosity_thresh), Float64(visc_fluid), fluid_criterion)
     st = profile === :layers ? fill(true, max(Nl - 1, 0)) : nothing
-    p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited)
+    ρlv = common.melt_densities(ρ, ϕ, ρl === nothing ? ρ : ρl)
+    p = layer_profile(r, ρ, η, ϕ, k, κl, m_core; step = st, lim = profile === :limited, ρl = ρlv)
     seed && (p = seed_profile(p))                       # mass below r[1] from the profile's own density
     m = material(p)
     pieces, info = column_pieces(m; fluid_class = fluid_class, buried_class = buried_class, coriolis_off = coriolis_off,

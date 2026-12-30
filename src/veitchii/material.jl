@@ -29,12 +29,13 @@ struct LayerProfile
     ϕ::Vector{Float64}      # porosity [-]
     k::Vector{Float64}      # permeability [m^2]
     κl::Vector{Float64}     # melt bulk modulus [Pa]
+    ρl::Vector{Float64}     # intrinsic melt density [kg m^-3]
     step::Vector{Bool}      # (N_l - 1) step at the face between centres j and j + 1 instead of interpolation
     m_core::Float64         # core mass [kg]
     knots::Vector{Float64}  # r_C, layer centres, step faces (every face with lim), R (strictly increasing)
     Mk::Vector{Float64}     # enclosed mass at the knots [kg]
     lim::Bool               # limited profile (common.limited_faces) instead of interpolation
-    F::NTuple{5,NTuple{2,Vector{Float64}}}  # face values (L, R) of ρ, η, ϕ, k, κl with lim
+    F::NTuple{6,NTuple{2,Vector{Float64}}}  # face values (L, R) of ρ, η, ϕ, k, κl, ρl with lim
     θ::Vector{Float64}      # (N_l - 1) closure fraction of every face with lim (common.face_closure), also for the moduli
 end
 
@@ -42,19 +43,20 @@ const GL3_X = (-sqrt(3 / 5), 0.0, sqrt(3 / 5))
 const GL3_W = (5 / 9, 8 / 9, 5 / 9)
 
 """
-    layer_profile(r, ρ, η, ϕ, k, κl, m_core; step=nothing, lim=false) -> LayerProfile
+    layer_profile(r, ρ, η, ϕ, k, κl, m_core; step=nothing, lim=false, ρl=ρ) -> LayerProfile
 
 Profile of the interior layers with boundaries `r` (N_l + 1) and values per layer; `step`
 (N_l - 1) marks the faces where the interpolated profile steps (none by default); `lim`: the limited profile
-(`common.limited_faces`) instead, with every face a knot.
+(`common.limited_faces`) instead, with every face a knot. `ρl`: the intrinsic melt density per layer [kg m^-3]
+(equal phase densities by default), interpolated as ρ.
 """
 function layer_profile(r::AbstractVector, ρ::AbstractVector, η::AbstractVector, ϕ::AbstractVector,
                        k::AbstractVector, κl::AbstractVector, m_core::Real; step = nothing,
-                       lim::Bool = false)
+                       lim::Bool = false, ρl::AbstractVector = ρ)
     Nl = length(ρ)
     check_arg(length(r) == Nl + 1, "layer_profile: r needs length(ρ) + 1 boundaries")
     check_arg(all(diff(r) .> 0), "layer_profile: layer boundaries must increase")
-    for (name, v) in (("η", η), ("ϕ", ϕ), ("k", k), ("κl", κl))
+    for (name, v) in (("η", η), ("ϕ", ϕ), ("k", k), ("κl", κl), ("ρl", ρl))
         check_arg(length(v) == Nl, "layer_profile: $name needs one value per layer")
     end
     st = step === nothing ? fill(false, max(Nl - 1, 0)) : Vector{Bool}(step)
@@ -62,9 +64,9 @@ function layer_profile(r::AbstractVector, ρ::AbstractVector, η::AbstractVector
     rb = Vector{Float64}(r); rc = 0.5 .* (rb[1:end-1] .+ rb[2:end])
     # step faces are knots (exact mass); with lim every face
     knots = sort(vcat(rb[1], rc, rb[2:end-1][lim ? fill(true, length(st)) : st], rb[end]))
-    vals = (Float64.(ρ), Float64.(η), Float64.(ϕ), Float64.(k), Float64.(κl))
+    vals = (Float64.(ρ), Float64.(η), Float64.(ϕ), Float64.(k), Float64.(κl), Float64.(ρl))
     nf = max(Nl - 1, 0)
-    lgs = (false, true, false, true, true)
+    lgs = (false, true, false, true, true, false)
     θ = lim ? face_closure(rc, vals, lgs) : zeros(nf)
     F = Tuple(lim ? limited_faces(rc, rb, v, lg, θ) : (zeros(nf), zeros(nf)) for (v, lg) in zip(vals, lgs))
     p0 = LayerProfile(rb, rc, vals..., st, Float64(m_core), knots, zeros(length(knots)), lim, F, θ)
@@ -174,6 +176,7 @@ struct PointValues
     ϕ::Float64
     k::Float64
     κl::Float64
+    ρl::Float64
     μc::ComplexF64
     κc::ComplexF64
     κdc::ComplexF64
@@ -198,13 +201,13 @@ function values_at(m::ColumnMaterial, x::Real; below::Bool = false)
         atc(F) = complex(limited_at(F[1], F[2], F[3], true, p.rc, p.rb, j, x),
                          limited_at(F[4], F[5], F[6], true, p.rc, p.rb, j, x))
         return PointValues(at(p.ρ, p.F[1], false), at(p.η, p.F[2], true), at(p.ϕ, p.F[3], false),
-                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true), atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]),
-                           at(m.σt, m.Fd[1], true), at(m.σr, m.Fd[2], true))
+                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true), at(p.ρl, p.F[6], false),
+                           atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]), at(m.σt, m.Fd[1], true), at(m.σr, m.Fd[2], true))
     end
     a, b, w = bracket_at(p, x; below = below)
     return PointValues(interp_lin(p.ρ[a], p.ρ[b], w), interp_log(p.η[a], p.η[b], w), interp_lin(p.ϕ[a], p.ϕ[b], w),
                        interp_log(p.k[a], p.k[b], w), interp_log(p.κl[a], p.κl[b], w),
-                       interp_cplx(m.μc[a], m.μc[b], w),
+                       interp_lin(p.ρl[a], p.ρl[b], w), interp_cplx(m.μc[a], m.μc[b], w),
                        interp_cplx(m.κc[a], m.κc[b], w), interp_cplx(m.κdc[a], m.κdc[b], w),
                        interp_rate(m.σt[a], m.σt[b], w), interp_rate(m.σr[a], m.σr[b], w))
 end
@@ -339,14 +342,14 @@ function piece_material(m::ColumnMaterial, x::Real, P, inward::Real)
         Ku = undrained()
         return MaterialAt(v.ρ, g, v.μc, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr)
     elseif cls === :solid
-        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρ * v.ϕ, m.ηl, σR, σRr)
+        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρl, m.ηl, σR, σRr)
     end
     # mush (the class is checked above)
     kk = v.k
     kk > 0 || (kk = values_at(m, x + inward).k)
     # plain throw, not check_arg: the interpolated message would be built on every call of this hot path
     (kk > 0 && v.ϕ > 0) || throw(ArgumentError("material_at: mush point at r = $x without porosity or permeability"))
-    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρ * v.ϕ, m.ηl, σR, σRr)
+    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρl, m.ηl, σR, σRr)
 end
 
 """
