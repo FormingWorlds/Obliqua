@@ -69,7 +69,7 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         # the midpoint tests bound the error at the tested points; elsewhere it stays within a few tolerances
         @test e_re < 3 * rtol
         @test e_im < 3 * rtol
-        @test e_q < 3e-2
+        @test e_q < 2e-3
         # the resonance is resolved: its peak value is reproduced
         xr = xs[argmax([abs(imag(rsp_k(exp(x)))) for x in xs])]
         @test abs(imag(RSP.evaluate(T, xr)[1]) / imag(rsp_k(exp(xr))) - 1) < 3 * rtol
@@ -156,7 +156,7 @@ and_f(x) = (and_k(exp(x)), rsp_q(exp(x)), 1.0)
         end
         @test im_max < 0                                    # passive at every target
         @test e_re < 3 * rtol && e_im < 3 * rtol
-        @test e_q < 3e-2                                    # the profile is interpolated linearly
+        @test e_q < 2e-3                                    # the profile is interpolated linearly
         # exact at the samples
         @test all(RSP.evaluate(Tr, Tr.x[j])[1] == Tr.k[j] for j in eachindex(Tr.x))
         # the resonance peak is reproduced although it need not be sampled

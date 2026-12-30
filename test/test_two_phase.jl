@@ -112,14 +112,14 @@ end
         m, ref, model = data[curve, 3], data[curve, 4], heat[curve]
         @test m == grid
         @test maximum(model) / maximum(ref) - 1 ≈ excess[α, Kl] atol=0.01
-        @test peak(m, model) ≈ peak(m, ref) atol=0.1
+        @test peak(m, model) ≈ peak(m, ref) atol=0.004    # 1 % in mobility
         # Control: the melt density times the porosity misses the published peak.
         top = argmax(ref)
         @test 0 < power(tide(α, Kl, m[top]; f=330.)) < 0.8ref[top]
         # The heat profile holds the work of the tide. The elastic layers get no more than the solver cell across a boundary.
         k, q = tide(α, Kl, m[top]; heat=true)
         work = -5R*ω / (8π*Obliqua.constants.G) * imag(k)
-        @test sum(vol .* q) ≈ work rtol=0.03
+        @test sum(vol .* q) ≈ work rtol=1e-3
         @test all(x -> 0 <= x < 0.003work, (vol .* q)[[1, 3]])
         # Only the ratio of permeability and melt viscosity counts.
         @test imag(tide(α, Kl, m[top] + 1; visc_l=10.)) ≈ imag(k) rtol=1e-9
