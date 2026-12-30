@@ -233,23 +233,6 @@ module solid1d_relax
 
 
     """
-        regularized_solve(X, b, svd_floor)
-
-    Solve `X * y = b` via a truncated-SVD (Tikhonov-like) pseudo-inverse
-    instead of a raw `\\`, flooring singular values at `svd_floor * σ_max`
-    before dividing.
-    """
-    function regularized_solve(X::AbstractMatrix, b::AbstractVector, svd_floor::Float64)
-        if svd_floor <= 0.0
-            return X \ b
-        end
-        F = svd(ComplexF64.(X))
-        s_floored = max.(F.S, svd_floor * F.S[1])
-        return precc.(F.V * ((F.U' * ComplexF64.(b)) ./ s_floored))
-    end
-
-
-    """
         surface_boundary(R, CNm_l, DN_l, ids, r, ρ, g, μ, K, ω, n; G0=1)
 
     Perform the forward-backward relaxation step at the surface boundary. This function implements the recursion described 
