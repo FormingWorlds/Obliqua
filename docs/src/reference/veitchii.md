@@ -27,16 +27,22 @@ discretised and how the spectrum is evaluated:
   compaction boundary layer, the buoyancy layer of a stratified inviscid fluid, the drag shear) are eliminated per cell
   and the slow solution is followed on the cell scale, so the grid does not have to resolve boundary layers of a few
   metres.
-- **Adapted grid.** The node spacing follows a tolerance on k, on Im k and on the total heating (`grid_tol`), estimated
-  at up to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to degree 6, and
-  at the frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency near a
-  resonance, where Im k is sensitive to the resonance frequency). The kinks of the profile (layer centres and faces) are
-  not nodes: the error estimate sees them, and the heating of a cell across a layer face is split by integrating its
-  density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps there. The adapted
-  grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at most twice; the log
-  gives that estimated error. The first call of an output folder starts from steps of at most 1/128 of the column
-  in every piece (`coarse_start`): on a finer start the error shares of some cells need not fall with the cell size,
-  and the passes then keep those cells. The grid of one call is the start of the next call of the same output folder.
+- **Adapted grid.** The node spacing follows a tolerance on k, on Im k and on the total heating (`grid_tol`),
+  estimated at up to five frequencies across the spectrum, with rotation also for the m = 2 and m = 0 chains up to
+  degree 6, and at the frequency of the largest |Im k| of each kind of chain in the previous call (a forcing frequency
+  near a resonance, where Im k is sensitive to the resonance frequency). The kinks of the profile (layer centres and
+  faces) are not nodes: the error estimate sees them, and the heating of a cell across a layer face is split by
+  integrating its density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps
+  there. The adapted grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at
+  most `GRID_CHECKS` = 3 times; the log gives the estimated error of the returned grid and warns when it is above
+  `grid_tol`. The estimated error need not fall from one refinement to the next: on the mush test state at 1e-11 rad/s
+  it was 1.6e-3, 8.5e-3, 1.4e-1 and then 2.3e-4 on 116, 124, 188 and 352 nodes, and three checks were the most any of
+  its 22 single goals from 1e-2 to 3e-12 rad/s needed. Checking until the error is within `grid_tol` has no such
+  bound: at `grid_tol` 1e-5 the same state at 1e-10 rad/s estimates 1.4e-5 to 5.1e-5 over 12 checks, which add 1 to 16
+  nodes each to about 2300, while Im k is within 1.2e-7 of the grid with its cells cut in nine. The first call of an
+  output folder starts from steps of at most 1/128 of the column in every piece (`coarse_start`): on a finer start the
+  error shares of some cells need not fall with the cell size, and the passes then keep those cells. The grid of one
+  call is the start of the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
@@ -401,9 +407,9 @@ The first call in a Julia session includes about 45 s of compilation.
   and 1e-16 rad/s, and on these grids with their cells cut in three, the viscous form, with its fluid runs full or
   slaved, puts Im k off by factors of 2 to 2e11, with either sign, and its energy closure is off by 0.9 to 1.5, where
   the inviscid form (chosen there by `"auto"`) closes within 1.4e-3. A grid adapted in the viscous form with the fluid
-  runs slaved reaches an estimated error of 7e-2 on 36368 nodes at 1e-14 rad/s, and the grid log warns. At 1e-12 rad/s
+  runs slaved reaches an estimated error of 0.13 on 53710 nodes at 1e-14 rad/s, and the grid log warns. At 1e-12 rad/s
   the viscous form with its runs full converges on its own adapted grid (7345 nodes, see Fluid form per piece); with the
-  fluid runs slaved its adapted grid does not (estimated error 0.96 on 5614 nodes, Im k of the wrong sign). The cause
+  fluid runs slaved its adapted grid does not (estimated error 2.1 on 5698 nodes, Im k of the wrong sign). The cause
   has not been established.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.

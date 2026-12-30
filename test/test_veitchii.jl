@@ -1172,16 +1172,16 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test count(P -> P.step, fl.pieces) == 1 && length(fl.pieces) == 4
         @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
         @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
-        # the adapted grid needs no node on the kinks: as in a run (a cold start of two passes, then one pass per call
-        # with the run's checks) it meets its tolerance on every call (measured at most 0.44 and 0.59 of it at 1e-3 and
-        # 1e-4 over four calls), with fewer nodes than knots at 1e-3; at 1e-5 one call missed by 1.31 after the checks
+        # the grid needs no node on the kinks: as in a run (two passes cold, then one pass and the checks per call) it
+        # meets its tolerance on every call (measured at most 0.36, 0.74 and 0.85 of it at 1e-3, 1e-4 and 1e-5 over
+        # four calls; 1.31 at 1e-5 with two checks), with fewer nodes than knots at 1e-3
         mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
         ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
         function missed(r, tol)
             c = FC.face_solve_column(FC.with_nodes(mk(3000, 30000), r); n = 2, cell_rule = :slaved)
             return max(abs(imag(c.k) / imag(ref.k) - 1), abs(c.heating.P_total / ref.heating.P_total - 1)) / tol
         end
-        for tol in (1e-3, 1e-4)
+        for tol in (1e-3, 1e-4, 1e-5)
             radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
             e = Float64[]
             for _ in 1:4
