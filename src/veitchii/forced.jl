@@ -207,9 +207,10 @@ estimated again and refined while its error is above the tolerance, at most `GRI
 estimated error of the returned grid. From the coarse start the estimate can be pre-asymptotic: on single goals of the
 mush test state it rose between checks before it fell (1e-11 rad/s: 1.6e-3, 8.5e-3, 1.4e-1, then 2.3e-4), and three
 checks brought all 22 single goals from 1e-2 to 3e-12 rad/s within `grid_tol`. Checking until the tolerance is met
-has no such bound where the estimate sits at a floor above it: the same state at 1e-10 rad/s and `grid_tol` 1e-5
-estimates 1.4e-5 to 5.1e-5 over 12 checks of 1 to 16 nodes each, with Im k within 1.2e-7 of the grid with its cells
-cut in nine.
+has no such bound: the same state at 1e-10 rad/s and `grid_tol` 1e-5 estimates 1.4e-5 to 5.1e-5 over 12 checks of 1
+to 16 nodes each. Its heating is then 3.7e-5 off (against the grid with its cells cut in nine), all of it in a fluid
+layer whose melt bulk modulus of 94 Pa in the test data gives a compression scale of 2 cm; with 1e9 Pa there the
+same goal meets `grid_tol` on 303 nodes.
 """
 function column_grid(p, o, σs)
     # grids are cached per output folder

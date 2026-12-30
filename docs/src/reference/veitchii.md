@@ -39,10 +39,12 @@ discretised and how the spectrum is evaluated:
   it was 1.6e-3, 8.5e-3, 1.4e-1 and then 2.3e-4 on 116, 124, 188 and 352 nodes, and three checks were the most any of
   its 22 single goals from 1e-2 to 3e-12 rad/s needed. Checking until the error is within `grid_tol` has no such
   bound: at `grid_tol` 1e-5 the same state at 1e-10 rad/s estimates 1.4e-5 to 5.1e-5 over 12 checks, which add 1 to 16
-  nodes each to about 2300, while Im k is within 1.2e-7 of the grid with its cells cut in nine. The first call of an
-  output folder starts from steps of at most 1/128 of the column in every piece (`coarse_start`): on a finer start the
-  error shares of some cells need not fall with the cell size, and the passes then keep those cells. The grid of one
-  call is the start of the next call of the same output folder.
+  nodes each to about 2300, and after three checks its heating is 3.7e-5 off (against the grid with its cells cut in
+  nine), all of it in a fluid layer whose melt bulk modulus of 94 Pa in the test data gives a compression scale of 2
+  cm; with 1e9 Pa there the same goal meets `grid_tol` on 303 nodes. The first call of an output folder starts from
+  steps of at most 1/128 of the column in every piece (`coarse_start`): on a finer start the error shares of some
+  cells need not fall with the cell size, and the passes then keep those cells. The grid of one call is the start of
+  the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
   function, with the tolerance set on the sums PROTEUS forms from the Love numbers (see
   [Frequency tables](@ref)). The table of one call is the prior of the next.
