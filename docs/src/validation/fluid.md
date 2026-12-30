@@ -113,7 +113,7 @@ The mobility is the permeability divided by the viscosity of the melt, here 10‚Å
 The flow through the pores then makes all of the heat.
 
 **How we know the right answer.** [LNTools](https://doi.org/10.5281/zenodo.7804175) solves the same planet.
-[Kamata (2023)](../reference/bibliography.md#Porous-tides) gives its equations for the porous layer and for the boundary with the liquid.
+[Kamata (2023)](../reference/bibliography.md#Porous-tides) gives its equations for the porous layer and, in equations 147 to 150, for the boundary with the liquid.
 
 **Why it matters.** A planet that cools from a magma ocean has such a boundary for a long time.
 
