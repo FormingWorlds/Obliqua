@@ -117,7 +117,7 @@ const GRIDS_LOCK = ReentrantLock()
 
 
 # refinements of the adapted grid while its estimated error (`grid_error`) is above the tolerance; the check itself
-# costs one more estimate per goal frequency and chain (single goals of the mush test state need three, `column_grid`)
+# costs one more estimate per goal frequency and chain (the kink test of test_veitchii needs three, `column_grid`)
 const GRID_CHECKS = 3
 
 # highest degree of the rotating chains in the goal of the adapted grid: longer chains give nearly the same grids at
@@ -204,13 +204,11 @@ inviscid pieces are always nodes, and so are the zeros of N² inside them (`sing
 first call of an output folder runs three passes from a coarse grid (`coarse_start`), the first two without rotation;
 later calls one pass from the previous grid (the interior changes little between steps). The grid of the last pass is
 estimated again and refined while its error is above the tolerance, at most `GRID_CHECKS` times; the log gives the
-estimated error of the returned grid. From the coarse start the estimate can be pre-asymptotic: on single goals of the
-mush test state it rose between checks before it fell (1e-11 rad/s: 1.6e-3, 8.5e-3, 1.4e-1, then 2.3e-4), and three
-checks brought all 22 single goals from 1e-2 to 3e-12 rad/s within `grid_tol`. Checking until the tolerance is met
-has no such bound: the same state at 1e-10 rad/s and `grid_tol` 1e-5 estimates 1.4e-5 to 5.1e-5 over 12 checks of 1
-to 16 nodes each. Its heating is then 3.7e-5 off (against the grid with its cells cut in nine), all of it in a fluid
-layer whose melt bulk modulus of 94 Pa in the test data gives a compression scale of 2 cm; with 1e9 Pa there the
-same goal meets `grid_tol` on 303 nodes.
+estimated error of the returned grid. Three checks hold the kink test of test_veitchii within `grid_tol` 1e-5 on
+every call (with two, one call missed it by 1.31); the 22 single goals of the mush test state from 1e-2 to 3e-12
+rad/s need at most one. The bound keeps a grid whose estimate does not fall from growing without end: with the bulk
+modulus of its melt-rich layers set to 47 to 94 Pa (a compression scale K/(ρg) of 1 to 2 mm), the mush state at
+1e-10 rad/s and `grid_tol` 1e-5 estimated 1.4e-5 to 5.1e-5 over 12 checks of 1 to 16 nodes each.
 """
 function column_grid(p, o, σs)
     # grids are cached per output folder

@@ -35,14 +35,14 @@ discretised and how the spectrum is evaluated:
   integrating its density up to the face. Inside an inviscid fluid they are nodes, as the buoyancy frequency jumps
   there. The adapted grid is estimated once more and refined (never coarsened) while its error is above `grid_tol`, at
   most `GRID_CHECKS` = 3 times; the log gives the estimated error of the returned grid and warns when it is above
-  `grid_tol`. The estimated error need not fall from one refinement to the next: on the mush test state at 1e-11 rad/s
-  it was 1.6e-3, 8.5e-3, 1.4e-1 and then 2.3e-4 on 116, 124, 188 and 352 nodes, and three checks were the most any of
-  its 22 single goals from 1e-2 to 3e-12 rad/s needed. Checking until the error is within `grid_tol` has no such
-  bound: at `grid_tol` 1e-5 the same state at 1e-10 rad/s estimates 1.4e-5 to 5.1e-5 over 12 checks, which add 1 to 16
-  nodes each to about 2300, and after three checks its heating is 3.7e-5 off (against the grid with its cells cut in
-  nine), all of it in a fluid layer whose melt bulk modulus of 94 Pa in the test data gives a compression scale of 2
-  cm; with 1e9 Pa there the same goal meets `grid_tol` on 303 nodes. The first call of an output folder starts from
-  steps of at most 1/128 of the column in every piece (`coarse_start`): on a finer start the error shares of some
+  `grid_tol`. The estimated error need not fall within `grid_tol` after one refinement: on a column of 30 layers whose
+  material kinks are not nodes (test_veitchii, "nodes at profile steps"), one call of four missed `grid_tol` 1e-5 by
+  1.31 after two checks and none after three, while the 22 single goals of the mush test state from 1e-2 to 3e-12
+  rad/s need at most one check each. Checking until the error is within `grid_tol` has no such bound: a layer with a
+  scale that no grid resolves keeps the estimate up. With the bulk modulus of its melt-rich layers set to 47 to 94 Pa
+  (a compression scale K/(ρg) of 1 to 2 mm), the mush test state at 1e-10 rad/s and `grid_tol` 1e-5 estimated 1.4e-5
+  to 5.1e-5 over 12 checks, which added 1 to 16 nodes each to about 2300. The first call of an output folder starts
+  from steps of at most 1/128 of the column in every piece (`coarse_start`): on a finer start the error shares of some
   cells need not fall with the cell size, and the passes then keep those cells. The grid of one call is the start of
   the next call of the same output folder.
 - **Frequency tables.** The response is solved at a subset of the forcing frequencies and interpolated with a rational
@@ -275,21 +275,21 @@ decays within a cell it is therefore slaved to (Φ, Ψ̃), as the compaction pai
 of every slaved run (`slave_options`): a node is slaved when its map converges, each cell iterates its maps, with the
 density slope of its own quadratic, until its reduced matrix settles, and a cell whose reduced matrix still changes by
 more than 1e-4 over its last two steps splits the run there. These settings are fixed (`slave_options`): tied to
-`grid_tol` instead (maps accepted at 0.1 `grid_tol` and iterated to a hundredth of that), they changed Im k of the
-mush test state at 1e-4, 1e-7 and 1e-10 rad/s, on the same grid and in the forms the adaptation chose, by at most
-2e-11 at `grid_tol` 1e-5 and 2.2e-5 at 1e-4, and not at all with its melt bulk modulus raised to 1e9 Pa, while its
-grids at `grid_tol` 1e-5 grew up to 2.5 times. The rows then take the maps of each slaved range as a
-whole: one map per node for both of its cells, solved together with a five-point derivative inside each knot interval,
-and one map per side at a knot, where the density slope jumps. The energy flux is a small out-of-phase part of products
-of the fast states, so with a map per cell the flux jumped at the shared nodes (by up to 4e-5 of the tidal power on a
-stratified shell at 1e-6 rad/s, where the two maps differed by 2e-6), and the grid estimate did not see it. A change of
-Im B of at most 100 ulp of Re B counts as rounding: with rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known
-only to that level. At high frequency no node passes the test and the rows are those of the plain cells. On the molten
-column (`core_prem_molten.json`) the grids adapted as `column_grid` adapts them take 135 to 1154 nodes from 1e-9 to
-1e-14 rad/s, and 139 to 1159 with the grid chains of `n_max` 20. Moving every node by 1e-12 of its radius moves Im k by
-at most 2.4e-5 of itself (six jitters at 8e-14 rad/s with the chain, either spin; 1.3e-5 on the grid with its cells
-halved), about one unit in the last place of Re k, which is 2.2e-5 of Im k there; without the slaving the chain of
-negative spin moves it by 6.3e-3.
+`grid_tol` instead (maps accepted at 0.1 `grid_tol` and iterated to a hundredth of that), they left Im k and the
+heating of the mush test state at 1e-4, 1e-7 and 1e-10 rad/s unchanged on the same grid, at `grid_tol` 1e-4 and 1e-5
+and in the forms the adaptation chose, and changed its grids by at most 8 %; in the soft mush column of
+[Fluid form per piece](@ref) they changed Im k by at most 2.2e-5 and grew its grids up to 2.5 times. The rows then
+take the maps of each slaved range as a whole: one map per node for both of its cells, solved together with a
+five-point derivative inside each knot interval, and one map per side at a knot, where the density slope jumps. The
+energy flux is a small out-of-phase part of products of the fast states, so with a map per cell the flux jumped at the
+shared nodes (by up to 4e-5 of the tidal power on a stratified shell at 1e-6 rad/s, where the two maps differed by
+2e-6), and the grid estimate did not see it. A change of Im B of at most 100 ulp of Re B counts as rounding: with
+rotation at 1e-14 rad/s Im B is about 1e-12 of Re B and known only to that level. At high frequency no node passes the
+test and the rows are those of the plain cells. On the molten column (`core_prem_molten.json`) the grids adapted as
+`column_grid` adapts them take 135 to 1154 nodes from 1e-9 to 1e-14 rad/s, and 139 to 1159 with the grid chains of
+`n_max` 20. Moving every node by 1e-12 of its radius moves Im k by at most 2.4e-5 of itself (six jitters at 8e-14
+rad/s with the chain, either spin; 1.3e-5 on the grid with its cells halved), about one unit in the last place of Re
+k, which is 2.2e-5 of Im k there; without the slaving the chain of negative spin moves it by 6.3e-3.
 
 **Turning points.** Where N² passes through zero inside a knot interval (a nearly adiabatic fluid), the pair stops
 decaying and the leading map −A22⁻¹A21 is singular, while the solution has a smooth inner layer of width ℓ =
@@ -321,16 +321,20 @@ without a viscous solve, as a share of the total heating (`shear_shares`, `formc
   q / (1 + q), q = |μ|κ² / |c_t|, per spheroidal degree: the jump of its V across the end cell on its own layer,
   whose decay κ is the fast eigenvalue of that degree's block of the inviscid matrix at the end node. In a rotating
   chain the fastest layer is that of the highest degree; applied to the jump of the forced degree it gave 0.4 of the
-  measured change in a mush column, against 1.0 to 1.7 per degree.
+  measured change in a soft mush column (below), against 1.0 to 1.7 per degree.
 - tied ends, where the viscous form is welded (a solid core, a viscous or auto fluid piece next to it, a solid or mush
   with `slip = "noslip"`): the viscous layer of thickness about (|μ| / |c_t|)^1/2 that closes the jump of the
   tangential motion there.
 
 |μ| stands for Im μ, so the share bounds the change of Im k and of |k|. Against the change of Im k between the two
-forms, where it is above the noise of the viscous reference, the estimate is 0.72 to 1.51 of it in a molten test
-column with its melt viscosity raised 1e6 and 1e10 times and in a mush column, at 1e-4 to 1e-12 rad/s, on the
-default and on adapted grids, 0.83 to 1.28 in a fluid shell on a solid core (drag 1e-7 to 1e-3 s⁻¹, where the welded base carries the
-change), and 0.40 to 1.83 in rotating chains (`m2p`): within the factor 10 that `MODEL_SHARE` leaves.
+forms, where it is above the noise of the viscous reference, the estimate is 0.79 to 1.14 of it in the molten test
+column with its melt viscosity raised 1e6 and 1e10 times and 0.72 to 1.51 in a soft mush column (the mush test state
+with the bulk modulus of its melt-rich layers set to 47 to 94 Pa), at 1e-4 to 1e-12 rad/s, on the default and on
+adapted grids, 0.83 to 1.28 in a fluid shell on a solid core (drag 1e-7 to 1e-3 s⁻¹, where the welded base carries the
+change), and 1.05 to 1.83 in rotating chains (`m2p`): within the factor 10 that `MODEL_SHARE` leaves. In the mush test
+state itself the change is above the noise of the grids (their cells cut in three against nine) only at 1e-6 rad/s,
+3.7e-4 of Im k with and without rotation, where the estimate is 4.1 to 5.2 of it, and at 1e-10 rad/s, 1.3e-5 against a
+noise of 7.9e-6, where it is 1.4.
 
 The grid adaptation decides the form per goal frequency. Each of its error estimates already solves every goal; the
 pieces whose share is above the budget become viscous for that goal, and stay viscous for the rest of the grid build.
@@ -351,11 +355,11 @@ same profile:
 | :--- | :--- | :--- | :--- | :--- |
 | `runtests_mantle` | 8.7e-6, 0.1 s | 2.1e-4, 0.1 s | 1.7e-3, 2.4 s | 4.5e-4, 6.8 s |
 | `1d_test_earth` | 2.1e-4, 0.2 s | 1.6e-4, 0.2 s | 2.7e-4, 2.6 s | 1.3e-4, 7.2 s |
-| `test_mantle_mush_full_test` | 4.8e-4, 0.1 s | 4.7e-7, 0.1 s | 3.7e-4, 2.9 s | 5.9e-4, 9.1 s |
+| `test_mantle_mush_full_test` | 5.1e-5, 0.04 s | 2.3e-6, 0.04 s | 3.2e-4, 2.2 s | 5.6e-4, 6.6 s |
 
 (fluid1d-relax against Veitchii `layers`.) fluid1d-relax gives each cell the layer that contains its centre, which moves
 every layer face to the nearest face of its grid. Its error is therefore first order in the cell size and not monotone.
-With the layer faces moved to the same grid faces, Veitchii `layers` and fluid1d-relax agree to 1e-8. The two profiles
+With the layer faces moved to the same grid faces, Veitchii `layers` and fluid1d-relax agree to 2e-7. The two profiles
 differ by 3e-3 to 6e-2 on these interiors, more than either discretisation.
 
 On four snapshots of a Paper I run (fluid, thin ocean, mush and solid states), Veitchii `layers` and fluid1d-relax with
@@ -447,22 +451,21 @@ from 1e-9 rad/s down (60 to 2000 times closer), where the flux of a slaved node 
 - A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
   see `slaved_gap_rows`), on stretches that split where a node or cell does not converge. From the coarse start of
-  `column_grid` the mush test state at 1e-16 rad/s takes 141 nodes at `grid_tol` 1e-3 either way (Im k within 5.4e-5 of
-  the grid with its cells cut in three); from a 300 m / 3 km start the slaving took it from 440 to 79 nodes. On a
-  rotating chain the slaved maps depend on their radial derivative: a cell across a kink of the material profile puts k
-  off by 1.5e-6 on the test stack (80 cells; the grid estimate gives 1.4e-6), against 4.2e-5 with one map per cell.
-  A viscous fluid left full does not converge near a resonance: the molten state with `fluid_class` and `buried_class`
-  set to `"fluid"` closes its energy only to 1.7 at 1.17e-3 rad/s (degree 2, |k| = 2.2), on its grid and with its cells
-  cut in three, and the grid log warns (estimated error 3.8e-2); with the fluid runs slaved it closes to 6e-5, and its
-  heating is that of the inviscid class (the default form there) to 3e-3.
-  Below 1e-12 rad/s the viscous form does not converge. On the grids that `"auto"` adapts for the molten state at 1e-14
-  and 1e-16 rad/s, and on these grids with their cells cut in three, the viscous form, with its fluid runs full or
-  slaved, puts Im k off by factors of 2 to 2e11, with either sign, and its energy closure is off by 0.9 to 1.5, where
-  the inviscid form (chosen there by `"auto"`) closes within 1.4e-3. A grid adapted in the viscous form with the fluid
-  runs slaved reaches an estimated error of 0.13 on 53710 nodes at 1e-14 rad/s, and the grid log warns. At 1e-12 rad/s
-  the viscous form with its runs full converges on its own adapted grid (7345 nodes, see Fluid form per piece); with the
-  fluid runs slaved its adapted grid does not (estimated error 2.1 on 5698 nodes, Im k of the wrong sign). The cause
-  has not been established.
+  `column_grid` the mush test state at 1e-16 rad/s takes 153 nodes at `grid_tol` 1e-3 either way (Im k within 9.7e-6
+  of the grid with its cells cut in three). On a rotating chain the slaved maps depend on their radial derivative: a
+  cell across a kink of the material profile puts k off by 1.5e-6 on the test stack (80 cells; the grid estimate gives
+  1.4e-6), against 4.2e-5 with one map per cell. A viscous fluid left full does not converge near a resonance: the
+  molten state with `fluid_class` and `buried_class` set to `"fluid"` closes its energy only to 1.7 at 1.17e-3 rad/s
+  (degree 2, |k| = 2.2), on its grid and with its cells cut in three, and the grid log warns (estimated error 3.8e-2);
+  with the fluid runs slaved it closes to 6e-5, and its heating is that of the inviscid class (the default form there)
+  to 3e-3. Below 1e-12 rad/s the viscous form does not converge. On the grids that `"auto"` adapts for the molten
+  state at 1e-14 and 1e-16 rad/s, and on these grids with their cells cut in three, the viscous form, with its fluid
+  runs full or slaved, puts Im k off by factors of 2 to 2e11, with either sign, and its energy closure is off by 0.9
+  to 1.5, where the inviscid form (chosen there by `"auto"`) closes within 1.4e-3. A grid adapted in the viscous form
+  with the fluid runs slaved reaches an estimated error of 0.13 on 53710 nodes at 1e-14 rad/s, and the grid log warns.
+  At 1e-12 rad/s the viscous form with its runs full converges on its own adapted grid (7345 nodes, see Fluid form per
+  piece); with the fluid runs slaved its adapted grid does not (estimated error 2.1 on 5698 nodes, Im k of the wrong
+  sign). The cause has not been established.
 - In a fluid state with a thin mush above the core, a mode faster than compaction appears in that mush whose physical
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks

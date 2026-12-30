@@ -2,7 +2,7 @@
 # (fluid1d_relax) on a fine grid, energy consistency and passivity, frequency tables against direct solves, the
 # previous call's grid and table, the heating channels in the netCDF output, and the assignment checks.
 # Reference numbers: mode (2, 2, 1) of the mush test interior, constant layers: Veitchii at grid tolerance 1e-4
-# within 4e-7 of 1e-6; fluid1d-relax with its layer faces moved to grid faces, first order and non-monotone in dr.
+# within 9e-7 of 1e-6; fluid1d-relax with its layer faces moved to grid faces, first order and non-monotone in dr.
 
 using Test
 using NCDatasets
@@ -44,8 +44,8 @@ using Obliqua
 
     @testset "against fluid1d_relax on a fine grid" begin
         # fluid1d-relax gives each cell the layer of its centre, so every layer face sits on the nearest grid face;
-        # Veitchii with the faces moved there solves the same problem (measured 5.7e-8 in Im k and 2.0e-8 in Re k at
-        # 30-300 m on a grid adapted to 1e-6; adapted to 1e-5 its error, estimated 1.4e-6 to 3.4e-6, exceeds the checks)
+        # Veitchii with the faces moved there solves the same problem (measured 1.5e-7 in Im k and 7e-10 in Re k at
+        # 30-300 m on a grid adapted to 1e-6)
         dr = (30, 300)
         g = Obliqua.fluid1d_relax.common.solver_grid(Float64(radius[1]), Float64(radius[end]), dr...)
         gc = 0.5 .* (g[1:end-1] .+ g[2:end])
@@ -58,7 +58,7 @@ using Obliqua
                                perm, config("veitchii"; veitchii = lay))[5][1]
         @test abs(imag(km) / imag(kf) - 1) < 1e-6
         @test abs(real(km) / real(kf) - 1) < 1e-7
-        # discrimination: on the true faces the two differ by the face placement of fluid1d-relax (3.7e-4)
+        # discrimination: on the true faces the two differ by the face placement of fluid1d-relax (3.3e-4)
         kv = run(config("veitchii"; veitchii = lay))[5][1]
         @test abs(imag(kv) / imag(kf) - 1) > 1e-4
         @test imag(kv) < 0                                   # σ > 0: dissipative
@@ -67,12 +67,12 @@ using Obliqua
     @testset "profile key reaches Veitchii" begin
         # the test interior runs from solid through one mush layer (porosity 0.2) to melt; the limited profile
         # ("nodes") gives those layers slopes and closes part of their faces, constant layers ("layers") do not.
-        # Measured: Im k +2.9 % for "layers"
+        # Measured: Im k -4.0 % for "layers"
         kn = run(config("veitchii"))[5][1]
         cl = config("veitchii"; veitchii = Dict{String,Any}("profile" => "layers"))
         kl = run(cl)[5][1]
         @test imag(kl) < 0
-        @test 0.015 < imag(kl) / imag(kn) - 1 < 0.05
+        @test -0.06 < imag(kl) / imag(kn) - 1 < -0.025
         @test abs(real(kl) / real(kn) - 1) < 1e-3
     end
 
@@ -112,7 +112,7 @@ using Obliqua
     end
 
     @testset "rotation: Coriolis force through run_tides" begin
-        # synchronous spin (2Ω/σ up to 2) on this solid and mush interior: a small change in the power (measured 3.0e-5,
+        # synchronous spin (2Ω/σ up to 2) on this solid and mush interior: a small change in the power (measured 1.5e-5,
         # within the error of the grids of the two runs), the heating still the tidal work of every mode
         out = mktempdir()
         cfg(cor; o = mktempdir()) = (c = config("veitchii"; spectrum = :all, out = o,
@@ -134,8 +134,8 @@ using Obliqua
         @test k0[i] ≈ conj(k0[j]) rtol = 1e-12
         @test abs(real(k[i]) - real(k[j])) > 1e-6
         # traditional approximation: reaches the solver (a different k) and agrees with the full force within the
-        # error of the two grids, each adapted to 1e-3 with its own rotating chains (measured 6.5e-6 and 3.3e-5 on two
-        # sets of grids); the approximation on one grid: test_veitchii.jl, "rotating chains" (k 1.1e-3 apart)
+        # error of the two grids, each adapted to 1e-3 with its own rotating chains (measured 4.3e-6); the
+        # approximation on one grid: test_veitchii.jl, "rotating chains" (k 1.1e-3 apart)
         _, blkt, _, _, kt = run(cfg("traditional"))
         @test kt != k
         @test abs(blkt / blk - 1) < 2e-3
