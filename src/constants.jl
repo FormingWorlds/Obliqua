@@ -7,6 +7,7 @@ module constants
     export prec, precc
     export ROOT_DIR, RES_DIR, OUT_DIR
     export AU, G, M_Earth
+    export STATIC_SIGMA
     export res, lat_vals, nlats, nlons, dres, Ω_total
 
     # Set the precision for the entire module. You can switch between different types as needed.
@@ -29,6 +30,9 @@ module constants
     const AU::prec      = prec(1.495978707e11)   # m
     const G::prec       = prec(6.6743e-11)       # m^3 kg^-1 s^-2
     const M_Earth::prec = prec(5.9724e24)        # kg
+
+    # forcing frequencies below this are static (σ = 0) [rad s^-1]; Veitchii solves a column that does not relax at it
+    const STATIC_SIGMA::Float64 = 1e-18
 
 
     # Define spherical grid resolution

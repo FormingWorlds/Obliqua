@@ -15,7 +15,7 @@ A failed probe solve gives a non-finite estimate (the climb stops below it).
 """
 function chain_length(key, band, k_mode, σ_range, nmk, X_hansen, ecc, solve_imk, tol)
     # shares of every forced mode, normalised per sum
-    live = [i for i in eachindex(σ_range) if abs(σ_range[i]) >= 1e-18]
+    live = [i for i in eachindex(σ_range) if abs(σ_range[i]) >= STATIC_SIGMA]
     W = abs.(sum_coefficients(live, σ_range, nmk, X_hansen, ecc) .* imag.(k_mode[live]))
     tot = sum(W; dims = 1)
     W ./= ifelse.(tot .> 0, tot, 1.0)

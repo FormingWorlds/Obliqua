@@ -416,11 +416,11 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     # optional parameters for the column solver
     ov = (moduli = moduli, visc_l = Float64(c.visc_l), cell_rule = :slaved, grid_tol = v.grid_tol,
           grid_edges = v.grid_edges, grid_chains = Veitchii.grid_chains(axial, v.n_max; full = full), outpath = c.outpath,
-          kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
+          kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(something(c.core, "liquid")),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
                 fluid_criterion = c.fluid_criterion, profile = v.profile, fluid_class = v.fluid_class,
-                buried_class = v.buried_class, seed = v.seed, coriolis_off = v.coriolis_off))
+                buried_class = v.buried_class, seed = c.core_props == "mantle", coriolis_off = v.coriolis_off))
     
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)
@@ -446,7 +446,7 @@ function fluid1d_relax_response(s, p, b, mod, c)
     function resp(n, σ)
         mo = moduli_at(σ, p, c, mod)
         μc, κc = mo.μc[i0:i1], mo.κc[i0:i1]
-        if abs(σ) < 1e-18
+        if abs(σ) < STATIC_SIGMA
             k, _ = run_solid1d_equil_relax(σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, mo.μ_core,
                                            mo.κ_core; dr_min=c.dr_min, dr_max=c.dr_max, n=n, m=n, core=c.core,
                                            optimize_scales=c.optimize_scales, patch=s.patch)
@@ -543,7 +543,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             n_i, m_i, _ = nmk[iss]
             σ = σ_range[iss]
             # zero forcing frequency: the solid1d variants give the equilibrium tide
-            model = (abs(σ) < 1e-18 && occursin("solid1d", s.model)) ? "solid1d-equil-relax" : s.model
+            model = (abs(σ) < STATIC_SIGMA && occursin("solid1d", s.model)) ? "solid1d-equil-relax" : s.model
             if model == "interp"
                 solve_interp_mode!(out, s, iss, σ, is_seg, b, c, n_i)
             else
@@ -657,7 +657,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
             g_top=Float64(s.g[end]))
     elseif model == "fluid1d-relax"
         # whole column, core to surface; it classifies the layers itself (visc_fluid)
-        if abs(σ) < 1e-18
+        if abs(σ) < STATIC_SIGMA
             # zero frequency: the equilibrium tide of the whole interior, no heating, no load Love number
             out.kT[iss, iseg], _ = run_solid1d_equil_relax(
                 σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, μ_core, κ_core;

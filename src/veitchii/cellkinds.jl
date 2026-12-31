@@ -76,10 +76,9 @@ end layers at the two nodes. The other rules leave it as it is.
 cell_heating(::PlainCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     fs.pieces[fs.grid.piece[i+1]].cls === :fluid ? fluid_cell_heating(fs, sol, i, ch, ω; T = T) :
     simpson_cell_heating(fs, sol, i, ch, ω; T = T)
-function cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing)
-    fs.pieces[fs.grid.piece[i+1]].cls === :inviscid && return inviscid_cell_heating(fs, sol, i, ch, ω)
-    return midpoint_cell_heating(fs, sol, i, ch, ω)
-end
+cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    fs.pieces[fs.grid.piece[i+1]].cls === :inviscid ? inviscid_cell_heating(fs, sol, i, ch, ω) :
+    midpoint_cell_heating(fs, sol, i, ch, ω)
 cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     inviscid_cell_heating(fs, sol, i, ch, ω)
 cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =

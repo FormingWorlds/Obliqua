@@ -104,7 +104,7 @@ One summary warning per failed acceptance check (non-finite solution, not passiv
 """
 function report_checks(res, σs, model; closure_tol=1e-2)
     # the static point has no heating and no closure: only the forced frequencies are checked
-    live = [i for i in eachindex(res) if abs(σs[i]) >= 1e-18]
+    live = [i for i in eachindex(res) if abs(σs[i]) >= STATIC_SIGMA]
     isempty(live) && return
     # non-finite check
     nf = count(i -> !res[i].finite, live)
@@ -234,7 +234,7 @@ function solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, X_hanse
     for (key, modes) in groups
         n, m, g, cls = key
         cls === :fast && continue
-        forced = [i for i in modes if abs(σ_range[i]) >= 1e-18]
+        forced = [i for i in modes if abs(σ_range[i]) >= STATIC_SIGMA]
         isempty(forced) && continue
         solve_imk(σs, L) = [imag(r.k) for r in threaded_collect(σ -> memos[key](σ, L), σs)]
         L, est, np = chain_length((String(o.key), n, m, g, cls), forced, k_mode, σ_range, nmk, X_hansen, ecc,
@@ -273,9 +273,9 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
 
     # static modes (σ = 0: m = 0, s = 0, or m Ω = s n at synchronous rotation); the Coriolis force vanishes there
     for i in modes
-        abs(σ_range[i]) < 1e-18 && (k_mode[i] = resp(n, 0.0).k)
+        abs(σ_range[i]) < STATIC_SIGMA && (k_mode[i] = resp(n, 0.0).k)
     end
-    live = [i for i in modes if abs(σ_range[i]) >= 1e-18]   # the forced modes
+    live = [i for i in modes if abs(σ_range[i]) >= STATIC_SIGMA]   # the forced modes
     isempty(live) && return
 
     # direct solve, no tables

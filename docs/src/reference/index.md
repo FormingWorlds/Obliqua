@@ -204,26 +204,4 @@ oscillating, compressible, elastic core. The column models (`fluid1d-relax`, `ve
 
 #### References
 
-* Alterman, Z., Jarosch, H., & Pekeris, C. L. (1959). Oscillations of the earth. *Proceedings of the Royal Society A*, 252(1268), 80-95. [doi:10.1098/rspa.1959.0138](https://doi.org/10.1098/rspa.1959.0138)
-* Auclair-Desrotour, P., Mathis, S., Laskar, J., & Leconte, J. (2018). Oceanic tides from Earth-like to ocean planets. *Astronomy & Astrophysics*, 615, A23. [doi:10.1051/0004-6361/201732249](https://doi.org/10.1051/0004-6361/201732249)
-* Beuthe, M. (2016). Crustal control of dissipative ocean tides in Enceladus and other icy moons. *Icarus*, 280, 278-299. [doi:10.1016/j.icarus.2016.08.009](https://doi.org/10.1016/j.icarus.2016.08.009)
-* Biot, M. A. (1941). General theory of three-dimensional consolidation. *Journal of Applied Physics*, 12(2), 155-164. [doi:10.1063/1.1712886](https://doi.org/10.1063/1.1712886)
-* Dahlen, F. A., & Tromp, J. (1998). *Theoretical Global Seismology*. Princeton University Press.
-* Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T., & Laskar, J. (2025). Tides on lava worlds: application to close-in exoplanets and the early Earth-Moon system. *The Astrophysical Journal*, 979(2), 133. [doi:10.3847/1538-4357/ad9b93](https://doi.org/10.3847/1538-4357/ad9b93)
-* Gassmann, F. (1951). Über die Elastizität poröser Medien. *Vierteljahrsschrift der Naturforschenden Gesellschaft in Zürich*, 96, 1-23.
-* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
-* Hill, R. (1952). The elastic behaviour of a crystalline aggregate. *Proceedings of the Physical Society A*, 65(5), 349-354. [doi:10.1088/0370-1298/65/5/307](https://doi.org/10.1088/0370-1298/65/5/307)
-* Hough, S. S. (1898). On the application of harmonic analysis to the dynamical theory of the tides. Part II. On the general integration of Laplace's dynamical equations. *Philosophical Transactions of the Royal Society A*, 191, 139-185. [doi:10.1098/rsta.1898.0005](https://doi.org/10.1098/rsta.1898.0005)
-* Kervazo, M., Tobie, G., Choblet, G., Dumoulin, C., & Běhounková, M. (2021). Solid tides in Io's partially molten interior: contribution of bulk dissipation. *Astronomy & Astrophysics*, 650, A72. [doi:10.1051/0004-6361/202039433](https://doi.org/10.1051/0004-6361/202039433)
-* Korenaga, J. (2025). Tidal dissipation within Earth's solidifying magma ocean: I. Effects of inertia and lunar orbital eccentricity. *Icarus*, 442, 116756. [doi:10.1016/j.icarus.2025.116756](https://doi.org/10.1016/j.icarus.2025.116756)
-* Liao, Y., Nimmo, F., & Neufeld, J. A. (2020). Heat production and tidally driven fluid flow in the permeable core of Enceladus. *Journal of Geophysical Research: Planets*, 125(9), e2019JE006209. [doi:10.1029/2019JE006209](https://doi.org/10.1029/2019JE006209)
-* Longuet-Higgins, M. S. (1968). The eigenfunctions of Laplace's tidal equations over a sphere. *Philosophical Transactions of the Royal Society A*, 262(1132), 511-607. [doi:10.1098/rsta.1968.0003](https://doi.org/10.1098/rsta.1968.0003)
-* Love, A. E. H. (1911). *Some Problems of Geodynamics*. Cambridge University Press.
-* Ogilvie, G. I. (2009). Tidal dissipation in rotating fluid bodies: a simplified model. *Monthly Notices of the Royal Astronomical Society*, 396(2), 794-806. [doi:10.1111/j.1365-2966.2009.14814.x](https://doi.org/10.1111/j.1365-2966.2009.14814.x)
-* Ogilvie, G. I. (2013). Tides in rotating barotropic fluid bodies: the contribution of inertial waves and the role of internal structure. *Monthly Notices of the Royal Astronomical Society*, 429(1), 613-632. [doi:10.1093/mnras/sts362](https://doi.org/10.1093/mnras/sts362)
-* Peltier, W. R. (1974). The impulse response of a Maxwell Earth. *Reviews of Geophysics and Space Physics*, 12(4), 649-669. [doi:10.1029/RG012i004p00649](https://doi.org/10.1029/RG012i004p00649)
-* Rovira-Navarro, M., Rieutord, M., Gerkema, T., Maas, L. R. M., van der Wal, W., & Vermeersen, B. (2019). Do tidally-generated inertial waves heat the subsurface oceans of Europa and Enceladus? *Icarus*, 321, 126-140. [doi:10.1016/j.icarus.2018.11.010](https://doi.org/10.1016/j.icarus.2018.11.010)
-* Rovira-Navarro, M., Katz, R. F., Liao, Y., van der Wal, W., & Nimmo, F. (2022). The tides of Enceladus' porous core. *Journal of Geophysical Research: Planets*, 127(5), e2021JE007117. [doi:10.1029/2021JE007117](https://doi.org/10.1029/2021JE007117)
-* Sabadini, R., & Vermeersen, B. (2004). *Global Dynamics of the Earth*. Kluwer Academic Publishers. [doi:10.1007/978-94-017-1709-0](https://doi.org/10.1007/978-94-017-1709-0)
-* Saito, M. (1974). Some problems of static deformation of the earth. *Journal of Physics of the Earth*, 22(1), 123-140. [doi:10.4294/jpe1952.22.123](https://doi.org/10.4294/jpe1952.22.123)
-* Takeuchi, H., & Saito, M. (1972). Seismic surface waves. In B. A. Bolt (Ed.), *Methods in Computational Physics*, Vol. 11, 217-295. Academic Press. [doi:10.1016/B978-0-12-460811-5.50010-6](https://doi.org/10.1016/B978-0-12-460811-5.50010-6)
+The sources named in the tree are listed in the [Bibliography](@ref).

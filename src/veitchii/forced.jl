@@ -61,37 +61,50 @@ degrees of `chain` in a rotating body, `rotating_chain`): Love number
 `k`, heating profile `prf` and channel profiles `ch` (4 x layers) per unit volume of the interior layers, scaled so that
 their volume integral is the energy closure times the tidal work -pref(n, σ) Im k, and the acceptance diagnostics
 `closure`, `passive`, `finite`. A zero frequency returns Re k only: the equilibrium tide (`equilibrium_k`, any
-chain) where `relaxes_static(o)`, else the face solve at 1e-14 rad/s.
+chain) where `relaxes_static(o)`, else the face solve at `STATIC_SIGMA` (1e-18 rad/s), the threshold itself, so
+that k is continuous there.
 """
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
-    static = σ < 1e-18
-    ω = static ? 1e-14 : σ
+    static = σ < STATIC_SIGMA
+    ω = static ? STATIC_SIGMA : σ
     # auto fluid pieces: the form of the nearest goal frequency of the grid, checked below where it is algebraic
     vis0 = static ? Float64[] : response_form(String(o.outpath), ω)
     fs = face_spec_at(ω, p, o; nodes = radii, viscous = vis0)
     Nl = length(p.ρ)
+
+    # the static response is the equilibrium tide if the column relaxes at σ = 0
     if static && relaxes_static(o)
         k0 = equilibrium_k(fs.material.p, fs.ρ_core, n; seed = seeded(fs))
         return (k=ComplexF64(k0, 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
                 passive=true, finite=isfinite(k0))
     end
     static && @warn "Veitchii: shear modulus left at zero frequency or a core that is not liquid; the static " *
-                    "response is the face solve at 1e-14 rad/s" maxlog = 1
-    # matrices from a pooled workspace; the solution refers to them, so only the heating and k are used after
+                    "response is the face solve at $STATIC_SIGMA rad/s" maxlog = 1
+
+    # matrices from a pooled workspace. The solution refers to them, so only the heating and k are used after
     w = take_work()
+
+    # solve the column on the grid of the latest call
     c = try
         cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
-        # solved again with the auto pieces whose shear share is above the budget made viscous
+        # for performance fluid-like cells are solved as inviscid, but if the shear (dissipation) share of a 
+        # piece is above the significant threshold, it is promoted to be viscous (if `fluid_class = "auto"`)
         vis = isempty(fs.info.auto) || static ? vis0 :
               union(vis0, viscous_pieces(fs, cc.sol, cc.heating.P_total, o.grid_tol))
+        # if the viscous pieces have changed...
         if length(vis) > length(vis0)
+            # ...update the face specification
             fs = face_spec_at(ω, p, o; nodes = radii, viscous = sort(vis))
+            # solve again
             cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
         end
         cc
+
     finally
         give_work(w)
     end
+
+    # the response and heating per layer and channel, scaled to the tidal work of this forcing
     k = ComplexF64(c.k)
     static || record_peak!(o, σ, chain, k)
     if static
@@ -122,7 +135,7 @@ const GRIDS_LOCK = ReentrantLock()
 const GRID_CHECKS = 3
 
 # highest degree of the rotating chains in the goal of the adapted grid: longer chains give nearly the same grids at
-# several times the cost of the estimate
+# several times the cost of the estimate (Note: dedicated solves can go beyond this value, this only affects the grid adaptation)
 const GRID_NMAX = 6
 
 """
@@ -150,13 +163,14 @@ end
     goal_frequencies(σs, peaks=[]) -> Vector{Float64}
 
 Frequencies of the grid goal: up to five spread over |σs| (log-spaced, one per decade, from the lowest dynamic
-frequency, at most 1 rad/s), and the `peaks` inside that range unless within 2 % of another. Near a resonance Im k
+frequency, at most 1 rad/s), and the `peaks` inside that range unless within 2 % of another; `STATIC_SIGMA`, the
+frequency of the static solve, when no frequency is dynamic. Near a resonance Im k
 changes by the error of the resonance frequency times the quality factor, so a forcing frequency there needs its own
 goal.
 """
 function goal_frequencies(σs, peaks = Float64[])
-    w = sort(unique(abs.(σs[abs.(σs) .>= 1e-18])))
-    isempty(w) && (w = [1e-6])                              # no dynamic frequency: 1e-6 rad/s
+    w = sort(unique(abs.(σs[abs.(σs) .>= STATIC_SIGMA])))
+    isempty(w) && (w = [STATIC_SIGMA])                      # no dynamic frequency: the static solve
     lo = min(w[1], 1.0); hi = clamp(w[end], lo, 1.0)
     nb = hi / lo < 10 ? (hi > lo ? 2 : 1) : clamp(ceil(Int, log10(hi / lo)) + 1, 2, 5)
     band = nb == 1 ? [lo] : collect(exp.(range(log(lo), log(hi), length = nb)))
@@ -199,7 +213,8 @@ singular_points(fs) = vcat(inviscid_knots(fs), [z.r0 for z in inviscid_zeros(fs)
 
 Node radii for this call: the grid adapted to `o.grid_tol` for the degree-2 response (`adapt_nodes`, goals |k|, Im k and
 the total heating) of the chains `o.grid_chains` at the frequencies of `goal_frequencies`: up to five spread over |σs|
-and the peaks of |Im k| of the latest call of the output folder (`PEAKS`). With `o.grid_edges` the interior layer edges
+and the peaks of |Im k| of the latest call of the output folder (`PEAKS`); with static modes only, `STATIC_SIGMA`
+without rotation, or no grid for a column that relaxes (`relaxes_static`). With `o.grid_edges` the interior layer edges
 stay nodes; without, a cell across an edge is split by its heating densities (`layer_heating`). The profile knots inside
 inviscid pieces are always nodes, and so are the zeros of N² inside them (`singular_points`). The
 first call of an output folder runs three passes from a coarse grid (`coarse_start`), the first two without rotation;
@@ -225,6 +240,10 @@ function column_grid(p, o, σs)
     # auto fluid pieces: the viscous ones per goal frequency, promoted pass by pass (`promote_forms!`)
     forms = Dict{Float64,Vector{Float64}}()
     mk(ω; viscous = ()) = face_spec_at(ω, p, o; viscous = viscous)
+    # static modes only: the equilibrium tide of a relaxing column uses no grid (not kept), any other column is solved
+    # at STATIC_SIGMA without rotation
+    static = all(s -> abs(s) < STATIC_SIGMA, σs)
+    static && relaxes_static(o) && return coarse_start(mk(STATIC_SIGMA).pieces)
     # the layer edges stay nodes if the user asks (the inviscid knots and zeros of N² always do, `adapt_nodes`)
     keep = o.grid_edges ? Float64.(p.r[2:end-1]) : Float64[]
     # adapt the grid to the band of frequencies, with three passes for a new folder and one pass from the previous grid;
@@ -233,7 +252,8 @@ function column_grid(p, o, σs)
                                                        keep = keep, chains = chains, cell_rule = o.cell_rule,
                                                        checks = checks, forms = forms)
     first_grid() = first(adapt(coarse_start(mk(band[1]).pieces), 2, (nothing,), 0))
-    t = @elapsed (radii, _, err) = adapt(prev === nothing ? first_grid() : prev, 1, o.grid_chains, GRID_CHECKS)
+    t = @elapsed (radii, _, err) = adapt(prev === nothing ? first_grid() : prev, 1, static ? (nothing,) : o.grid_chains,
+                                         GRID_CHECKS)
     lock(() -> (GRIDS[key] = radii), GRIDS_LOCK)
     lock(() -> (FORMS[key] = Dict(ω => get(forms, ω, Float64[]) for ω in band)), FORMS_LOCK)
     @info @sprintf("Veitchii grid: %d nodes (tolerance %.0e, estimated error %.1e, %d frequencies, %s) in %.2f s",

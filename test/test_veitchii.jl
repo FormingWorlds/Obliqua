@@ -1016,7 +1016,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
             @test isfinite(inv) && abs(inv) < 1e-300
         end
         # whole solves on the test stack at low frequency: a liquid core is solved as "inertial-liquid" where that is
-        # finite (the default route), and that tends to the static liquid core (forced interface route) as σ -> 0
+        # finite (the default route), and that tends to the static liquid core (core_route = :static) as σ -> 0
         rel = Float64[]
         for σ in (1e-5, 3e-6)
             s = stack_inputs(σ)
@@ -1024,7 +1024,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
                               s.μ_core, s.κ_core; merge(face_kw(3000, 30000), (porosity_thresh = 1.0,))...)
             @test fs.core == "liquid"
             ki = FC.face_solve(fs, 2; cell_rule = :simpson).k
-            ks = FC.face_solve(fs, 2; cell_rule = :simpson, core_route = :interface).k
+            ks = FC.face_solve(fs, 2; cell_rule = :simpson, core_route = :static).k
             @test isfinite(ki)
             push!(rel, abs(ki - ks) / abs(ks))
         end
@@ -1046,13 +1046,17 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
                           fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * rc^3 * ρi, ρi, ComplexF64(0.0),
                           ComplexF64(1e20); σ_R = 1e-5, dr_min = 250, dr_max = 200000, core = "liquid",
                           porosity_thresh = 1.0, visc_fluid = 1e8)
+        sc = fs.scales; rC = fs.grid.r[1]; Y6 = [1, 2, 4, 5, 3, 6]
         for n in (2, 12, 20, 30)
-            B, info = FC.face_core_rows(fs, fs.σ / fs.scales.ω0, n, fs.grid.types[1]; core_route = :interface)
-            @test size(B, 1) == 3
-            Js = info.J ./ transpose(norm.(eachcol(info.J)))
-            @test opnorm(FC.left_null_rows(info.J) * Js) < 1e-12
+            B, core = FC.face_core_rows(fs, fs.σ / sc.ω0, n, fs.grid.types[1]; core_route = :static)
+            @test size(B, 1) == 3 && core == "liquid"
+            gC = Gc_face() * fs.material.p.m_core / rC^2
+            Ic = CMNF.get_Ic(fs.σ / sc.ω0, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0,
+                             fs.κ_core / sc.μ0, "liquid", n; G0 = sc.G0, Y = Y6)
+            Ics = Ic ./ transpose(norm.(eachcol(Ic)))
+            @test opnorm(B * Ics) < 1e-12
             # the unscaled null space loses the rank from degree 20 on (the failure this guards against)
-            @test size(nullspace(permutedims(info.J)), 2) == (n >= 20 ? 4 : 3)
+            @test size(nullspace(permutedims(Ic)), 2) == (n >= 20 ? 4 : 3)
         end
         # block rows that are not square raise instead of writing out of bounds
         ch = FC.Chain(2)
@@ -1080,18 +1084,18 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         reg = ComplexF64[1, 0.5, 0, 0, 2, 3]; bes = ComplexF64[0.3, 0.1, 0.2, 0, 1, -1]
         slip = ComplexF64[0, 1, 0, 0, 0, 0]
         good = hcat(reg, bes, slip)
-        B, info = FC.core_solution_rows(fl, good, :inviscid, :ic; inertial = true)
-        @test size(B, 1) == 2 && info === nothing && opnorm(B * good[[1, 3, 4, 6], 1:2]) < 1e-12
-        B3, _ = FC.core_solution_rows(fl, good, :solid, :ic; inertial = true)
+        B = FC.core_solution_rows(fl, good, :inviscid; inertial = true)
+        @test size(B, 1) == 2 && opnorm(B * good[[1, 3, 4, 6], 1:2]) < 1e-12
+        B3 = FC.core_solution_rows(fl, good, :solid; inertial = true)
         @test size(B3, 1) == 3 && opnorm(B3 * good) < 1e-12
         under = hcat(reg, zeros(ComplexF64, 6), slip)
         par = hcat(reg, 1e3 .* reg, slip)
         for Ic in (under, par)
-            @test FC.core_solution_rows(fl, Ic, :inviscid, :ic; inertial = true) === nothing
+            @test FC.core_solution_rows(fl, Ic, :inviscid; inertial = true) === nothing
         end
-        @test FC.core_solution_rows(fl, par, :solid, :ic; inertial = true) === nothing
-        @test FC.core_solution_rows(fl, par, :mush, :ic; inertial = true) === nothing
-        @test_throws ErrorException FC.core_solution_rows(fl, par, :solid, :ic)
+        @test FC.core_solution_rows(fl, par, :solid; inertial = true) === nothing
+        @test FC.core_solution_rows(fl, par, :mush; inertial = true) === nothing
+        @test_throws ErrorException FC.core_solution_rows(fl, par, :solid)
         @test FC.left_null_rows(par; strict = false) === nothing
         @test size(FC.left_null_rows(good; strict = false), 1) == 3
         # the test stack at 1e-9 rad/s: the Bessel column, normalised before its cast to Float64, keeps the inertial
@@ -1102,18 +1106,18 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         ωs = fs.σ / fs.scales.ω0; t1 = fs.grid.types[1]
         @test t1 === :solid && fs.core == "liquid"
         for n in (40, 52)
-            Bi, ii = FC.face_core_rows(fs, ωs, n, t1)
-            @test size(Bi, 1) == 3 && ii === nothing
+            Bi, ci = FC.face_core_rows(fs, ωs, n, t1)
+            @test size(Bi, 1) == 3 && ci == "inertial-liquid"
         end
         ka = FC.face_solve(fs, 52; cell_rule = :slaved).k
-        kf = FC.face_solve(fs, 52; cell_rule = :slaved, core_route = :interface).k
+        kf = FC.face_solve(fs, 52; cell_rule = :slaved, core_route = :static).k
         @test abs(ka - kf) < 1e-12 * abs(kf)
         # at 1e-12 rad/s the Bessel functions raise an AmosException (argument beyond their Float64 range): the static
-        # core (interface rows); any other error of the inertial core is raised (degree -1 has no double factorial)
+        # core; any other error of the inertial core is raised (degree -1 has no double factorial)
         fl = stack(1e-12)
-        Bs, is = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1)
-        Bf, _ = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1; core_route = :interface)
-        @test size(Bs, 1) == 3 && is !== nothing
+        Bs, cs = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1)
+        Bf, _ = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1; core_route = :static)
+        @test size(Bs, 1) == 3 && cs == "liquid"
         @test Bs ≈ Bf rtol = 1e-14
         @test_throws ErrorException FC.face_core_rows(fs, ωs, -1, t1)
     end
@@ -1209,7 +1213,8 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         @test length(g) == 5 && g[1] ≈ 1e-7 && g[end] ≈ 1e-3 && g[3] ≈ 1e-5
         gp = FC.goal_frequencies(σs, [5e-5, 1.01e-5, 5e-3])
         @test length(gp) == 6 && any(≈(5e-5), gp) && !any(≈(1.01e-5), gp) && maximum(gp) ≈ 1e-3
-        @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6] && FC.goal_frequencies([0.0]) ≈ [1e-6]
+        @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6]
+        @test FC.goal_frequencies([0.0]) == [Obliqua.constants.STATIC_SIGMA]
         # down to the lowest dynamic frequency, with no fixed lower limit
         @test FC.goal_frequencies([1e-14, 1e-10]) ≈ exp10.(-14:-10) && FC.goal_frequencies([3e-15]) ≈ [3e-15]
         # each call records, per kind of chain, the frequency of the largest |Im k|; options without an output folder
@@ -1591,7 +1596,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
               for σ in (1e-12, 1e-13, 1e-15)]
         @test dk[1] < 5e-5 && dk[2] < 2e-6 && dk[3] < 2e-7 && dk[1] > 10 * dk[2] > 10 * dk[3]
         # forced_response at σ = 0: the equilibrium tide where the column relaxes over a liquid core, else the face
-        # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.605, the centre-node column 0.604 on constant
+        # solve at STATIC_SIGMA with a warning (an elastic mantle: k 0.605, the centre-node column 0.604 on constant
         # layers, against 1.03)
         p = (r = s.r, ρ = s.ρ, η = s.η, ϕ = s.ϕ, K = s.k, κl = s.κl, m_core = s.m_core, ρ_core = s.ρ_core, R = s.r[end],
              dv = 4π / 3 .* (s.r[2:end] .^ 3 .- s.r[1:end-1] .^ 3))
@@ -1606,7 +1611,7 @@ split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i],
         oel = merge(o, (moduli = ω -> mods(ω; μ = μel),))
         osc = merge(o, (kw = merge(o.kw, (core = "solid",)),))
         @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
-        rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
+        rf = @test_logs (:warn, r"face solve at 1.0e-18") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
         @test 0.58 < real(rf.k) < 0.63 && imag(rf.k) == 0 && all(iszero, rf.prf)
         # a dynamic response records its |Im k| for the grid of the next call of its output folder, the static one not
         key = "veitchii_forced_peak"; delete!(FC.PEAKS, key); op = merge(o, (outpath = key,))

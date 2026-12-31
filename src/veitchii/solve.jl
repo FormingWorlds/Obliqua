@@ -85,14 +85,15 @@ function face_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::Abstract
 end
 
 """
-    face_core_rows(fs, ωs, n, t1; core_route=:auto) -> (B, core_info)
+    face_core_rows(fs, ωs, n, t1; core_route=:auto) -> (B, core)
 
 Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's I_C (with the free pore pressure
-column for a mush on the core), or the interface with the 4 x 2 static liquid core (`liquid_core_rows`). A liquid core
-is solved as "inertial-liquid" wherever that solution is finite and of full rank, as in fluid1d_relax; otherwise the
-static liquid core is used: where the Bessel functions raise an `AmosException`, their argument beyond the Float64
-range (below about 1e-11 rad/s at degree 20 and 1e-12 rad/s at degree 2 in the test stack), or where the columns of
-the inertial solution have lost rank. Any other error of the inertial solution is raised. A seed sphere
+column for a mush on the core), and the core solution `core` they come from. A liquid core is solved as
+"inertial-liquid" wherever that solution is finite and of full rank, as in fluid1d_relax (`core_route = :static`
+skips it); otherwise the static "liquid" core is used, whose slip column leaves V free and whose Y is zero: where
+the Bessel functions raise an `AmosException`, their argument beyond the Float64 range (below about 1e-11 rad/s at
+degree 20 and 1e-12 rad/s at degree 2 in the test stack), or where the columns of the inertial solution have lost
+rank. Any other error of the inertial solution is raised. A seed sphere
 (`seed_core`) is solved the same way, at zero frequency without `inertial_terms`.
 """
 function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = :auto)
@@ -105,7 +106,7 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
     gC = G * fs.material.p.m_core / rC^2
     args = (ωs, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0, fs.κ_core / sc.μ0)
     # liquid core: the inertial solution where finite and of full rank (it tends to the static one as ω -> 0)
-    if fs.core == "liquid" && core_route !== :interface
+    if fs.core == "liquid" && core_route !== :static
         Ic6 = try
             get_Ic(args..., "inertial-liquid", n; G0 = sc.G0, Y = Y6)
         catch e
@@ -113,21 +114,21 @@ function face_core_rows(fs, ωs::Real, n::Int, t1::Symbol; core_route::Symbol = 
             nothing
         end
         if Ic6 !== nothing && all(isfinite, Ic6)
-            rows = core_solution_rows(fs, Ic6, t1, :ic; inertial = true)
-            rows === nothing || return rows
+            B = core_solution_rows(fs, Ic6, t1; inertial = true)
+            B === nothing || return B, "inertial-liquid"
         end
     end
     Ic6 = get_Ic(args..., fs.core, n; G0 = sc.G0, Y = Y6)
-    return core_solution_rows(fs, Ic6, t1, core_route === :auto ? (fs.core == "liquid" ? :interface : :ic) : core_route)
+    return core_solution_rows(fs, Ic6, t1), fs.core
 end
 
 """
-    core_solution_rows(fs, Ic6, t1, route; inertial=false) -> (B, core_info) or nothing
+    core_solution_rows(fs, Ic6, t1; inertial=false) -> B or nothing
 
 Rows of the core solutions Ic6 under a first node of class t1 (`face_core_rows`). With `inertial` (the inertial
 liquid core), `nothing` where those solutions have lost rank, instead of an error.
 """
-function core_solution_rows(fs, Ic6, t1::Symbol, route::Symbol; inertial::Bool = false)
+function core_solution_rows(fs, Ic6, t1::Symbol; inertial::Bool = false)
     if t1 === :inviscid
         # inviscid fluid on the core: U, Phi, X, Psi continuous with the core solutions (their slip column has none of
         # these), and on a solid core no shear traction at its surface (Y = 0)
@@ -135,17 +136,9 @@ function core_solution_rows(fs, Ic6, t1::Symbol, route::Symbol; inertial::Bool =
         cols = [c for c in 1:size(Ic6, 2) if !iszero(Ic6[kp, c])]
         # the inertial liquid core: its regular and Bessel columns
         inertial && length(cols) != 2 && return nothing
-        if fs.core == "liquid"
-            B = left_null_rows(Ic6[kp, cols]; strict = !inertial)
-            return B === nothing ? nothing : (B, nothing)
-        end
+        fs.core == "liquid" && return left_null_rows(Ic6[kp, cols]; strict = !inertial)
         I4 = Matrix{ComplexF64}(I, 4, 4)
-        return left_null_rows(vcat(Ic6[kp, cols], Ic6[[5], cols])) * vcat(I4, zeros(ComplexF64, 1, 4)), nothing
-    end
-    if route === :interface
-        check_arg(fs.core == "liquid", "face_solve: core_route = :interface needs a static liquid core")
-        info = liquid_core_rows(Ic6, t1)
-        return info.B, info
+        return left_null_rows(vcat(Ic6[kp, cols], Ic6[[5], cols])) * vcat(I4, zeros(ComplexF64, 1, 4))
     end
     Ic = Ic6
     # mush on the core: I_C in the 8 slots plus a free pore pressure column
@@ -153,8 +146,7 @@ function core_solution_rows(fs, Ic6, t1::Symbol, route::Symbol; inertial::Bool =
         Ic = zeros(ComplexF64, 8, 3); Ic[[SU, SV, SΦ, SX, SY, SΨ], :] .= Ic6
         Ic = hcat(Ic, unit8(SP))
     end
-    B = left_null_rows(Ic; strict = !inertial)
-    return B === nothing ? nothing : (B, nothing)
+    return left_null_rows(Ic; strict = !inertial)
 end
 
 # add the seconds since t0 (time_ns) to timer[key]; no-op without a timer (component benchmarks, bench/components)
@@ -228,12 +220,13 @@ function face_gap_rows(fs, A::Vector, n; cell_rule::Symbol = :trapezoid, timer =
 end
 
 """
-    face_boundary_rows(fs, n; core_route=:auto) -> (B1, core_info, Bt, bt)
+    face_boundary_rows(fs, n; core_route=:auto) -> (B1, core, Bt, bt)
 
 Stage 3 of `face_solve`: core rows on node 1 (`face_core_rows`) and surface rows on node N: X = Y = 0,
 Psi = (2l+1)/R for a forced degree l (0 otherwise), and W = 0 for a porous surface node. For a chain (`n` a `Chain`)
 the rows of every degree, block by block, and T = 0 at both ends for every toroidal block (at the bottom of a solid
-seed its regular solution, `seed_toroidal_row`); `core_info` is then the vector of the per-degree infos.
+seed its regular solution, `seed_toroidal_row`); `core`, the core solution of `face_core_rows`, is then a vector per
+degree.
 """
 function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     fg = fs.grid; sc = fs.scales
@@ -244,15 +237,15 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     slN = node_slots(t[N]); MN = length(slN)
     loc(s) = findfirst(==(s), slN)
     rowsN = [s for s in (SX, SY, SΨ, SR) if s in slN]          # surface conditions present on node N
-    Bs = Matrix{ComplexF64}[]; infos = Any[]; Bts = Matrix{ComplexF64}[]; bts = Vector{ComplexF64}[]
+    Bs = Matrix{ComplexF64}[]; cores = String[]; Bts = Matrix{ComplexF64}[]; bts = Vector{ComplexF64}[]
     for l in ch.degrees
-        B1, core_info = face_core_rows(fs, fs.σ / sc.ω0, l, t[1]; core_route = core_route)
+        B1, core = face_core_rows(fs, fs.σ / sc.ω0, l, t[1]; core_route = core_route)
         Bt = zeros(ComplexF64, MN ÷ 2, MN); bt = zeros(ComplexF64, MN ÷ 2)
         # X = Y = 0, Psi = (2l+1)/R for a forced degree, W = 0 on a mush (rows in physical units)
         put!(row, s) = (Bt[row, loc(s)] = Sd[std_of[s]])
         foreach(j -> put!(j, rowsN[j]), eachindex(rowsN))
         l in ch.forced && (bt[findfirst(==(SΨ), rowsN)] = (2l + 1) / fg.r[N])
-        push!(Bs, B1); push!(infos, core_info); push!(Bts, Bt); push!(bts, bt)
+        push!(Bs, B1); push!(cores, core); push!(Bts, Bt); push!(bts, bt)
     end
     # toroidal blocks: no traction on the mantle side of the core and at the surface (W free), the regular solution
     # on a solid seed (`seed_toroidal_row`); an inviscid end node has no toroidal state
@@ -267,8 +260,8 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto)
     v1, vN = point_vars(t[1], fs.mat[1], ch, sc), point_vars(t[N], fs.mat[N], ch, sc)
     v1.nb > 0 && (B1 = stored_rows!(v1, copy(B1)))
     vN.nb > 0 && (Btop = stored_rows!(vN, copy(Btop)))
-    single(ch) && return B1, infos[1], Btop, bts[1]
-    return B1, infos, Btop, reduce(vcat, bts)
+    single(ch) && return B1, cores[1], Btop, bts[1]
+    return B1, cores, Btop, reduce(vcat, bts)
 end
 
 # rows of the interface link of gap i on the stored node states (an inviscid node stores D in the slot of X)
@@ -369,7 +362,7 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Sym
                     degrees = nothing, forced = nothing, chain = nothing, timer = nothing,
                     work = nothing, kwargs...)
     check_option("face_solve", "cell_rule", cell_rule, (:trapezoid, :simpson, :slaved))
-    check_option("face_solve", "core_route", core_route, (:auto, :ic, :interface))
+    check_option("face_solve", "core_route", core_route, (:auto, :static))
     ch = chain !== nothing ? chain : degrees === nothing ? Chain(n) : Chain(degrees, forced === nothing ? [n] : forced)
     fg = fs.grid; N = length(fg.r)
     t0 = time_ns()
@@ -383,7 +376,7 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Sym
                                                         kwargs...)
     end
     t0 = time_ns()
-    B1, core_info, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
+    B1, _, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route)
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     ew = pivot_work(work, N, Mmax)

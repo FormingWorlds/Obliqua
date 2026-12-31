@@ -54,7 +54,9 @@ const FLUID_MODULES = ("none", "fluid0d", "fluid1d", "fluid1d-relax", "veitchii"
 const RELAX_1D   = ("solid1d-relax", "solid1d-mush-relax", "solid1d-equil-relax")
 const REQ_SHOOT  = needs_model("solid1d", "solid1d-mush")
 const REQ_GRID   = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax", "veitchii")  # the shooting models at zero frequency
-const REQ_CORE   = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax", "veitchii")
+# Veitchii reads `core` only on a core: with core_props = "mantle" it starts on a seed sphere of the first node's class
+const REQ_CORE   = Required(ctx -> any(in(ctx.models), ("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax")) ||
+                                    ("veitchii" in ctx.models && ctx.core_props != "mantle"))
 const REQ_INERT  = needs_model("solid1d", "solid1d-mush", "solid1d-relax", "solid1d-mush-relax", "fluid1d-relax", "veitchii")
 const REQ_SCALES = needs_model("solid1d", "solid1d-mush", RELAX_1D..., "fluid1d-relax")
 const REQ_SHELL  = needs_model("solid1d-relax", "solid1d-mush-relax")
@@ -158,7 +160,6 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "n_max",           12,          nothing,       "",           "veitchii",                          "Highest degree coupled by the Coriolis force, or auto (per frequency, 12 to 60)"),
     ConfigKey(SEC_VE,  "fluid_class",     "auto",      FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous), inviscid (no shear stress) or auto (inviscid where the shear stress is below 0.1 grid_tol, per piece)"),
     ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid, inviscid or auto"),
-    ConfigKey(SEC_VE,  "seed",            false,       BOOLS,         "",           "veitchii",                          "Start on a seed sphere at the first layer boundary (a core-resolved profile) instead of the core"),
     ConfigKey(SEC_VE,  "coriolis_off",    Any[],       nothing,       "",           "veitchii",                          "Regions without the Coriolis force: surface_fluid, buried_fluid, mush, solid"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
@@ -172,6 +173,7 @@ const REPLACED_KEYS = Dict(
     "$SEC_OB.visc_sus" => "; replaced by the interface from solid to mush in [[$SEC_OB.interfaces]]",
     "$SEC_OB.visc_lus" => "; replaced by the interface from mush to fluid in [[$SEC_OB.interfaces]]",
     "$SEC_OB.visc_s"   => "; no longer needed",
+    "$SEC_VE.seed"     => "; Veitchii starts on the seed sphere with `$SEC_SO.core_props = \"mantle\"`",
 )
 
 const CONFIG_INDEX = Dict((k.section, k.name) => k for k in CONFIG_KEYS)
@@ -383,7 +385,7 @@ function veitchii_config(ve, n)
     n_max = cor === :none ? 0 : auto ? last(Veitchii.RUNGS) : Int(nm)
     return (profile = Symbol(ve("profile")), grid_tol = Float64(ve("grid_tol")), grid_edges = true_if_true(ve("grid_edges")),
             coriolis = cor, n_max = n_max, auto_length = cor !== :none && auto, fluid_class = Symbol(ve("fluid_class")),
-            buried_class = Symbol(ve("buried_class")), seed = true_if_true(ve("seed")),
+            buried_class = Symbol(ve("buried_class")),
             coriolis_off = coriolis_off_config(ve("coriolis_off")))
 end
 

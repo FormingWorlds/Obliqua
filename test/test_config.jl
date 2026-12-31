@@ -212,15 +212,17 @@ using Obliqua
             @test_throws ArgumentError Obliqua.read_config(cfg)
             o["veitchii"][key] = "inviscid"
         end
-        # seed sphere: off by default, a boolean
-        @test c.veitchii.seed === false
-        o["veitchii"]["seed"] = true
-        @test Obliqua.read_config(cfg).veitchii.seed === true
-        for bad in ("yes", 2)                     # (1 == true in Julia, so 1 passes as true)
-            o["veitchii"]["seed"] = bad
-            @test_throws ArgumentError Obliqua.read_config(cfg)
-        end
-        delete!(o["veitchii"], "seed")
+        # Veitchii needs `core` with core_props = "core", not with "mantle" (the seed sphere), which solid1d still needs
+        core, props = pop!(o["solid"], "core"), o["solid"]["core_props"]
+        nocore() = (e = try Obliqua.read_config(cfg); nothing catch x; x end;
+                    e isa ArgumentError && occursin("orbit.obliqua.solid.core`", e.msg))
+        o["solid"]["core_props"] = "core"
+        @test nocore()
+        o["solid"]["core_props"] = "mantle"
+        @test Obliqua.read_config(cfg).core === nothing
+        o["module_solid"] = "solid1d"
+        @test nocore()
+        o["module_solid"] = "veitchii"; o["solid"]["core"] = core; o["solid"]["core_props"] = props
         # Coriolis per region: region labels, none by default
         @test Obliqua.read_config(cfg).veitchii.coriolis_off == Symbol[]
         o["veitchii"]["coriolis_off"] = ["buried_fluid", "solid", "buried_fluid"]

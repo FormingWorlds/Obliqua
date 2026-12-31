@@ -90,8 +90,8 @@ U_i z_i = -Y_i z_{i+1}, the other rows (as many as the lower rows of gap i) act 
 These are the candidate pivot rows of a band LU with partial pivoting of the whole system, so the sweep is as stable
 as that. The back substitution solves with the stored U_i: forming
 R_i = -U_i^-1 Y_i and z_i = R_i z_{i+1} instead loses digits as R_i grows towards low frequency (entries up to about
-5e18 at 1e-9 rad/s), which broke the energy closure of rotating chains in the Paper I states from 1e-7 rad/s down for
-m = 1 and below about 3e-9 rad/s for m = 2. Pivoting within each block row only (the recursion of the header) is
+5e18 at 1e-9 rad/s), which broke the energy closure of rotating chains in the van Dijk et al. (2026) states from
+1e-7 rad/s down for m = 1 and below about 3e-9 rad/s for m = 2. Pivoting within each block row only (the recursion of the header) is
 not stable in a stiff piece: in a buried viscous fluid at 1e-10 rad/s (η = 0.01 Pa s, drag 1e-5 s^-1) its node states
 grew past 1e300 towards the centre and overflowed.
 """

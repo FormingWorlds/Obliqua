@@ -11,10 +11,18 @@
 #     through the node and stage values (`fluid_cell_heating`), since y' = A y would divide the tiny Y by mu;
 #   - slaved cells (`slaved_cell_heating`) and decoupled end cells (`decoupled_cell_heating`, slaved.jl): Simpson's
 #     rule on the state rebuilt from the slaving map, plus the end layer in closed form;
-#   - fitted group cells, the tests' reference rule (`fitted_cell_heating`, test/veitchii_fitted.jl): Simpson's rule
-#     on the slow part reconstructed from the slow coordinates, plus the layer of each group in closed form.
 # The rules built on Simpson's rule also store their densities (`T` of `cell_heating`), so that a cell across a layer
 # face is split by integrating them up to the face (`layer_heating`).
+
+"""
+    darcy_y9(k, ω, ϕ, ηl, r, ρl, g, y1, y5, y7, y8)
+
+Tangential displacement of the melt relative to the matrix, y9, from the tangential component of Darcy's law, with
+y8 = R the radial relative displacement: y9 = i k / (ω ϕ ηl r) (ρl g y1 - ρl y5 + ρl g y8 + y7). The same law as
+`common.darcy_w9` in the flux variables (w9 = ϕ y9, W = ϕ R).
+"""
+darcy_y9(k, ω, ϕ, ηl, r, ρl, g, y1, y5, y7, y8) =
+    1im * k / (ω * ϕ * ηl * r) * (ρl * g * y1 - ρl * y5 + ρl * g * y8 + y7)
 
 """
     point_densities(mt, r, n, ω, y, yp, porous) -> (shear, bulk, darcy, drag)

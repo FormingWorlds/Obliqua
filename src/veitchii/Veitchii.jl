@@ -1,15 +1,13 @@
 # Veitchii: tidal response of the whole interior (solid, mush and fluid layers from the core to the surface) in one
 # radial column on face nodes, for a forcing of degree n at frequency σ. Not for direct execution.
 #
-# The column is the relaxation problem of fluid1d_relax (Paper I) on a different discretisation: nodes on the cell
-# faces with the class boundaries located exactly, slaved cells in the mush and fluid runs (the fast compaction and drag
-# shear modes eliminated per cell), and a grid adapted to a tolerance on Im k and the heating. One call returns the
-# Love number and the heating per layer and channel (shear, bulk, Darcy, drag); run_tides combines calls over the
+# The column is the relaxation problem of fluid1d_relax (van Dijk et al. 2026) on a different discretisation: nodes on
+# the cell faces with the class boundaries located exactly, slaved cells in the mush and fluid runs (the fast compaction
+# and drag shear modes eliminated per cell), and a grid adapted to a tolerance on Im k and the heating. One call returns
+# the Love number and the heating per layer and channel (shear, bulk, Darcy, drag); run_tides combines calls over the
 # tidal spectrum (driver.jl, segments.jl).
 #
 # Files:
-#   equations.jl  static liquid core rows, small block solver (slots and face conditions: ../column.jl; argument
-#                 checks and tidal work: ../helper.jl)
 #   material.jl   interior profile at any radius, class pieces (fluid, mush, solid), material at a point
 #   grid.jl       face grid of the pieces
 #   cells.jl      cell equations (trapezoid, Hermite-Simpson), scales, interface links
@@ -46,7 +44,6 @@ module Veitchii
 
     export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
 
-    include("equations.jl")
     include("material.jl")
     include("grid.jl")
     include("vars.jl")

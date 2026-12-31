@@ -2,7 +2,7 @@
 CollapsedDocStrings = true
 ```
 
-### Reference (3)
+### Reference (8)
 
 # Whole column - Veitchii
 
@@ -52,7 +52,7 @@ discretised and how the spectrum is evaluated:
 - **Threads.** The frequencies of a table run on the Julia threads (`julia -t N`); the result does not depend on the
   number of threads.
 
-## Use
+### Use
 
 Assign Veitchii to every phase:
 
@@ -78,21 +78,22 @@ Keys of `[orbit.obliqua.veitchii]` (all optional):
 | `n_max` | `12` | Highest degree coupled by the Coriolis force, at least every degree in `n`, or `"auto"` (see [Chain length](@ref)). |
 | `fluid_class` | `"auto"` | Surface-connected fluid: `"fluid"` (viscous), `"inviscid"` (no shear stress, see [Inviscid fluid](@ref)) or `"auto"` (inviscid, and viscous per piece where its shear stress matters, see [Fluid form per piece](@ref)). |
 | `buried_class` | `"off"` | Fluid-like regions not connected to the surface (under a lid, between solids, a liquid core in the column): `"off"` (classed as mush or solid), `"fluid"`, `"inviscid"` or `"auto"` (see [Classes and drag](@ref)). |
-| `seed` | `false` | Start on a seed sphere at the first layer boundary of a core-resolved profile instead of on the core (see [Seed sphere](@ref)). |
 | `coriolis_off` | `[]` | Regions without the Coriolis force: `"surface_fluid"`, `"buried_fluid"`, `"mush"`, `"solid"` (see [Coriolis per region](@ref)). |
 
 The frequency tables are on by default (`tables = "auto"`); their keys `tables`, `table_rtol_k`, `table_rtol_h`,
 `table_dx0` and `table_prior` are in `[orbit.obliqua]`. Veitchii also reads `material_mu`, `material_k`, `alpha`,
-`visc_l`, the solid keys `core`, `inertial_terms` and `porosity_thresh`, and the fluid keys `sigma_R`, `drag_law`,
-`visc_fluid`, `fluid_criterion`, `slip` and `pores`. Its grid does not depend on `dr_min` and `dr_max` (see Adapted
-grid). With `seed = true` the keys `core` and `core_props` and the core values of `[struct]` are not used.
+`visc_l`, the solid keys `core`, `core_props`, `inertial_terms` and `porosity_thresh`, and the fluid keys `sigma_R`,
+`drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`. Its grid does not depend on `dr_min` and `dr_max`
+(see Adapted grid). With `core_props = "mantle"` it starts on a seed sphere, and `core` and the core values of
+`[struct]` are not used.
 
-## Seed sphere
+### Seed sphere
 
-By default the column starts at the first layer boundary r_C on an analytic homogeneous core of `core` (`liquid`,
-`solid`, `inertial`), with the mass and moduli of `core_props` and `[struct]`. A profile that resolves the core
-(inner and outer core as layers) instead starts near the centre: with `seed = true` the first boundary r0 is the
-radius of a seed sphere, the profile continued to the centre as a uniform sphere of the first node's material.
+With `core_props = "core"` the column starts at the first layer boundary r_C on an analytic homogeneous core of
+`core` (`liquid`, `solid`, `inertial`), with the mass and moduli of `[struct]`. With `core_props = "mantle"` the core
+takes the properties of the lowest layer: the first boundary r0 is the radius of a seed sphere, the profile
+continued to the centre as a uniform sphere of the first node's material. This suits a profile that resolves the
+core (inner and outer core as layers) and starts near the centre.
 
 - **Mass**: m0 = 4/3 π r0^3 ρ(r0), the density of the profile at r0, so the enclosed mass, gravity and potential are
   those of the resolved density (the profile is flat below the first layer centre).
@@ -116,7 +117,7 @@ r0 must be positive, and the regular solutions (r0/R)^(l+2) must stay above 1e-2
 liquid outer core, mantle) agrees to 5e-13 without rotation; with rotation the resolved liquid outer core adds its own
 Coriolis response (1e-5 to 5e-5 in k of that body), which the analytic core leaves out.
 
-## Rotation
+### Rotation
 
 With `coriolis = "full"` the momentum equation carries the Coriolis force 2 i σ ρ Ω ẑ × u of the spin Ω (`axial`), on
 the whole mixture (the relative melt flow of a mush feels no Coriolis force). At fixed order m the force couples the
@@ -135,7 +136,7 @@ shear and drag channels.
 Cost per solve on the test stack of the unit tests (1000 m grid, slaved rule), against 0.013 s for the degree alone:
 0.15 s at `n_max = 6`, 0.66 s at 12, 2.6 s at 20. In that stack (2Ω/σ = 20) Im k changes by 2e-5 from `n_max = 8` to 12.
 
-### Coriolis per region
+#### Coriolis per region
 
 `coriolis_off` lists regions without the force, for instance `["buried_fluid"]` for a liquid core in the column whose
 inertial waves the chain cannot resolve. The labels follow the classes (see [Classes and drag](@ref)):
@@ -148,7 +149,7 @@ off is an approximation, not a limit of the equations. Without the key every pie
 `cor_classes` of a chain (`Veitchii.rotating_chain`) restricts the force to node classes instead; a node feels the
 force where both allow it.
 
-### Chain length
+#### Chain length
 
 How many degrees a chain needs depends on the forcing frequency. Above the inertial range the Coriolis coupling is weak
 and the chain converges within a few degrees; in the inertial band σ < 2Ω the forced flow reaches high degrees, and
@@ -175,10 +176,10 @@ row with the estimate below a tenth of the tolerance; a rung that has to climb b
 for ten calls. A solve that fails at a longer chain ends the climb (or the final solve) at the rung below, with a
 warning.
 
-On three snapshots of a Paper I run (fluid, mush and thin-ocean states, drag 1e-5 s^-1, real spin and a 5 h day),
-chain length 12 is within 8.3e-5 of the longest converged chain in Im k at σ ≤ σ_R / 10 and within 5.7e-6 at
-σ ≥ 1.2 × 2Ω. On the inviscid fluid shell of the unit tests (spin 0.2 Ωd, drag 0.04 Ω) the fast class holds too
-(1.4e-7), but at σ_R / 30 chain length 12 is 20 % off: there the slow class climbs.
+On three snapshots of the Earth-Moon run of [van Dijk et al. (2026)](@ref Bibliography) (fluid, mush and thin-ocean
+states, drag 1e-5 s^-1, real spin and a 5 h day), chain length 12 is within 8.3e-5 of the longest converged chain in
+Im k at σ ≤ σ_R / 10 and within 5.7e-6 at σ ≥ 1.2 × 2Ω. On the inviscid fluid shell of the unit tests (spin 0.2 Ωd,
+drag 0.04 Ω) the fast class holds too (1.4e-7), but at σ_R / 30 chain length 12 is 20 % off: there the slow class climbs.
 
 With the production tables, on the same three snapshots under six forcing spectra (eccentricity 0 to 0.9, real spin
 and a 5 h day), `"auto"` keeps the five sums within 5.8e-4 of chain length 60 with tight tables, against up to 2.2e-2
@@ -191,7 +192,7 @@ differ from a fixed 60 by at most 2.3e-3, the size of the scatter a fixed 60 sho
 those states: from 60 to 120 the main mode changes Im k by 4.2e-3 at 2 yr and 3.8e-4 at 4307 yr (inviscid class,
 refined grid), and the estimate, taken against the rung below, warns only at 4307 yr.
 
-## Static response
+### Static response
 
 At σ = 0 a relaxing rheology (Maxwell, Andrade, Burgers, Sundberg-Cooper) keeps no shear modulus, and a column over a
 liquid core is a fluid in hydrostatic equilibrium. Its Love number is then the equilibrium tide of the density profile
@@ -199,10 +200,11 @@ liquid core is a fluid in hydrostatic equilibrium. Its Love number is then the e
 of the profile in about 0.4 ms. It depends on the density alone, at any compressibility, and the face solve tends to it
 as σ → 0. On a seed sphere the integration starts at the first layer centre, with the regular solution of the uniform
 sphere below it, whatever the class of the first node. A column that keeps a shear modulus at σ = 0 (`elastic`,
-`voigt`, `none`) or has a core that is not liquid (without a seed) is solved at 1e-14 rad/s instead, with a warning.
-Static modes return Re k only.
+`voigt`, `none`) or has a core that is not liquid (without a seed) is solved at 1e-18 rad/s instead, with a warning:
+the frequency below which a mode counts as static (`STATIC_SIGMA`), so that k is continuous there. Its grid is adapted
+at that frequency when every mode of the call is static. Static modes return Re k only.
 
-## Classes and drag
+### Classes and drag
 
 The class of a piece of the column follows from statements on the profile at its midpoint:
 
@@ -229,7 +231,7 @@ functions (in the test stack below about 1e-11 rad/s from degree 20 on and at 1e
 its columns have lost rank. The columns are normalised before their cast to Float64: cast first, the Bessel column
 underflowed to zero from degree 49 on at 1e-9 rad/s.
 
-## Inviscid fluid
+### Inviscid fluid
 
 With `fluid_class = "inviscid"` the surface-connected fluid, and with `buried_class = "inviscid"` a fluid-like region
 below a solid (a liquid core in the column, a basal magma ocean), is solved without shear stress (μ = 0). Y = 0 in
@@ -306,7 +308,7 @@ is that of the widest of the K branches (the squared eigenvalues of A22 about th
 the degree alone. On the molten column the bridge changes Im k
 by at most 1.5e-6 against fully resolved grids.
 
-## Fluid form per piece
+### Fluid form per piece
 
 With `fluid_class = "auto"` (the default), and with `buried_class = "auto"`, every fluid piece is solved in the
 inviscid form unless its shear stress would change the response by more than `MODEL_SHARE = 0.1` of `grid_tol`; such
@@ -353,7 +355,7 @@ is solved on a grid that was not adapted to that piece. Where every piece stays 
 those of `fluid_class = "inviscid"`: in the molten test column with its own melt viscosity, 84 and 327 nodes at 1e-4
 and 1e-12 rad/s, against 419 at 1e-4 rad/s with `"fluid"`, where Im k is within 1.6e-5 of the viscous solution.
 
-## Accuracy and cost
+### Accuracy and cost
 
 Relative error in Im k of the mode (2, 2, 1) of the test interiors, against Veitchii at `grid_tol = 1e-6` with the
 same profile:
@@ -369,14 +371,14 @@ every layer face to the nearest face of its grid. Its error is therefore first o
 With the layer faces moved to the same grid faces, Veitchii `layers` and fluid1d-relax agree to 1e-7. The two profiles
 differ by 1e-3 to 6e-2 on these interiors, more than either discretisation.
 
-On four snapshots of a Paper I run (fluid, thin ocean, mush and solid states), Veitchii `layers` and fluid1d-relax with
-`n_sub = 1` agree to 1.1e-4 in Im k2 and in the tidal power, at 0.08 to 1.1 s against 3.8 to 4.0 s per call. The run
-itself used `n_sub = 10`, a staircase interpolated between the layers, which changes Im k2 by up to 1.7e-2 against
-`n_sub = 1`.
+On four snapshots of the Earth-Moon run of van Dijk et al. (2026) (fluid, thin ocean, mush and solid states), Veitchii
+`layers` and fluid1d-relax with `n_sub = 1` agree to 1.1e-4 in Im k2 and in the tidal power, at 0.08 to 1.1 s against
+3.8 to 4.0 s per call. The run itself used `n_sub = 10`, a staircase interpolated between the layers, which changes Im
+k2 by up to 1.7e-2 against `n_sub = 1`.
 
 The first call in a Julia session includes about 45 s of compilation.
 
-## Stability devices
+### Stability devices
 
 Every device of the solver that is not the plain discretisation of the equations, with its level (L0 formulation,
 L1 reduction, L2 where a reduction is used, L3 discretisation and error control, L4 elimination, L5 guards) and the
@@ -422,27 +424,33 @@ the cells it is used for (against the grid with its cells cut in four), wherever
 the heating: the face flux on full cells at 1e-6 and 1e-7 rad/s (2 to 10 times closer), Simpson's rule on slaved cells
 from 1e-9 rad/s down (60 to 2000 times closer), where the flux of a slaved node is a small difference of large terms.
 
-## Limits
+### Limits
 
 - With rotation, the grid is adapted to chains up to degree 6, not to the full chains up to `n_max`.
 - With `n_max = "auto"`, weak damping (drag ≤ 1e-6 s^-1, or an inviscid ocean over a rigid core) leaves the inertial
   band unconverged at 60; the chain stops there with a warning. The heating profile is not part of the estimate, and in
   a thick ocean it converges more slowly than Im k.
-- In the fully molten state at 2 yr of the Paper I run (drag 1e-5 s^-1) the chain needs about 100 for 1e-3 in Im k of
-  the main mode; `"auto"` stops at 60 there without a warning.
+- In the fully molten state at 2 yr of the van Dijk et al. (2026) run (drag 1e-5 s^-1) the chain needs about 100 for
+  1e-3 in Im k of the main mode; `"auto"` stops at 60 there without a warning.
 - Rotating chains of order m = 1 (in a coplanar orbit only degree 3 forces them) close the energy and converge with the
-  grid as those of m = 2 on the Paper I states. Forced at degree 3 they carry the spheroidal degree 1, and in the
-  inertial band their Im k differs from the response without rotation by up to 500 times; this has not been checked
+  grid as those of m = 2 on the van Dijk et al. (2026) states. Forced at degree 3 they carry the spheroidal degree 1,
+  and in the inertial band their Im k differs from the response without rotation by up to 500 times. The peak lies near
+  Ω/3, the frequency of the l = 2, m = 1 r-mode, for one sense of the spin: 107 times on the molten column and 322 times
+  on a mush state, within about 10 % without degree 1 and within 1e-4 in chains of 12 to 30. It has not been checked
   against an independent calculation.
+- Degree 1 has no centre-of-mass condition. The drag, which acts against the rotating frame, and a core or seed
+  without the Coriolis force give the column a net degree-1 momentum: up to 7e-2 of its gross momentum on the molten
+  column and 0.75 on a mush state (1e-4 on the molten column without drag). Moved to the centre-of-mass frame, Im k
+  of degree 3 changes by at most 1e-3, except near σ = 2Ω: 20 % at 1.95 Ω on the mush state.
 - With rotation, the toroidal flow of a mush carries no relative melt flow, the n = 0 radial system of m = 0 is left
   out, and a solid core takes no toroidal traction (T = 0 at the core-mantle boundary; a solid seed sphere takes its
   regular toroidal solution).
 - In chains of many degrees the slaving maps of a mush converge slowly at low frequency (the reduced matrix has a slow
-  mode of size about √L / σ). At `n_max = 20` no mush node of the Paper I mush column is slaved at 1e-6 to 1e-8 rad/s,
-  and none of the stiff test stack below 1e-7 rad/s. The compaction layers are then Hermite-Simpson cells, whose
-  heating closure falls with the grid (with the runs full, 5e-4 on the production grid of a Paper I mush state at 1e-9
-  rad/s, 9e-6 on a grid twice as fine).
-  Near-synchronous spin reaches these frequencies (σ = 2(Ω − n) for the (2, 2) tide).
+  mode of size about √L / σ). At `n_max = 20` no mush node of the van Dijk et al. (2026) mush column is slaved at 1e-6
+  to 1e-8 rad/s, and none of the stiff test stack below 1e-7 rad/s. The compaction layers are then Hermite-Simpson
+  cells, whose heating closure falls with the grid (with the runs full, 5e-4 on the production grid of a van Dijk et al.
+  (2026) mush state at 1e-9 rad/s, 9e-6 on a grid twice as fine). Near-synchronous spin reaches these frequencies
+  (σ = 2(Ω − n) for the (2, 2) tide).
 - The grid is adapted down to the lowest dynamic forcing frequency (`goal_frequencies`), since the boundary layers thin
   as the frequency falls: on a grid adapted at 1e-12 rad/s, Im k at 1e-14 rad/s is 2.2 % off for the molten state
   (`core_prem_molten.json`) and 3.5 % off for the solid one. A layer whose shear pair is not slaved and whose effective
@@ -483,7 +491,7 @@ from 1e-9 rad/s down (60 to 2000 times closer), where the flux of a slaved node 
   response then depends on the face conditions: under a 5e10 Pa lid, a welded ocean (`buried_class = "off"`) and a
   free-slip one differ by up to 9e-5 in Re k at K = 5e10 Pa, and by 1e-9 at K = 1e16 Pa.
 
-## Function Documentation
+### Function Documentation
 
 ```@autodocs
 Modules = [Obliqua.Veitchii]
