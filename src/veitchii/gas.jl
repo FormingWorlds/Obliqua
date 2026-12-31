@@ -69,6 +69,14 @@ function hermite(x, y, d, t)
 end
 (f::Pchip)(t::Real) = hermite(f.x, f.y, f.d, t)
 
+# derivative of the interpolant at t (of the cubic Hermite on t's interval)
+function pchip_slope(f::Pchip, t::Real)
+    x, y, d = f.x, f.y, f.d
+    j = clamp(searchsortedlast(x, t), 1, length(x) - 1)
+    h = x[j+1] - x[j]; s = (t - x[j]) / h
+    return 6s * (1 - s) * (y[j+1] - y[j]) / h + (1 - s) * (1 - 3s) * d[j] + s * (3s - 2) * d[j+1]
+end
+
 """
     GasProfile
 
@@ -158,15 +166,17 @@ end
 """
     gas_background(gp, x) -> NamedTuple
 
-Background at x: radius, T, Rs, Γ1, ∇, net gravity a, the part δ = a' + 2a/r of its gradient not from the mass
-below (-3c), pressure, density and scale height H = Rs T / a.
+Background at x: radius, T, Rs, Γ1, ∇ of the gas law, ∇RT = dln(Rs T)/dlnp of the profile's T and Rs (so that
+dρ/dr = (ρ / H)(∇RT - 1)), net gravity a, the part δ = a' + 2a/r of its gradient not from the mass below (-3c),
+pressure, density and scale height H = Rs T / a.
 """
 function gas_background(gp::GasProfile, x::Real)
     T = gp.T(x); Rs = gp.Rs(x)
     r = gas_radius(gp, x)
     a = gp.GM / r^2 - gp.cent * r
     p0 = gp.p_s * exp(-x)
-    return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = gp.∇(x), a = a, δ = -3gp.cent, p0 = p0,
+    ∇RT = -(pchip_slope(gp.T, x) / T + pchip_slope(gp.Rs, x) / Rs)
+    return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = gp.∇(x), ∇RT = ∇RT, a = a, δ = -3gp.cent, p0 = p0,
             ρ = p0 / (Rs * T), H = Rs * T / a)
 end
 
@@ -187,6 +197,18 @@ function gas_law(b, σ::Real, σ_C::Real, law::Symbol)
 end
 
 """
+    gas_buoyancy(b, σ, σ_C) -> ComplexF64
+
+Buoyancy Q_b = ρ' + ρ (ρ a + S_U) / K_eff [kg m^-4] of background point `b` (`gas_background`) at forcing frequency
+σ and cooling rate σ_C, the same for both laws of `gas_law`, in the form without cancellation:
+Q_b = (ρ / H) [iσ (∇RT - ∇_ad) + σ_C (∇RT - ∇)] / (iσ + σ_C), ∇_ad = 1 - 1/Γ1. At σ << σ_C the terms of the sum
+nearly cancel, and Q_b tends to (ρ / H)(∇RT - ∇), a buoyancy from any difference between ∇ of the law and ∇RT of
+the profile, plus a part of order σ / σ_C.
+"""
+gas_buoyancy(b, σ::Real, σ_C::Real) =
+    b.ρ / b.H * (1im * σ * (b.∇RT - (b.Γ1 - 1) / b.Γ1) + σ_C * (b.∇RT - b.∇)) / (1im * σ + σ_C)
+
+"""
     GasColumn
 
 The gas of a column: its profile, the cooling rate σ_C(x) [s^-1], the drag rates on the tangential (σ_R) and the
@@ -205,7 +227,8 @@ end
     GasAt
 
 Material of a gas point: the inviscid material (`base`: density, net gravity, K_eff, drag), the source S_U of the
-divergence row, δ of the radial momentum row (`gas_background`) and S_J of the heating (`gas_law`).
+divergence row, δ of the radial momentum row (`gas_background`), S_J of the heating (`gas_law`) and the buoyancy Q
+(`gas_buoyancy`).
 """
 struct GasAt
     base::MaterialAt
@@ -217,13 +240,14 @@ struct GasAt
     SU::ComplexF64
     δ::Float64
     SJ::ComplexF64
+    Q::ComplexF64
 end
 
 function gas_at_x(gc::GasColumn, x::Real, σ::Real; extra_cooling::Real = 0.0)
-    b = gas_background(gc.profile, x)
-    K, SU, SJ = gas_law(b, σ, gc.σ_C(x) + extra_cooling, gc.law)
+    b = gas_background(gc.profile, x); σC = gc.σ_C(x) + extra_cooling
+    K, SU, SJ = gas_law(b, σ, σC, gc.law)
     base = MaterialAt(b.ρ, b.a, 0.0im, K, K, 0.0im, 0.0, 0.0, 0.0, 0.0, 0.0, gc.σ_R, gc.σ_Rr)
-    return GasAt(base, b.ρ, b.a, K, gc.σ_R, gc.σ_Rr, SU, b.δ, SJ)
+    return GasAt(base, b.ρ, b.a, K, gc.σ_R, gc.σ_Rr, SU, b.δ, SJ, gas_buoyancy(b, σ, σC))
 end
 gas_at(gc::GasColumn, r::Real, σ::Real) = gas_at_x(gc, gas_x(gc.profile, r), σ)
 
@@ -255,6 +279,37 @@ function node_matrix!(X::AbstractMatrix, mt::GasAt, r::Real, cls::Symbol, ωs::R
     M = size(A, 1)
     X[1:M, 1:M] .= A
     return X
+end
+
+"""
+    gas_dparts(mt::GasAt, r, ωs, ch, sc; inertial_terms) -> (A, E)
+    gas_dparts!(S, mt::GasAt, r, ωs, ch, sc; inertial_terms) -> (A, E)
+
+Motion matrix A of a gas point in the cell variables of the inviscid class, (U, Phi, D, Psi~) per spheroidal degree
+(D = a U - ρ Phi - X with a = ρ g, Psi~ = Psi + 4πGρ U), with the density slope of the gas profile, and the map E
+from (U, Phi, D, Psi) to the tangential motion. It is `inviscid_parts!` of the inviscid material with K_eff, with
+S_U / K_eff in the U row and the buoyancy written from Q_b (`gas_buoyancy`), so that no entry is a difference of
+large terms: Q_b (g U - Phi) + ρ S_U / K_eff Phi in the D row, 4πG Q_b U in the Psi~ row. The D row also takes
+-4πGρ² U: the node matrix on (U, Phi, X, Psi) assumes g' = 4πGρ - 2g/r + δ, while a(r) leaves out the mass of
+the gas. `gas_dparts!` writes into the scratch `S` (`InviscidScratch`).
+"""
+gas_dparts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool) =
+    gas_dparts!(InviscidScratch(ch; cells = false), mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
+function gas_dparts!(S::InviscidScratch, mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
+    P = inviscid_parts!(S, mt.base, r, ωs, ch, sc; inertial_terms = inertial_terms)
+    A = P.A
+    ρ, a, c = inviscid_coeffs(mt.base, sc); g = a / ρ; G4 = 4π * (G / sc.G0)
+    s = sc.R0 * mt.SU / mt.Ks; Qb = sc.R0 * mt.Q / sc.ρ0
+    rad = ρ * ((inertial_terms ? ωs^2 : 0.0) - 1im * ωs * mt.σRr / sc.ω0)
+    for b in 1:nblocks(ch)
+        u, p, d, ps = 4b - 3, 4b - 2, 4b - 1, 4b
+        # S.P holds the Coriolis force on the tangential motion that inviscid_parts! added to A
+        A[u, u] += s
+        A[d, u] = g * Qb - c * ρ + rad + S.P[d, u]
+        A[d, p] = ρ * s - Qb
+        A[ps, u] = G4 * Qb
+    end
+    return P
 end
 
 # the inviscid scratch is not used for a gas node; it stores its physical state (no change of variables, `vars.jl`)

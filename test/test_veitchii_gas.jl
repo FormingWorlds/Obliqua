@@ -149,6 +149,90 @@ reldiff(a, b) = abs(a - b) / abs(b)
         @test abs(D[3, 1]) > 5e-4 * abs(Ar[3, 1])
     end
 
+    @testset "gas node in the dynamic pressure variables" begin
+        # profile with a variable gas constant and a law ∇ of 0.7 times the profile's dlnT/dlnp, so that the profile
+        # slope ∇RT = dln(Rs T)/dlnp has a part from Rs and differs from ∇
+        x = collect(range(0, 40, length = 8001)); T = 200 .+ 100 .* exp.(-x ./ 2)
+        Rs = 287 .* (1 .+ 0.3 .* exp.(-x ./ 3)); nT = 50 .* exp.(-x ./ 2) ./ T
+        gp = GF.gas_profile(1e5 .* exp.(-x), T; Rs = Rs, Γ1 = 1.4, nabla = 0.7 .* nT, R = R_G, GM = GM_G, cent = 1.9e-7)
+        σL = 1.2185e-4; σC = 0.1σL
+        # slope of the interpolant against a central difference, and ∇RT against the exact dlnT/dlnp + dlnRs/dlnp
+        # (measured 2e-7: the interpolant on levels 0.005 apart); a wrong sign or no Rs term is off by 0.3 or more
+        for t in (0.5025, 3.3025)
+            d = 1e-6
+            @test reldiff(GF.pchip_slope(gp.T, t), (gp.T(t + d) - gp.T(t - d)) / (2d)) < 1e-8
+            nRT = 50exp(-t / 2) / (200 + 100exp(-t / 2)) + 28.7exp(-t / 3) / (287 * (1 + 0.3exp(-t / 3)))
+            @test reldiff(GF.gas_background(gp, t).∇RT, nRT) < 1e-6
+            @test reldiff(50exp(-t / 2) / (200 + 100exp(-t / 2)), nRT) > 0.3
+        end
+        # Q_b against the plain sum ρ' + ρ (ρ a + S_U) / K_eff in 256-bit arithmetic from the Float64 p0, Rs, T and a
+        # (ρ and H formed in that arithmetic, so that ρ a H = p0 holds), both laws (measured 6e-16); on the isothermal
+        # Earth-like gas at 1e-14 rad/s that sum from the Float64 background and K_eff (`gas_law`) is off by 8e-10
+        function plain(b, σ, law, F)
+            bb = map(v -> v isa Real ? F(v) : v, b); s = F(σ); c = F(σC)
+            bb = merge(bb, (ρ = bb.p0 / (bb.Rs * bb.T), H = bb.Rs * bb.T / bb.a))
+            den = im * s + (law === :fixed_p ? bb.Γ1 * (1 - bb.∇) : bb.Γ1) * c
+            K = bb.Γ1 * bb.p0 * (im * s + c) / den
+            SU = law === :fixed_p ? zero(den) : bb.Γ1 * bb.p0 * c * (-bb.∇ / bb.H) / den
+            return bb.ρ / bb.H * (bb.∇RT - 1) + bb.ρ * (bb.ρ * bb.a + SU) / K
+        end
+        gpe, _ = gas_case(:earth)
+        setprecision(BigFloat, 256) do
+            for (g, xx) in ((gp, 0.5), (gp, 3.3), (gpe, 2.0)), law in (:fixed_p, :eulerian), σ in (σL, 1e-9, 1e-14)
+                b = GF.gas_background(g, xx); Qp = plain(b, σ, law, big)
+                @test Float64(abs(GF.gas_buoyancy(b, σ, σC) - Qp) / abs(Qp)) < 2e-15
+            end
+            b = GF.gas_background(gpe, 2.0); K, SU, _ = GF.gas_law(b, 1e-14, σC, :fixed_p)
+            @test Float64(abs(b.ρ / b.H * (b.∇RT - 1) + b.ρ * (b.ρ * b.a + SU) / K - plain(b, 1e-14, :fixed_p, big)) /
+                          abs(plain(b, 1e-14, :fixed_p, big))) > 1e-10
+            # with the law's ∇ in place of ∇RT (a profile taken to be consistent with its law) Q_b is off by 5 %
+            b = GF.gas_background(gp, 0.5); bw = merge(b, (∇RT = b.∇,))
+            @test Float64(abs(GF.gas_buoyancy(bw, 1e-9, σC) - plain(b, 1e-9, :fixed_p, big)) /
+                          abs(plain(b, 1e-9, :fixed_p, big))) > 1e-2
+        end
+        # the D-form against the exact change of variables of the gas node, w' = (T A + T') T^-1 w with
+        # w = (U, Phi, D, Psi~), D = a U - ρ Phi - X, Psi~ = Psi + 4πGρ U, the profile's ρ' (a fourth-order
+        # difference within one level gap) and a' = ρ' a + ρ (-2GM / r^3 - c); both laws, one degree and a rotating
+        # chain with the full Coriolis force (measured 1.3e-12, the error of the difference)
+        function dvars_ref(mt, b, σ, ch, sc; poisson = false)
+            A = GF.node_matrix(mt, b.r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
+            f(t) = GF.gas_background(gp, t).ρ; δ = 2e-4; xx = b.x
+            ρp = (-f(xx + 2δ) + 8f(xx + δ) - 8f(xx - δ) + f(xx - 2δ)) / (12δ) / b.H
+            gpr = poisson ? 4π * G * b.ρ - 2 * b.a / b.r + b.δ : -2 * gp.GM / b.r^3 - gp.cent
+            ρn, an, cn = b.ρ / sc.ρ0, b.ρ * b.a / (sc.ρ0 * sc.g0), 4π * (G / sc.G0) * b.ρ / sc.ρ0
+            ρpn = sc.R0 * ρp / sc.ρ0; apn = sc.R0 * (ρp * b.a + b.ρ * gpr) / (sc.ρ0 * sc.g0)
+            M = size(A, 1); Tm = Matrix{ComplexF64}(I, M, M); Tp = zeros(ComplexF64, M, M)
+            for o in 0:4:M-4
+                Tm[o+3, o+1:o+3] .= (an, -ρn, -1); Tm[o+4, o+1] = cn
+                Tp[o+3, o+1:o+2] .= (apn, -ρpn); Tp[o+4, o+1] = 4π * (G / sc.G0) * ρpn
+            end
+            return (Tm * A + Tp) / Tm
+        end
+        σ = 0.5σL; b = GF.gas_background(gp, 0.5025)
+        for law in (:fixed_p, :eulerian), ch in (GF.Chain(2), GF.rotating_chain(2, 2, 6; Ω = 0.4σL, full = true))
+            fs = GF.with_gas(stiff_interior(σ), gp; σ_C = σC, σ_R = 0.05σL, σ_Rr = 0.05σL, law = law, per_H = 5)
+            sc = fs.scales; mt = GF.gas_at_x(fs.gas, b.x, σ)
+            Ad = GF.gas_dparts(mt, b.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
+            Ar = dvars_ref(mt, b, σ, ch, sc); big_ = abs.(Ar) .> 1e-13 * maximum(abs, Ar)
+            @test maximum(abs.(Ad[big_] .- Ar[big_]) ./ abs.(Ar[big_])) < 1e-10
+            @test maximum(abs, Ad[.!big_]) < 1e-13 * maximum(abs, Ar)
+            # a self-gravitating background (the mass of the gas in a(r)) moves the D row by 8.7e-6 here
+            @test reldiff(Ad[3, 1], dvars_ref(mt, b, σ, ch, sc; poisson = true)[3, 1]) > 1e-6
+        end
+        # at 1e-14 rad/s the entries of order B = n(n+1) / (r² ρ s*) (1e18 here) multiply D alone; the gas node on
+        # (U, Phi, X, Psi) has entries of 4e13 to 2e14 in the U and Phi columns, which the buoyancy frame cancels
+        σ = 1e-14; σLe = 1.2185e-4
+        for ch in (GF.Chain(2), GF.rotating_chain(2, 2, 6; Ω = 7.27e-5, full = true))
+            fs = GF.with_gas(stiff_interior(σ), gpe; σ_C = 0.1σLe, σ_R = 0.05σLe, σ_Rr = 0.05σLe, per_H = 5)
+            sc = fs.scales; be = GF.gas_background(gpe, 2.0); mt = GF.gas_at_x(fs.gas, 2.0, σ)
+            Ad = GF.gas_dparts(mt, be.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
+            Ay = GF.node_matrix(mt, be.r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
+            notD = [mod1(j, 4) != 3 for j in axes(Ad, 2)]
+            @test maximum(abs, Ad) > 1e17 && maximum(abs, Ad[:, notD]) < 1e3
+            @test maximum(abs, Ay[:, notD]) > 1e13
+        end
+    end
+
     @testset "gas column against the prototype" begin
         # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g). The prototype's radius comes from
         # a trapezoidal sum over the levels; on the smooth column its k_g moves by 1.8e-4 between 2001 and 8001 levels
