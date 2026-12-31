@@ -7,12 +7,13 @@ using Obliqua.constants
 
 # Tests of the gas class of the Veitchii column (src/veitchii/gas.jl): a hydrostatic ideal-gas piece on a rigid
 # ground (a stiff homogeneous interior), against
-#   1. the background: the monotone interpolant (SciPy's PCHIP) and the exact radius of an isothermal column;
+#   1. the background: the monotone interpolant (SciPy's PCHIP), the exact radius of an isothermal column of
+#      negligible mass, the gas mass below r and Poisson's equation for the gravity a(r) that includes it;
 #   2. the gas law: its adiabatic and isothermal limits, the node matrix against the inviscid class (σ_C = 0, no
 #      centrifugal term) and the centrifugal term ρ δ U of the radial momentum row;
-#   3. the Python prototype of the gas column (Paper 3; DOP853 from the top, rtol 1e-11, same equations and boundary
-#      conditions, drag on the radial motion as well) on isothermal (Earth-like, steam-like) and smooth
-#      non-isothermal columns, both relaxation laws: pressure and potential at the ground;
+#   3. the Python prototype of the gas column (Paper 3; self-gravitating background, DOP853 from the top, rtol 1e-11,
+#      same equations and boundary conditions, drag on the radial motion as well) on isothermal (Earth-like,
+#      steam-like) and smooth non-isothermal columns, both relaxation laws: pressure and potential at the ground;
 #   4. fourth-order convergence, the energy balance (dissipation plus the energy through the top equals the tidal
 #      work of the Love number at R), the radiative damping against its own quadrature, the σ -> -σ symmetry and the
 #      static limit k / k_g = 1 + (2n+1) H / R + O((H / R)^2);
@@ -75,20 +76,41 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         @test [f(t) for t in (0.3, 1.7, 2.5, 4.6)] ≈ [0.35775, 1.434, 1.484375, 2.1272] rtol = 1e-14
         # the interpolant stays within the data between a maximum and a minimum (no overshoot)
         @test all(1.4 - 1e-15 <= f(t) <= 1.5 + 1e-15 for t in range(2, 4, length = 41))
-        # isothermal column under GM / r^2: 1/r = 1/R - Rs T x / GM, here 110 km up at x = 15 (H = 7.3 km)
+        # isothermal column of negligible mass (p_s = 1 Pa, 9e-12 of the planet) under GM / r^2:
+        # 1/r = 1/R - Rs T x / GM, here 110 km up at x = 15 (H = 7.3 km)
+        x1 = collect(range(0, 60, length = 601))
+        g1 = GF.gas_profile(exp.(-x1), fill(250.0, 601); Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
         gp, _ = gas_case(:earth)
         for x in (0.05, 7.31, 15.0, 59.9)
-            @test reldiff(GF.gas_radius(gp, x), 1 / (1 / R_G - 287.0 * 250.0 * x / GM_G)) < 1e-12
+            @test reldiff(GF.gas_radius(g1, x), 1 / (1 / R_G - 287.0 * 250.0 * x / GM_G)) < 1e-12
             @test abs(GF.gas_x(gp, GF.gas_radius(gp, x)) - x) < 1e-10
         end
+        # the gas mass below r: m' = 4π r^2 p / a in x against Simpson's rule on the background (measured 4e-15), and
+        # the column mass against the thin-shell estimate 4πR² p_s / g_s (1 + 4H/R) (0.6 % of the 4H/R part)
+        q(t) = (b = GF.gas_background(gp, t); 4π * b.r^2 * b.p0 / b.a)
+        xq = range(0, 15, length = 3001)
+        mq = step(xq) / 3 * (q(xq[1]) + q(xq[end]) + 4sum(q, xq[2:2:end-1]) + 2sum(q, xq[3:2:end-2]))
+        @test reldiff(GF.gas_mass(gp, 15.0), mq) < 1e-10
+        gs0 = GM_G / R_G^2; Hs = 287.0 * 250.0 / gs0
+        @test abs((gp.m[end] / (4π * R_G^2 * 1e5 / gs0) - 1) / (4Hs / R_G) - 1) < 1e-2
         b = GF.gas_background(gp, 15.0)
         @test b.ρ ≈ 1e5 * exp(-15) / (287.0 * 250.0) rtol = 1e-14
-        @test b.H ≈ 287.0 * 250.0 / (GM_G / b.r^2) rtol = 1e-14
+        @test b.H ≈ 287.0 * 250.0 / ((GM_G + G * GF.gas_mass(gp, 15.0)) / b.r^2) rtol = 1e-14
         # the centrifugal term lowers the net gravity, so the column is taller: dr/dx = H grows as a falls
         gc, _ = gas_case(:earth; cent = 1.9e-7)
         bc = GF.gas_background(gc, 15.0)
-        @test bc.a ≈ GM_G / bc.r^2 - 1.9e-7 * bc.r rtol = 1e-14
+        @test bc.a ≈ (GM_G + G * GF.gas_mass(gc, 15.0)) / bc.r^2 - 1.9e-7 * bc.r rtol = 1e-14
         @test bc.r > b.r + 1000 && bc.δ ≈ -3 * 1.9e-7
+        # Poisson's equation for the background, which the equations of motion assume: a' = 4πGρ - 2a/r - 3c from
+        # differences of a(x) and r(x) (measured 9e-9 of 2a/r); a(r) without the gas mass misses 4πGρ, at x = 0.05
+        # 1e-2 (steam) and 4e-4 (Earth-like) of 2a/r
+        for (name, cent) in ((:steam, 0.0), (:earth, 1.9e-7)), x in (0.05, 2.03, 7.5)
+            gq, _ = gas_case(name; cent = cent); bq = GF.gas_background(gq, x)
+            d4(f) = (h = 1e-3; (-f(x + 2h) + 8f(x + h) - 8f(x - h) + f(x - 2h)) / (12h))
+            ap = d4(t -> GF.gas_background(gq, t).a) / d4(t -> GF.gas_radius(gq, t))
+            @test abs(ap - (4π * G * bq.ρ - 2bq.a / bq.r - 3cent)) < 1e-7 * 2bq.a / bq.r
+            x == 0.05 && @test 4π * G * bq.ρ > 1e-4 * 2bq.a / bq.r
+        end
     end
 
     @testset "gas law and node matrix" begin
@@ -194,14 +216,14 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
                           abs(plain(b, 1e-9, :fixed_p, big))) > 1e-2
         end
         # the D-form against the exact change of variables of the gas node, w' = (T A + T') T^-1 w with
-        # w = (U, Phi, D, Psi~), D = a U - ρ Phi - X, Psi~ = Psi + 4πGρ U, the profile's ρ' (a fourth-order
-        # difference within one level gap) and a' = ρ' a + ρ (-2GM / r^3 - c); both laws, one degree and a rotating
-        # chain with the full Coriolis force (measured 1.3e-12, the error of the difference)
-        function dvars_ref(mt, b, σ, ch, sc; poisson = false)
+        # w = (U, Phi, D, Psi~), D = a U - ρ Phi - X, Psi~ = Psi + 4πGρ U, the profile's ρ' (a fourth-order difference
+        # within one level gap) and a' = ρ' a + ρ (4πGρ - 2a/r - 3c) of its self-gravitating gravity (the background
+        # testset checks a'); both laws, one degree and a rotating chain with the full Coriolis force (measured 1.3e-12,
+        # the error of the difference)
+        function dvars_ref(mt, b, σ, ch, sc; gpr = 4π * G * b.ρ - 2b.a / b.r + b.δ)
             A = GF.gas_phys_parts(mt, b.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
             f(t) = GF.gas_background(gp, t).ρ; δ = 2e-4; xx = b.x
             ρp = (-f(xx + 2δ) + 8f(xx + δ) - 8f(xx - δ) + f(xx - 2δ)) / (12δ) / b.H
-            gpr = poisson ? 4π * G * b.ρ - 2 * b.a / b.r + b.δ : -2 * gp.GM / b.r^3 - gp.cent
             ρn, an, cn = b.ρ / sc.ρ0, b.ρ * b.a / (sc.ρ0 * sc.g0), 4π * (G / sc.G0) * b.ρ / sc.ρ0
             ρpn = sc.R0 * ρp / sc.ρ0; apn = sc.R0 * (ρp * b.a + b.ρ * gpr) / (sc.ρ0 * sc.g0)
             M = size(A, 1); Tm = Matrix{ComplexF64}(I, M, M); Tp = zeros(ComplexF64, M, M)
@@ -219,8 +241,8 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
             Ar = dvars_ref(mt, b, σ, ch, sc); big_ = abs.(Ar) .> 1e-13 * maximum(abs, Ar)
             @test maximum(abs.(Ad[big_] .- Ar[big_]) ./ abs.(Ar[big_])) < 1e-10
             @test maximum(abs, Ad[.!big_]) < 1e-13 * maximum(abs, Ar)
-            # a self-gravitating background (the mass of the gas in a(r)) moves the D row by 8.7e-6 here
-            @test reldiff(Ad[3, 1], dvars_ref(mt, b, σ, ch, sc; poisson = true)[3, 1]) > 1e-6
+            # the gradient of a background without the gas mass in a(r), a' = -2a/r - 3c, moves the D row by 8.6e-6
+            @test reldiff(Ad[3, 1], dvars_ref(mt, b, σ, ch, sc; gpr = -2b.a / b.r + b.δ)[3, 1]) > 1e-6
         end
         # at 1e-14 rad/s the entries of order B = n(n+1) / (r² ρ s*) (1e18 here) multiply D alone; the gas node on
         # (U, Phi, X, Psi) has entries of 4e13 to 2e14 in the U and Phi columns, which the buoyancy frame cancels
@@ -237,47 +259,47 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
     end
 
     @testset "gas cells at low frequency" begin
-        # Earth-like gas under the heating J(x), σ_C = 0.1 σ_L: k_J at 20 nodes per H against 320, and its change when
-        # the gas nodes move by 1e-12 r. The buoyancy frame on (U, Phi, X, Psi) with the slope of each cell's quadratic
-        # was off by 4.2e-2 (1.2e-9 rad/s) and 0.97 (1e-12 rad/s), and moved by 9.2e-2 at 1e-12 rad/s; measured 7.4e-6
-        # and 2.0e-6 off, 2e-10 and 1.7e-9 moved.
+        # Earth-like gas under the heating J(x): k_J at 20 nodes per H against 320 and its largest change when the gas
+        # nodes move by 1e-12 r; Im k_J (2.3e-5 σ / 1.2e-9 rad/s of |k_J|) is lost to rounding below about 1e-11 rad/s,
+        # so at 1e-14 rad/s only Re k_J. Measured 7.4e-6 off, 1.4e-10, 3.5e-8 and (Re) 1.3e-13 moved; the buoyancy frame
+        # on (U, Phi, X, Psi) was 4.2e-2, 0.67 and 0.90 off and moved by 5.4e-6, 1.6e-2 and (Re) 0.77.
         gp, σL = gas_case(:earth)
         J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
         kJ(c) = GF.face_solve(c, 2; degrees = [2], forced = Int[], heating = (J = J,)).ks[1]
-        function moved(c)
+        function moved(c, s)
             fg = c.grid; N = length(fg.r); ig = findfirst(i -> c.pieces[fg.piece[i]].cls === :gas, 1:N)
             xs = collect(range(0.0, 15.0, length = N - ig + 1)); r = copy(fg.r); mat = copy(c.mat)
             for j in 2:length(xs)-1
-                b = GF.gas_background(gp, xs[j]); x = xs[j] + sin(1.7j + 2.3) * cos(0.9j - 1.1) * 1e-12 * b.r / b.H
+                b = GF.gas_background(gp, xs[j]); x = xs[j] + sin(1.7j + 2.3s) * cos(0.9j - 1.1s) * 1e-12 * b.r / b.H
                 r[ig+j-1] = GF.gas_radius(gp, x); mat[ig+j-1] = GF.gas_at_x(c.gas, x, c.σ)
             end
             return merge(c, (grid = GF.FaceGrid(r, fg.piece, fg.types, fg.link), mat = mat))
         end
-        for σ in (1.2185e-9, 1e-12)
-            c20 = gas_column(gp, σ, σL; per_H = 20); k20 = kJ(c20)
-            @test reldiff(k20, kJ(gas_column(gp, σ, σL; per_H = 320))) < 1e-4
-            @test reldiff(kJ(moved(c20)), k20) < 1e-7
+        for σ in (1.2185e-9, 1e-11, 1e-14)
+            c20 = gas_column(gp, σ, σL; per_H = 20); k20 = kJ(c20); k320 = kJ(gas_column(gp, σ, σL; per_H = 320))
+            part = σ < 1e-12 ? real : identity; dk = [part(kJ(moved(c20, s)) - k20) for s in 1:4]
+            @test abs(part(k20 - k320)) / abs(k320) < 1e-4
+            @test maximum(abs, dk) / abs(k20) < (σ < 1e-12 ? 1e-11 : 1e-7)
         end
     end
 
     @testset "gas column against the prototype" begin
-        # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g). The prototype's radius comes from
-        # a trapezoidal sum over the levels; on the smooth column its k_g moves by 1.8e-4 between 2001 and 8001 levels
-        # (a 5 cm shift of the top), so k_g is compared there at the remaining 3e-5. The ratio does not feel it (4e-9).
-        # The smooth profile is a C1 interpolant with knots 0.005 apart: the kinks of its density slope cost the cells
-        # up to 1.6e-7 of the ratio at 20 nodes per H (7e-10 with knots 0.0005 apart), so it is compared at 40 (2e-9).
-        refs = ((:earth, 0.5, :fixed_p, 1.1214998693725384 - 0.39498202824630174im,
-                 0.00017087429127737863 - 6.000159409514807e-5im, 1e-6),
-                (:earth, 1.5, :fixed_p, -0.5426937386106429 - 0.03804070457563437im,
-                 -8.217213129690926e-5 - 5.7868622036785e-6im, 1e-6),
-                (:steam, 1.5, :fixed_p, -0.597967850038113 - 0.03780712611334538im,
-                 -0.002386083665964489 - 0.00015749090834334063im, 1e-6),
-                (:smooth, 0.5, :fixed_p, 1.255417584765186 - 0.2650014228646288im,
-                 0.00015944153229474622 - 3.3554918531328944e-5im, 3e-5),
-                (:smooth, 0.5, :eulerian, 1.266899846418061 - 0.31305283519558785im,
-                 0.0001608949993008313 - 3.963796513128387e-5im, 3e-5),
-                (:smooth, 1.5, :eulerian, -0.4993518942201534 - 0.03096664210850492im,
-                 -6.293022959569239e-5 - 3.92611109953528e-6im, 3e-5))
+        # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g); measured at most 3e-9 on the
+        # ratio and 9e-8 on k_g. The smooth profile is a C1 interpolant with knots 0.005 apart: the kinks of its density
+        # slope cost the cells up to 1.6e-7 of the ratio at 20 nodes per H (7e-10 with knots 0.0005 apart), so it is
+        # compared at 40 (2e-9).
+        refs = ((:earth, 0.5, :fixed_p, 1.1214997576613446 - 0.3949818201045614im,
+                 0.00017087417388128578 - 6.000157447440889e-5im, 1e-6),
+                (:earth, 1.5, :fixed_p, -0.5426937521670678 - 0.038040707581695955im,
+                 -8.217209563865513e-5 - 5.786859753608072e-6im, 1e-6),
+                (:steam, 1.5, :fixed_p, -0.5979703765451487 - 0.03780828270385668im,
+                 -0.0023858157585966433 - 0.0001574752099116587im, 1e-6),
+                (:smooth, 0.5, :fixed_p, 1.2554175235495066 - 0.26500124960456617im,
+                 0.00015944069096507363 - 3.3554885542268906e-5im, 1e-6),
+                (:smooth, 0.5, :eulerian, 1.266899771890143 - 0.3130526545338796im,
+                 0.00016089414552933334 - 3.963794342263582e-5im, 1e-6),
+                (:smooth, 1.5, :eulerian, -0.4993519059934054 - 0.030966644672736385im,
+                 -6.2930969702224e-5 - 3.926109548290738e-6im, 1e-6))
         for (name, f, law, ratio, kg, tk) in refs
             gp, σL = gas_case(name)
             c = gas_column(gp, f * σL, σL; law = law, per_H = name === :smooth ? 40 : 20)
@@ -294,7 +316,7 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         gs, σs = gas_case(:steam)
         c0 = gas_column(gs, 1.5σs, σs; σ_Rr = 0.0)
         @test reldiff(GF.gas_surface(c0, GF.face_solve(c0, 2; cell_rule = :simpson)).ratio,
-                      -0.597967850038113 - 0.03780712611334538im) > 3e-6
+                      -0.5979703765451487 - 0.03780828270385668im) > 3e-6
         # the production rule (slaved, the default) builds the same cells: k agrees to the rounding of k = Phi - 1,
         # relative to the unit forcing (measured 3.4e-15; the two rules order the solid cells' arithmetic apart)
         c = gas_column(gs, 1.5σs, σs)
@@ -306,7 +328,7 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
 
     @testset "convergence, energy, symmetry and the static limit" begin
         gp, σL = gas_case(:earth)
-        ratio = 1.1214998693725384 - 0.39498202824630174im           # prototype, σ = 0.5 σ_L
+        ratio = 1.1214997576613446 - 0.3949818201045614im           # prototype, σ = 0.5 σ_L
         e10, e20 = (reldiff(GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson)).ratio, ratio)
                     for c in (gas_column(gp, 0.5σL, σL; per_H = 10), gas_column(gp, 0.5σL, σL; per_H = 20)))
         @test e10 / e20 > 10                                       # fourth order: 16 (measured 16.1)
@@ -428,20 +450,20 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         # (case, σ / σ_L, law, b_J (nothing: no heating), Q_s [W m^-2], prototype δp_s [Pa], prototype φ (= -Phi) at the
         # ground, prototype U at the ground [m] with a ground flux); no tidal potential. b_J = -1/2: heating per unit
         # mass growing upward, J at the top 1800 J_s
-        refs = ((:earth, 0.5, :fixed_p, 1.0, 0.0, -0.223657015418825 + 0.792548051412803im,
-                 2.437090223509472e-05 - 8.637450488275999e-05im, nothing),
-                (:earth, 1.5, :fixed_p, 1.0, 0.0, 0.017042068954200417 - 0.11825874607631527im,
-                 -1.861771051371892e-06 + 1.293102440130763e-05im, nothing),
-                (:earth, 0.5, :fixed_p, -0.5, 0.0, -0.46758029342007545 + 0.17101968362728107im,
-                 5.0961913239580436e-05 - 1.8619382537174435e-05im, nothing),
-                (:earth, 0.5, :fixed_p, nothing, 1.0, 0.10479857766029198 + 0.7383395223191734im,
-                 -1.142414282244683e-05 - 8.046727757778438e-05im, 0.009018111840606304 - 0.04509055920303148im),
-                (:earth, 1.5, :fixed_p, 1.0, 1.0, 0.032573841812597745 - 0.23068142270841901im,
-                 -3.5584966228580606e-06 + 2.5224015920939823e-05im, 0.0010374818931671082 - 0.015562228397506378im),
-                (:steam, 1.5, :fixed_p, 1.0, 0.0, 0.00042426392259813095 - 0.002970202857461779im,
-                 -4.7549510687212833e-08 + 3.3734630834882435e-07im, nothing),
-                (:smooth, 0.5, :eulerian, 1.0, 0.0, -0.15027294693730517 + 0.6833508419659653im,
-                 1.6375790013273046e-05 - 7.448126998899228e-05im, nothing))
+        refs = ((:earth, 0.5, :fixed_p, 1.0, 0.0, -0.22365690050294543 + 0.792548067447513im,
+                 2.4370893367958375e-5 - 8.637448808583101e-5im, nothing),
+                (:earth, 1.5, :fixed_p, 1.0, 0.0, 0.017042074343467613 - 0.11825878097209902im,
+                 -1.8617706166502528e-6 + 1.293102109068059e-5im, nothing),
+                (:earth, 0.5, :fixed_p, -0.5, 0.0, -0.4675801476895449 + 0.17102003523104628im,
+                 5.0961907916534714e-5 - 1.8619402399954327e-5im, nothing),
+                (:earth, 0.5, :fixed_p, nothing, 1.0, 0.10479836490875521 + 0.7383397752776217im,
+                 -1.1424130276918383e-5 - 8.046726747230457e-5im, 0.009018111840606304 - 0.04509055920303148im),
+                (:earth, 1.5, :fixed_p, 1.0, 1.0, 0.032573855599489 - 0.23068151326206418im,
+                 -3.558496291440908e-6 + 2.5224013036259603e-5im, 0.001037481893167147 - 0.015562228397506516im),
+                (:steam, 1.5, :fixed_p, 1.0, 0.0, 0.00042431297610818016 - 0.002970541673071766im,
+                 -4.75479873098611e-8 + 3.3733345710214816e-7im, nothing),
+                (:smooth, 0.5, :eulerian, 1.0, 0.0, -0.1502728471360839 + 0.6833507995310749im,
+                 1.6375782326458347e-5 - 7.448125111213551e-5im, nothing))
         for (name, f, law, bJ, Q, dp, φ, U) in refs
             gp, σL = gas_case(name); ps = name === :steam ? 2.6e7 : 1e5
             c = gas_column(gp, f * σL, σL; law = law)
@@ -525,21 +547,21 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         c = rot(15.0)
         sol = GF.face_solve(c, 2; cell_rule = :simpson, chain = ch)
         s2, s4 = GF.gas_surface(c, sol; l = 2), GF.gas_surface(c, sol; l = 4)
-        r2 = 1.3298002013860897 - 0.4911220473314397im
+        r2 = 1.3298004215813886 - 0.49112189845993914im
         @test reldiff(s2.ratio, r2) < 1e-7                                              # measured 5e-9
-        @test abs(s4.ratio - (-0.5691255835483723 + 0.35319994041077873im)) / abs(r2) < 1e-7
-        @test reldiff(s2.k_g, 0.00020261527656928457 - 7.467201415181769e-5im) < 1e-6  # the prototype's radius
-        @test reldiff(1.2536381813627908 - 0.6450203485518954im, r2) > 0.1             # the top per degree
+        @test abs(s4.ratio - (-0.569125781003404 + 0.35319982787485327im)) / abs(r2) < 1e-7
+        @test reldiff(s2.k_g, 0.00020261512255359548 - 7.467191675691371e-5im) < 1e-6  # the prototype's radius
+        @test reldiff(1.2536384661236575 - 0.645020175032624im, r2) > 0.1             # the top per degree
         # heating only, J = 0.01 exp(-0.3x) (1 + 0.5 exp(-x)) W/kg on degree 2 (b_J from the profile at the top); the
         # reference's potential and ratio carry the prototype's sign (-Phi, δp / -ρ), turned here
         J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
         chh = GF.Chain(ch.degrees, Int[]; tdeg = ch.tdeg, Ω = ch.Ω, m = ch.m, full = ch.full)
         sh = GF.face_solve(c, 2; cell_rule = :simpson, chain = chh, heating = Dict(2 => (J = J,)))
         h2, h4 = GF.gas_surface(c, sh; l = 2), GF.gas_surface(c, sh; l = 4)
-        rh = 2.359512313286412 + 28.445820081374585im
+        rh = 2.3595112436195396 + 28.445825091372946im
         @test reldiff(h2.ratio, rh) < 1e-7                                              # measured 2e-9
-        @test abs(h4.ratio - (-2.7900111370110903 - 16.536616973317518im)) / abs(rh) < 1e-7
-        @test reldiff(h2.k_g, 0.00035896621741126483 + 0.004323220919421264im) < 1e-6
+        @test abs(h4.ratio - (-2.790010215533906 - 16.536618534435796im)) / abs(rh) < 1e-7
+        @test reldiff(h2.k_g, 0.0003589661310986415 + 0.004323217296610426im) < 1e-6
         # `forced` replaces the forced degrees of a given chain (it was ignored, so the degree-2 tide stayed on):
         # heating alone equals the hand-built unforced chain, no forcing gives no response, and moving the tide to
         # degrees 2 and 4 gives the sum of the two single-degree tides
@@ -576,17 +598,17 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         @test 0.1 < Ft / col.P_tide < 0.5                                               # 0.23
         # the reference with the non-traditional terms (its coefficients checked by quadrature) and the same chain top
         f2, f4 = (GF.gas_surface(c, col.sol; l = l) for l in (2, 4))
-        rf = 1.3373878188773203 - 0.4808897763757186im
+        rf = 1.337388038779464 - 0.4808896398668634im
         @test reldiff(f2.ratio, rf) < 1e-7                                              # measured 5.5e-9
-        @test abs(f4.ratio - (-0.5683009610334857 + 0.34256072053544206im)) / abs(rf) < 1e-7
-        @test reldiff(f2.k_g, 0.00020216746871137836 - 7.248579470045904e-5im) < 1e-6  # measured 1.1e-7
+        @test abs(f4.ratio - (-0.5683011585600753 + 0.3425606180839737im)) / abs(rf) < 1e-7
+        @test reldiff(f2.k_g, 0.00020216741905265678 - 7.248576419249593e-5im) < 1e-6  # measured 1.1e-7
         @test reldiff(r2, rf) > 5e-3                                                    # traditional: 9e-3 away
         # σ = 0.5 σ_L, ν = 1: with z_i = R_i z_{i+1} in the back substitution degree 10 was 18 % off, degree 2 1.3e-6
         σl = 0.5σL
         cl = GF.with_gas(stiff_interior(σl), gp; σ_C = 0.1σL, σ_R = 0.0, σ_Rr = 0.0, x_top = 15.0, per_H = 20)
         soll = GF.face_solve(cl, 2; cell_rule = :simpson, chain = GF.rotating_chain(2, 2, 10; Ω = 0.5σl, full = true))
-        @test reldiff(GF.gas_surface(cl, soll; l = 2).ratio, 1.0729378797684477 - 0.24625859640490194im) < 2e-7
-        @test reldiff(GF.gas_surface(cl, soll; l = 10).ratio, -1.0425375507102908e-5 + 0.00010021100136355672im) < 1e-3
+        @test reldiff(GF.gas_surface(cl, soll; l = 2).ratio, 1.0729376836938262 - 0.2462585043305083im) < 2e-7
+        @test reldiff(GF.gas_surface(cl, soll; l = 10).ratio, -1.0425335031306865e-5 + 0.00010021120116473514im) < 1e-3
         # Ω -> 0: the rows of the single degree (the difference is first order in Ω, 6e-9 at Ω = 1e-12 rad/s)
         s0 = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson, degrees = [2]))
         ch0 = GF.rotating_chain(2, 2, 10; Ω = 1e-15)

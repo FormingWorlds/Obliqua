@@ -9,8 +9,9 @@
 # matrix (`gas_dparts`) carries the density slope of the profile and its buoyancy without cancellation. The cells are
 # Hermite-Simpson cells in (U, Phi, D, Psi~) for every cell rule, not the inviscid slaving.
 # The background is the gas's own hydrostatic profile in x = ln(p_s / p) (`GasProfile`), under the net gravity
-# a(r) = GM / r^2 - c r of the mass below the gas and a mean centrifugal term (AGNI's net acceleration). The gas's
-# own mass enters only through the perturbed potential. With c > 0 the radial momentum row gains ρ δ U, δ = a' + 2a/r.
+# a(r) = G (M + m(r)) / r^2 - c r of the mass M below the gas, the gas mass m(r) below r and a mean centrifugal term
+# (AGNI's net acceleration with its self-gravity), so that a' = 4πGρ - 2a/r + δ, δ = -3c, as the equations of motion
+# assume; with c > 0 the radial momentum row gains ρ δ U.
 # Top: the radiation condition of the local, frozen-coefficient column (no incoming free wave; the gas above the top,
 # forced by the tide, can still send energy down) and the potential of a column with no mass above it. Love numbers
 # and the tidal work are referenced to the ground radius R.
@@ -82,8 +83,9 @@ end
     GasProfile
 
 Hydrostatic ideal-gas background on levels x = ln(p_s / p) (0 at the ground): temperature, specific gas constant,
-Γ1 and ∇ = dlnT/dlnp as monotone interpolants, the radius r and dr/dx = H at the levels (r between levels by cubic
-Hermite on them), the ground pressure and radius, GM of the mass below the gas and the centrifugal coefficient c.
+Γ1 and ∇ = dlnT/dlnp as monotone interpolants, the radius r, dr/dx = H, the gas mass m below r and dm/dx at the
+levels (r and m between levels by cubic Hermite on them), the ground pressure and radius, GM of the mass below the
+gas and the centrifugal coefficient c.
 """
 struct GasProfile
     x::Vector{Float64}
@@ -93,6 +95,8 @@ struct GasProfile
     ∇::Pchip
     r::Vector{Float64}
     dr::Vector{Float64}
+    m::Vector{Float64}
+    dm::Vector{Float64}
     p_s::Float64
     R::Float64
     GM::Float64
@@ -115,8 +119,9 @@ end
 
 Gas background from levels ordered from the ground up (p decreasing): pressure [Pa], temperature [K], specific gas
 constant [J/kg/K] and Γ1 (numbers or one per level), ∇ (default dlnT/dlnp of T), ground radius R [m], GM [m^3 s^-2]
-of the mass below the gas and the centrifugal coefficient c [s^-2] of a(r) = GM / r^2 - c r. The radius follows
-dr/dx = Rs T / a(r) (RK4, `substeps` per level gap).
+of the mass below the gas and the centrifugal coefficient c [s^-2] of a = G (M + m) / r^2 - c r. The radius and the
+gas mass m below it [kg] follow dr/dx = Rs T / a and dm/dx = 4π r^2 p / a (hydrostatic, RK4 with `substeps` per
+level gap).
 """
 function gas_profile(p::AbstractVector, T::AbstractVector; Rs, Γ1, nabla = nothing, R::Real, GM::Real,
                      cent::Real = 0.0, substeps::Integer = 16)
@@ -131,24 +136,27 @@ function gas_profile(p::AbstractVector, T::AbstractVector; Rs, Γ1, nabla = noth
     x = log.(p[1] ./ p)
     nab = nabla === nothing ? -log_gradient(x, T) : vec(nabla, "nabla")
     fT, fR = Pchip(x, T), Pchip(x, Rsv)
-    accel(r) = GM / r^2 - cent * r
-    f(t, r) = fR(t) * fT(t) / accel(r)
-    r = zeros(n); r[1] = R
+    accel(r, m) = (GM + G * m) / r^2 - cent * r
+    # (dr/dx, dm/dx) at x = t of the state y = (r, m)
+    f(t, y) = (a = accel(y[1], y[2]); (fR(t) * fT(t) / a, 4π * y[1]^2 * p[1] * exp(-t) / a))
+    r = zeros(n); m = zeros(n); r[1] = R
     for j in 1:n-1
-        h = (x[j+1] - x[j]) / substeps; t = x[j]; y = r[j]
+        h = (x[j+1] - x[j]) / substeps; t = x[j]; y = (r[j], m[j])
         for _ in 1:substeps
-            k1 = f(t, y); k2 = f(t + h / 2, y + h / 2 * k1)
-            k3 = f(t + h / 2, y + h / 2 * k2); k4 = f(t + h, y + h * k3)
-            y += h / 6 * (k1 + 2k2 + 2k3 + k4); t += h
+            k1 = f(t, y); k2 = f(t + h / 2, y .+ h / 2 .* k1)
+            k3 = f(t + h / 2, y .+ h / 2 .* k2); k4 = f(t + h, y .+ h .* k3)
+            y = y .+ h / 6 .* (k1 .+ 2 .* k2 .+ 2 .* k3 .+ k4); t += h
         end
-        r[j+1] = y
+        r[j+1], m[j+1] = y
     end
-    check_arg(all(>(0), accel.(r)), "gas_profile: the centrifugal term exceeds gravity in the gas")
-    return GasProfile(x, fT, fR, Pchip(x, g1v), Pchip(x, nab), r, [f(x[j], r[j]) for j in 1:n], Float64(p[1]),
+    check_arg(all(>(0), accel.(r, m)), "gas_profile: the centrifugal term exceeds gravity in the gas")
+    d = [f(x[j], (r[j], m[j])) for j in 1:n]
+    return GasProfile(x, fT, fR, Pchip(x, g1v), Pchip(x, nab), r, first.(d), m, last.(d), Float64(p[1]),
                       Float64(R), Float64(GM), Float64(cent))
 end
 
 gas_radius(gp::GasProfile, x::Real) = hermite(gp.x, gp.r, gp.dr, x)
+gas_mass(gp::GasProfile, x::Real) = hermite(gp.x, gp.m, gp.dm, x)
 
 # x at radius r (Newton on the Hermite radius, from the linear guess in its level gap)
 function gas_x(gp::GasProfile, r::Real)
@@ -168,13 +176,13 @@ end
     gas_background(gp, x) -> NamedTuple
 
 Background at x: radius, T, Rs, Γ1, ∇ of the gas law, ∇RT = dln(Rs T)/dlnp of the profile's T and Rs (so that
-dρ/dr = (ρ / H)(∇RT - 1)), net gravity a, the part δ = a' + 2a/r of its gradient not from the mass below (-3c),
-pressure, density and scale height H = Rs T / a.
+dρ/dr = (ρ / H)(∇RT - 1)), net gravity a (with the gas mass below r), the part δ = a' + 2a/r - 4πGρ = -3c of its
+gradient not from the mass, pressure, density and scale height H = Rs T / a.
 """
 function gas_background(gp::GasProfile, x::Real)
     T = gp.T(x); Rs = gp.Rs(x)
     r = gas_radius(gp, x)
-    a = gp.GM / r^2 - gp.cent * r
+    a = (gp.GM + G * gas_mass(gp, x)) / r^2 - gp.cent * r
     p0 = gp.p_s * exp(-x)
     ∇RT = -(pchip_slope(gp.T, x) / T + pchip_slope(gp.Rs, x) / Rs)
     return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = gp.∇(x), ∇RT = ∇RT, a = a, δ = -3gp.cent, p0 = p0,
@@ -278,23 +286,23 @@ Motion matrix A of a gas point in the cell variables of the inviscid class, (U, 
 (D = a U - ρ Phi - X with a = ρ g, Psi~ = Psi + 4πGρ U), with the density slope of the gas profile, and the map E
 from (U, Phi, D, Psi) to the tangential motion. It is `inviscid_parts!` of the inviscid material with K_eff, with
 S_U / K_eff in the U row and the buoyancy written from Q_b (`gas_buoyancy`), so that no entry is a difference of
-large terms: Q_b (g U - Phi) + ρ S_U / K_eff Phi in the D row, 4πG Q_b U in the Psi~ row. The D row also takes
--4πGρ² U: the matrix on (U, Phi, X, Psi) (`gas_phys_parts`) assumes g' = 4πGρ - 2g/r + δ, while a(r) leaves out
-the mass of the gas. `gas_dparts!` writes into the scratch `S` (`InviscidScratch`).
+large terms: Q_b (g U - Phi) + ρ S_U / K_eff Phi in the D row, 4πG Q_b U in the Psi~ row. It is the exact change of
+variables of `gas_phys_parts`, whose matrix assumes g' = 4πGρ - 2g/r + δ, as the profile's a(r) satisfies (its gas
+mass included). `gas_dparts!` writes into the scratch `S` (`InviscidScratch`).
 """
 gas_dparts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool) =
     gas_dparts!(InviscidScratch(ch; cells = false), mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
 function gas_dparts!(S::InviscidScratch, mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
     P = inviscid_parts!(S, mt.base, r, ωs, ch, sc; inertial_terms = inertial_terms)
     A = P.A
-    ρ, a, c = inviscid_coeffs(mt.base, sc); g = a / ρ; G4 = 4π * (G / sc.G0)
+    ρ, a, _ = inviscid_coeffs(mt.base, sc); g = a / ρ; G4 = 4π * (G / sc.G0)
     s = sc.R0 * mt.SU / mt.Ks; Qb = sc.R0 * mt.Q / sc.ρ0
     rad = ρ * ((inertial_terms ? ωs^2 : 0.0) - 1im * ωs * mt.σRr / sc.ω0)
     for b in 1:nblocks(ch)
         u, p, d, ps = 4b - 3, 4b - 2, 4b - 1, 4b
         # S.P holds the Coriolis force on the tangential motion that inviscid_parts! added to A
         A[u, u] += s
-        A[d, u] = g * Qb - c * ρ + rad + S.P[d, u]
+        A[d, u] = g * Qb + rad + S.P[d, u]
         A[d, p] = ρ * s - Qb
         A[ps, u] = G4 * Qb
     end
