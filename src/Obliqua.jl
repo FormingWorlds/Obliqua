@@ -64,6 +64,7 @@ module Obliqua
     include("rheology.jl")    # S3: complex moduli at the forcing frequencies
     include("segments.jl")    # S4-S5: models per segment, solving, stacking
     include("driver.jl")      #        threads and frequency tables of the segment solves
+    include("chainlength.jl") #        chain length per frequency class (Veitchii)
     include("output.jl")      # S6: heating, netCDF
 
     # Export submodules (mostly for autodoc purposes)
@@ -230,7 +231,7 @@ module Obliqua
 
 
     """
-        run_tides(omega, axial, ecc, sma, S_mass, rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg)
+        run_tides(omega, axial, ecc, sma, S_mass, rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm, cfg)
 
     Compute the tidal heating profile of a planetary interior considering solid and fluid layers.
 
@@ -242,7 +243,8 @@ module Obliqua
     - `ecc::Float64`                : Orbital eccentricity.
     - `sma::Float64`                : Semi-major axis of the orbit [m].
     - `S_mass::Float64`             : Mass of the central body (e.g., star) inducing tides [kg].
-    - `rho::Array{prec,1}`          : Radial density profile of the planet, from core to surface [kg m^-3].
+    - `rho::Array{prec,1}`          : Bulk density from core to surface [kg/m³].
+    - `rho_liq::Array{prec,1}`      : Intrinsic melt density [kg/m³], used in the two-phase (mush) solvers and in fluid1d-relax.
     - `radius::Array{prec,1}`       : Radial positions of layers, from core to surface [m].
     - `visc::Array{prec,1}`         : Shear viscosity profile [Pa s]; sets the complex shear modulus.
     - `bulk_visc::Array{prec,1}`    : Bulk viscosity profile [Pa s]; sets the complex grain and drained bulk moduli.
@@ -250,16 +252,15 @@ module Obliqua
     - `bulk::Array{prec,1}`         : Grain (solid) bulk modulus profile [Pa].
     - `bulkd::Array{prec,1}`        : Drained bulk modulus profile [Pa].
     - `bulk_liq::Array{prec,1}`     : Melt bulk modulus profile [Pa], used in the two-phase (mush) solvers and in fluid1d-relax.
-    - `phi::Array{prec,1}`          : Porosity (melt fraction) profile [-].
-    - `perm::Array{prec,1}`         : Permeability profile [m^2].
+    - `phi::Array{prec,1}`          : Porosity: melt volume fraction [-].
+    - `perm::Array{prec,1}`         : Darcy permeability [m²].
     - `cfg::Dict`                   : Configuration parameters from dictionary.
 
     # Returns
-    - `power_prf::Array{Float64,1}`      : Radial profile of tidal heating (W/m³).
+    - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg).
     - `power_blk::Float64`               : Total tidal power integrated over the interior (W).
     - `nmk::Array{Tuple{Int,Int,Int},1}` : List of tidal modes (n, m, k) considered in the calculation.
     - `σ_range::Array{Float64,1}`        : Frequencies at which the Love number `k_n` was evaluated.
-    - `Hansen::Array{Float64,1}`         : Hansen coefficients corresponding to the tidal modes.
     - `knms_total::Array{ComplexF64,1}`  : Complex Love number `k_n` for the planet.
     """
     function run_tides(omega::prec,
@@ -268,6 +269,7 @@ module Obliqua
                         sma::Float64,
                         S_mass::Float64,
                         rho::Array{prec,1},
+                        rho_liq::Array{prec,1},
                         radius::Array{prec,1},
                         visc::Array{prec,1},
                         bulk_visc::Array{prec,1},
@@ -284,7 +286,7 @@ module Obliqua
         c = read_config(cfg)
 
         # S2: interior profiles in solver precision; core, radius, shell volumes, gravity (interior.jl)
-        p = interior.prepare_profiles(rho, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
+        p = interior.prepare_profiles(rho, rho_liq, radius, visc, bulk_visc, shear, bulk, bulkd, bulk_liq, phi, perm;
                                       two_phase=uses_two_phase(c), porosity_thresh=c.porosity_thresh)
         b = interior.planet_structure(p, c)
         labels = interior.classify_layers(p.r, c.interfaces; η=p.η, ϕ=p.ϕ, K=p.K)    # solid / mush / fluid per layer
@@ -300,9 +302,10 @@ module Obliqua
         spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial))
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
-        # S5: total Love number from the segments, then the passivity check (segments.jl)
+        # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)
         knms_total = stack_segments!(out, segments, is_seg, nmk, σ_range, N_σ)
-        passivity_clamp!(knms_total, σ_range, N_σ)
+        check_lovenumbers(knms_total, nmk, σ_range)
+        passivity_clamp!(knms_total, σ_range, N_σ, out)
 
         # S6: heating, netCDF output, return values (output.jl)
         if c.spectrum == "full"
@@ -329,6 +332,35 @@ module Obliqua
 
 
     """
+        cap_tallied!(tally, k_val, n) -> precc
+
+    `cap_lovenumber(k_val, n)`, counted in `tally` (a 2-vector: the number of Love numbers it changed and the largest
+    change relative to |k|) for `report_cap`.
+    """
+    function cap_tallied!(tally::Vector{Float64}, k_val, n::Int)::precc
+        kc = cap_lovenumber(precc(k_val), n)
+        if kc != k_val
+            tally[1] += 1
+            tally[2] = max(tally[2], abs(kc - k_val) / abs(k_val))
+        end
+        return kc
+    end
+
+
+    """
+        report_cap(tally, ntotal, what)
+
+    Warn once that `cap_LN` changed `tally[1]` of `ntotal` Love numbers of `what`, the largest by `tally[2]` of |k|
+    (`cap_tallied!`). The cap is a model choice; the warning says how far the result left the solved physics.
+    """
+    function report_cap(tally::Vector{Float64}, ntotal::Integer, what::AbstractString)
+        tally[1] > 0 && @warn @sprintf("%s: cap_LN changed %d of %d Love numbers (largest change %.2e of |k|)",
+                                       what, Int(tally[1]), ntotal, tally[2])
+        return nothing
+    end
+
+
+    """
         nonnegative_heating(E, r_fine)
 
     Return the total heating density `E` on the solver grid with negative values set to zero.
@@ -350,9 +382,26 @@ module Obliqua
 
 
     """
+        uniform_heating(omega, kn_T, radius, R, n) -> Vector{Float64}
+
+    Heating profile of a 0D segment [W m^-3 per unit forcing, |U|^2 = 1]: the tidal work of its Love number `kn_T` at
+    forcing frequency `omega`, spread uniformly per volume over the shells `radius` (from bottom to top of the segment).
+    A 0D model does not resolve where in the segment the energy is dissipated; uniform per volume is its assumption.
+    `R` is the planet radius at which `kn_T` is defined. Zero at zero frequency.
+    """
+    function uniform_heating(omega::Real, kn_T::Number, radius::AbstractVector, R::Real, n::Integer)::Vector{Float64}
+        r = Float64.(radius)
+        V = 4/3 * π * (r[end]^3 - r[1]^3)
+        P = mode_power(n, omega, -imag(kn_T), 1.0, Float64(R))
+        return fill(P / V, length(r) - 1)
+    end
+
+
+    """
         enforce_energy_conservation!(prf_slice, knms_T_slice, ω, R, dv_slice, nmk, map_μ_slice, map_κ_slice, map_l_slice, map_f_slice, map_d_slice)
 
     Enforce energy conservation by scaling the heating profile and global maps to match the expected bulk heating from the k Lovenumber.
+    Returns the factor of every frequency (1 where it has no heating), for `report_rescale`.
 
     # Arguments
     - `prf_slice::Array{Float64,2}`         : Heating profile slice for the current segment.
@@ -391,31 +440,37 @@ module Obliqua
         map_l_slice  .*= ratio_4d
         map_f_slice  .*= ratio_4d
         map_d_slice  .*= ratio_4d
+        return vec(ratio)
     end
 
 
     """
-        run_solid0d(μc, radius, mass_tot; n=2)
+        run_solid0d(omega, μc, radius, mass_tot, R; n=2)
 
-    Calculate kn Lovenumbers in the 0D solid.
+    Calculate kn Lovenumbers in the 0D solid, and its heating profile, uniform per volume (`uniform_heating`).
 
     # Arguments
-    - `μc::Array{precc,1}`              : Forcing frequency range.
+    - `omega::Float64`                  : Forcing frequency [rad s^-1].
+    - `μc::Array{precc,1}`              : Complex shear modulus profile of the segment at `omega` [Pa].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
-    - `mass_tot::Float64`               : Total mass of planet.
+    - `mass_tot::Float64`               : Mass enclosed by the top of the segment [kg].
+    - `R_planet::prec`                  : Planet radius [m].
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
 
     # Returns
+    - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
     - `kn_T::ComplexF64`                : Complex Tidal kn Lovenumber.
     - `kn_L::ComplexF64`                : Complex Load kn Lovenumber.
     """
-    function run_solid0d( μc::Array{precc,1},
+    function run_solid0d( omega::Float64,
+                        μc::Array{precc,1},
                         radius::Array{prec,1},
-                        mass_tot::prec;
+                        mass_tot::prec,
+                        R_planet::prec;
                         n::Int64=2
-                        )::Tuple{ComplexF64,ComplexF64}
+                        )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
         μc = convert(Vector{precc}, μc)
@@ -430,7 +485,7 @@ module Obliqua
         # get kn Lovenumbers
         kn_T, kn_L = solid0d.compute_solid_lovenumbers(μc_mean, mass_tot, R, n)
 
-        return ComplexF64(kn_T), ComplexF64(kn_L)
+        return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
     end
 
@@ -506,10 +561,8 @@ module Obliqua
         # get gravity at each layer
         g = solid1d.get_g(rr, ρ, m_core)
 
-        # compute mass of each layer and total mass of planet
-        dm    = m_core + sum(4/3 * π * ρ .* diff(r.^3))
-        M_enc = cumsum(dm) .+ m_core    # cumulative mass of planet
-        M_tot = M_enc[end]              # total mass of planet
+        # total mass of the planet, as in the relaxation solvers: the mass scale of the non-dimensional equations
+        _, M_tot = solid1d.common.get_g(r, ρ, m_core)
 
         # get non-dimensionalization scales
         if optimize_scales
@@ -666,21 +719,22 @@ module Obliqua
     
 
     """
-        run_solid1d_mush(omega, rho, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, permea=1e-7, porosity_thresh=1e-5, optimize_scales=false)
+        run_solid1d_mush(omega, rho, rho_liq, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; ncalc=2000, n=2, m=2, core="liquid", inertial_terms=false, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false)
 
     Use 1D solid tides model with mush interface to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency range.
-    - `rho::Array{prec,1}`              : Density profile of the planet.
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
+    - `rho_liq::Array{prec,1}`          : Intrinsic melt density [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `visc::Array{prec,1}`             : Viscosity profile of the planet.
     - `shear::Array{precc,1}`           : Complex shear modulus profile of the planet.
     - `bulk::Array{precc,1}`            : Complex bulk modulus profile of the planet.
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet.
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`              : Porosity: melt volume fraction [-].
     - `alpha::Array{precc,1}`           : Biot's modulus profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `R::prec`                         : Planet radius.
     - `m_core::prec`                    : Core mass.
     - `ρ_core::prec`                    : Core density.
@@ -706,6 +760,7 @@ module Obliqua
     """
     function run_solid1d_mush( omega::Float64,
                         rho::Array{prec,1},
+                        rho_liq::Array{prec,1},
                         radius::Array{prec,1},
                         visc::Array{prec,1},
                         shear::Array{precc,1},
@@ -743,6 +798,8 @@ module Obliqua
         ϕ  = copy(convert(Vector{prec}, phi))
         α  = copy(convert(Vector{precc}, alpha))
         k  = copy(convert(Vector{prec}, perm))
+        ρl = common.melt_densities(ρ, ϕ, rho_liq)
+        common.check_permeability(k, length(ρ))
 
         # allocate zero arrays with same length and precision as r
         κl = zeros(prec, length(r))
@@ -757,18 +814,15 @@ module Obliqua
         ηl[ii] = prec(visc_l)   # liquid viscosity
 
         # mush layer below the porosity threshold: non-porous, with the undrained (Gassmann) modulus
-        if ϕ[ii] < porosity_thresh
+        if ϕ[ii] < porosity_thresh || iszero(ϕ[ii]) || iszero(k[ii])
             κs[ii] = κd[ii] = solid1d_mush.common.gassmann(κd[ii], κs[ii], κl[ii], ϕ[ii]); α[ii] = 0
             ϕ[ii] = 0
         end
 
         # set porosity to zero outside mush region (otherwise code cannot solve system)
         ϕ[1:ii-1]   .= 0.0      # zero below ii
-        # limit the mush layer melt fraction to ϕ=<0.1, as the model becomes unstable otherwise
+        # The shooting method limits the surface melt volume fraction to 0.3 for stability.
         ϕ[ii] = min(ϕ[ii], 0.3)
-
-        ρs = ρ.*(1.0.-ϕ)        # solid density 
-        ρl = ρ.*ϕ               # liquid density
 
         # subdivide input layers such that we have ~ncalc in total
         rr = solid1d_mush.expand_layers(r, nr=convert(Int,div(ncalc,length(η))))
@@ -781,10 +835,8 @@ module Obliqua
         # get gravity at each layer
         g = solid1d_mush.get_g(rr, ρ, m_core)
 
-        # compute mass of each layer and total mass of planet
-        dm    = m_core + sum(4/3 * π * ρ .* diff(r.^3))
-        M_enc = cumsum(dm) .+ m_core    # cumulative mass of planet
-        M_tot = M_enc[end]              # total mass of planet
+        # total mass of the planet, as in the relaxation solvers: the mass scale of the non-dimensional equations
+        _, M_tot = solid1d_mush.common.get_g(r, ρ, m_core)
 
         # get non-dimensionalization scales
         if optimize_scales
@@ -799,7 +851,7 @@ module Obliqua
         grid = solid1d_mush.define_spherical_grid(res, n, m)
 
         # get y-functions
-        M, y1_4, S, scale = solid1d_mush.compute_M(omega, rr, ρs, g, μc, κs, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms)
+        M, y1_4, S, scale = solid1d_mush.compute_M(omega, rr, ρ, g, μc, κs, ρl, κl, κd, α, ηl, ϕ, k, n, ρ_core, μ_core, κ_core, scales; core=core, inertial_terms=inertial_terms)
         #   Tidal
         tidal_solution_T = solid1d_mush.compute_y(rr, g, M, y1_4, n, S, scale; load=false)
         #   Load
@@ -811,7 +863,7 @@ module Obliqua
 
         # Get profile power output (W m-3), converted to W/kg
         Eμ, Eκ, El = solid1d_mush.get_heating_profile(tidal_solution_T,
-                               rr, ρs, g, μc, κs,
+                               rr, ρ, g, μc, κs,
                                omega, ρl, κl, κd, 
                                α, ηl, ϕ, k, n; grid=grid)
 
@@ -827,23 +879,24 @@ module Obliqua
 
 
     """
-        run_solid1d_mush_relax(omega, rho, radius, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, porosity_thresh=1e-5, optimize_scales=false, patch=false)
+        run_solid1d_mush_relax(omega, rho, rho_liq, radius, gravity, visc, shear, bulk, bulkd, phi, alpha, perm, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, bulk_l=1e9, bulk_liq=nothing, porosity_thresh=1e-5, optimize_scales=false, patch=false)
 
     Use 1D solid tides model with relaxation method to calculate kn Lovenumbers, and compute 1D heating profile from strain tensor.
     This method includes inertia effects, but is more computationally expensive. 
     
     # Arguments
     - `omega::prec`                     : Forcing frequency range.
-    - `rho::Array{prec,1}`              : Density profile of the planet.
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
+    - `rho_liq::Array{prec,1}`          : Intrinsic melt density [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `gravity::Array{prec,1}`          : Gravity profile of the planet.
     - `visc::Array{prec,1}`             : Viscosity profile of the planet.
     - `shear::Array{precc,1}`           : Complex shear modulus profile of the planet.
     - `bulk::Array{precc,1}`            : Complex bulk modulus profile of the planet.
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet.
-    - `phi::Array{prec,1}`              : Melt fraction (porosity) profile of the planet.
+    - `phi::Array{prec,1}`              : Porosity: melt volume fraction [-].
     - `alpha::Array{precc,1}`           : Biot's modulus profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet.
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `R::prec`                         : Planet radius.
     - `m_core::prec`                    : Core mass.
     - `ρ_core::prec`                    : Core density.
@@ -874,6 +927,7 @@ module Obliqua
     """
     function run_solid1d_mush_relax( omega::Float64,
                         rho::Array{prec,1},
+                        rho_liq::Array{prec,1},
                         radius::Array{prec,1},
                         gravity::Array{prec,1},
                         visc::Array{prec,1},
@@ -915,36 +969,37 @@ module Obliqua
         ϕ  = copy(convert(Vector{prec}, phi))
         α  = copy(convert(Vector{precc}, alpha))
         k  = copy(convert(Vector{prec}, perm))
+        ρl = common.melt_densities(ρ, ϕ, rho_liq)
+        common.check_permeability(k, length(ρ))
         
         # allocate and fill arrays: melt bulk modulus per layer from the profile, else the scalar bulk_l
         κl = bulk_liq === nothing ? fill(prec(bulk_l), length(r)) : prec.(vcat(bulk_liq, bulk_liq[end]))
 
         # porosity threshold: a layer below it is solved as non-porous, with the undrained (Gassmann) modulus 
-        nopore = ϕ .< porosity_thresh
+        nopore = (ϕ .< porosity_thresh) .| iszero.(ϕ) .| iszero.(k)
         for i in findall(nopore)
             Ku = solid1d_mush_relax.common.gassmann(κd[i], κs[i], κl[i], ϕ[i])
             κs[i] = Ku; κd[i] = Ku; α[i] = 0.0
         end
         ϕ[nopore] .= 0.0
+        k[nopore] .= 0.0
         ηl = fill(prec(visc_l), length(r))
         
         # resample profiles onto new grid
-        r_grid, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(r, ρ, η, μc, κs, κl, κd, α, ηl, ϕ, k, m_core, dr_min, dr_max)
-
-        ρs = ρ.*(1.0.-ϕ)        # solid density 
-        ρl = ρ.*ϕ               # liquid density
+        r_grid, ρ, ρl, η, μc, κs, κl, κd, α, ηl, ϕ, k, g_grid, M_tot = solid1d_mush_relax.resample_profiles(r, ρ, ρl, η, μc, κs, κl, κd, α, ηl, ϕ, k, m_core, dr_min, dr_max)
 
         # use cell centers
         r_centers = 0.5 .* (r_grid[1:end-1] .+ r_grid[2:end])
 
-        # check for zero values in the expanded radius array
-        if iszero.(r_centers) |> any
+        if any(iszero, r_centers)
             throw(ArgumentError("Expanded radius array contains zero values. Check input radius and ncalc."))
         end
 
-        # get non-dimensionalization scales
         if optimize_scales
-            scales = solid1d_mush_relax.common.optimize_scales(r[2:end], ρs, ρl, g, μc, κs, κl, κd, α, ηl, ϕ, k, ω, n, [r[end], M_tot, G])
+            # the end cells of each layer are enough: all cells cost 100 times more and give the same k
+            lay = [clamp(searchsortedfirst(r, x) - 1, 1, length(rho)) for x in r_centers]   # input layer of each cell
+            q = findall(i -> i in (1, length(lay)) || lay[i-1] != lay[i+1], eachindex(lay))
+            scales = common.optimize_scales(getindex.((r_centers, ρ, ρl, g_grid, μc, κs, κl, κd, α, ηl, ϕ, k), Ref(q))..., ω, n, [r[end], M_tot, G]; inertial_terms)
         else
             scales = [r[end], M_tot, G] # default scales if not optimizing
         end
@@ -1073,15 +1128,16 @@ module Obliqua
 
 
     """
-        run_fluid0d(omega, rho, radius, ρ_ratio; n=2, sigma_R=1e-3, g_top=nothing)
+        run_fluid0d(omega, rho, radius, ρ_ratio, R; n=2, sigma_R=1e-3, g_top=nothing)
 
-    Calculate kn Lovenumbers in the 0D fluid.
+    Calculate kn Lovenumbers in the 0D fluid, and its heating profile, uniform per volume (`uniform_heating`).
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency.
     - `rho::Array{prec,1}`              : Density profile of the planet.
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface.
     - `ρ_ratio::prec`                   : Mean density of the fluid layer over the mean density enclosed by its outer radius (1 for a homogeneous body).
+    - `R_planet::prec`                  : Planet radius [m].
     
     # Keyword Arguments
     - `n::Int=2`                        : Power of the radial factor (goes with (r/a)^{n}, since r<<a only n=2 contributes significantly).
@@ -1089,17 +1145,19 @@ module Obliqua
     - `g_top::Union{Nothing,Float64}=nothing` : Gravitational acceleration at the top of the fluid segment (m/s^2), 
 
     # Returns
+    - `power_prf::Array{Float64,1}`     : Heating profile (W m^-3 per unit forcing), uniform per volume.
     - `kn_T::ComplexF64`                : Complex Tidal kn Lovenumber.
     - `kn_L::ComplexF64`                : Complex Load kn Lovenumber.
     """
     function run_fluid0d( omega::Float64,
                         rho::Array{prec,1},
                         radius::Array{prec,1},
-                        ρ_ratio::prec;
+                        ρ_ratio::prec,
+                        R_planet::prec;
                         n::Int64=2,
                         sigma_R::Float64=1e-3,
                         g_top::Union{Nothing,Float64}=nothing
-                        )::Tuple{ComplexF64,ComplexF64}
+                        )::Tuple{Vector{Float64},ComplexF64,ComplexF64}
 
         # internal structure arrays
         ρ = convert(Vector{prec}, rho)
@@ -1119,7 +1177,7 @@ module Obliqua
         # get kn Lovenumbers
         kn_T, kn_L = fluid0d.compute_fluid_lovenumbers(omega, R, H_magma, g, ρ_ratio, n, sigma_R)
 
-        return ComplexF64(kn_T), ComplexF64(kn_L)
+        return uniform_heating(omega, kn_T, r, R_planet, n), ComplexF64(kn_T), ComplexF64(kn_L)
 
     end
 
@@ -1209,8 +1267,8 @@ module Obliqua
         dVs = Float64.((4/3) * π .* (r[2:end].^3 .- r[1:end-1].^3))
 
         # compute kn Lovenumbers for the fluid layer with Rayleigh drag at the interface and in the interior
-        kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio; n=n, sigma_R=efficiency * sigma_R, g_top=g_top)    # total
-        kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio; n=n, sigma_R=sigma_inf, g_top=g_top)               # fluid baseline (no friction)
+        _, kn_T, kn_L  = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=efficiency * sigma_R, g_top=g_top)    # total
+        _, kn_T_inf, _ = run_fluid0d(omega, rho, r, ρ_ratio, R; n=n, sigma_R=sigma_inf, g_top=g_top)               # fluid baseline (no friction)
 
         # compute dimensionless volumetric heating from the imaginary part of the tidal Love number
         prefactor = Float64((2n + 1) * R * omega / (8π * G))
@@ -1390,7 +1448,7 @@ module Obliqua
     end
 
     """
-        run_fluid1d_relax(omega, rho, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
+        run_fluid1d_relax(omega, rho, rho_liq, radius, visc, shear, bulk, bulkd, alpha, phi, perm, bulk_liq, R, m_core, ρ_core, μ_core, κ_core; dr_min=300, dr_max=3000, n=2, m=2, core="liquid", inertial_terms=true, visc_l=1e2, porosity_thresh=1e-5, sigma_R=1e-4, visc_fluid=1e8, n_sub=1, fluid_criterion=:viscosity, slip=:freeslip, pores=:open, closure_tol=1e-2)
 
     Use the 1D column model (`fluid1d_relax.jl`) to calculate kn Lovenumbers and the heating profile of the whole interior:
     one Henyey recursion from the CMB to the surface through solid, mush and fluid layers, the tidal Love number read at
@@ -1404,15 +1462,16 @@ module Obliqua
 
     # Arguments
     - `omega::Float64`                  : Forcing frequency [rad s^-1].
-    - `rho::Array{prec,1}`              : Density profile of the planet [kg m^-3].
+    - `rho::Array{prec,1}`              : Bulk density from core to surface [kg/m³].
+    - `rho_liq::Array{prec,1}`          : Intrinsic melt density [kg/m³].
     - `radius::Array{prec,1}`           : Radial positions of layers, from core to surface [m].
     - `visc::Array{prec,1}`             : Viscosity profile of the planet [Pa s].
     - `shear::Array{precc,1}`           : Complex shear modulus profile of the planet [Pa].
     - `bulk::Array{precc,1}`            : Complex (grain) bulk modulus profile of the planet [Pa].
     - `bulkd::Array{precc,1}`           : Complex drained bulk modulus profile of the planet [Pa].
     - `alpha::Array{precc,1}`           : Biot coefficient 1 - K_d/K_s.
-    - `phi::Array{prec,1}`              : Porosity profile of the planet.
-    - `perm::Array{prec,1}`             : Permeability profile of the planet [m^2].
+    - `phi::Array{prec,1}`              : Porosity: melt volume fraction [-].
+    - `perm::Array{prec,1}`             : Darcy permeability [m²].
     - `bulk_liq::Array{prec,1}`         : Melt bulk modulus profile of the planet [Pa].
     - `R::prec`                         : Planet radius [m].
     - `m_core::prec`                    : Core mass [kg].
@@ -1448,6 +1507,7 @@ module Obliqua
     """
     function run_fluid1d_relax(omega::Float64,
                                rho::AbstractVector,
+                               rho_liq::AbstractVector,
                                radius::AbstractVector,
                                visc::AbstractVector,
                                shear::AbstractVector,
@@ -1479,8 +1539,8 @@ module Obliqua
                                closure_tol::Float64=1e-2)
 
         # column on Obliqua's grid (fluid1d_relax.column_spec)
-        cs = fluid1d_relax.column_spec(omega, radius, rho, visc, shear, bulk, bulkd, alpha, bulk_liq, visc_l, phi, perm,
-                                       m_core, ρ_core, μ_core, κ_core;
+        cs = fluid1d_relax.column_spec(omega, radius, rho, rho_liq, visc, shear, bulk, bulkd, alpha, bulk_liq, visc_l, phi,
+                                       perm, m_core, ρ_core, μ_core, κ_core;
                                        σ_R=sigma_R, dr_min=dr_min, dr_max=dr_max, core=core,
                                        inertial_terms=inertial_terms, porosity_thresh=porosity_thresh,
                                        slip=slip, pores=pores, visc_fluid=visc_fluid,
@@ -1527,7 +1587,7 @@ module Obliqua
 
 
     """
-        run_interp(omega, radius, P_t, P_b; t_width=0.1, b_width=0.1)
+        run_interp(omega, radius, R, P_t, P_b; n=2, t_width=0.1, b_width=0.1)
 
     Interpolate dissipation and kn Lovenumbers in a 1D region without active tides.
 
@@ -1539,6 +1599,7 @@ module Obliqua
     - `P_b::prec`                       : Heating at lower interface.
     
     # Keyword Arguments
+    - `n::Int=2`                        : Tidal degree.
     - `t_width::Float64=0.1`            : Fraction of segment height as standard deviation for upper dissipation peak.
     - `b_width::Float64=0.1`            : Fraction of segment height as standard deviation for lower dissipation peak.
 
@@ -1552,9 +1613,12 @@ module Obliqua
                         R::prec,
                         P_t::Real,
                         P_b::Real;
+                        n::Int = 2,
                         t_width::Real = 0.1,
                         b_width::Real = 0.1
                     )::Tuple{Vector{Float64}, ComplexF64, ComplexF64}
+
+        iszero(omega) && return zeros(length(radius)-1), 0im, 0im
 
         # radial grid
         r = convert(Vector{prec}, radius)
@@ -1591,7 +1655,7 @@ module Obliqua
         kn_L = zeros(precc, length(r_mid))
 
         # tidal prefactor
-        prefactor = 5 * R * omega / (8π * G)
+        prefactor = (2n + 1) * R * omega / (8π * G)
 
         # infer complex kn from dissipation
         @inbounds for is in eachindex(r_mid)

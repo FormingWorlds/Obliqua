@@ -11,6 +11,8 @@ $\pmb{A}_n(r)$ listed earlier in the document). In order to grasp what
 is going on in the system let us draw schematically the structure of the
 solver.
 
+For the two-phase inputs (densities, porosity, moduli and permeability), see [Two-phase layers](../rheology.md#Two-phase-layers).
+
 ![Schematic of "solid1d-mush-relax"
 model.](images/solid1d_mush_relax.png)
 
@@ -153,7 +155,7 @@ Obliqua.run_solid1d_mush_relax
 
 The cycle-averaged dissipation density is evaluated on the solver grid and integrated over the sphere on the angular grid
 of `constants.res`. It is then volume-averaged onto the interior-model layers, which conserves the integrated heating.
-There are three channels (Hay et al. 2025, Eqs. 38-39):
+There are three channels ([Hay et al. 2025](../bibliography.md#Porous-tides), Eqs. 38-39):
 
 - **Shear:** $\omega\,\mathrm{Im}(\tilde\mu)\left[\sum_i |\epsilon_{ii}|^2 + 2\sum_{i<j}|\epsilon_{ij}|^2 - \tfrac13|\mathrm{tr}\,\epsilon|^2\right]$.
 - **Darcy:** $\tfrac12\,\omega^2(\eta_l/k)\,|\boldsymbol w|^2$, with $\boldsymbol w = \phi\,\boldsymbol u_{rel}$ the melt flux relative to the matrix.
@@ -175,4 +177,4 @@ $$
 
 ### References
 
-* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
+* [Hay et al. (2025)](../bibliography.md#Porous-tides)

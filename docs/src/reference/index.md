@@ -23,7 +23,7 @@ that check it. Click a box to open its page.
   "nodes": [
     {"id": "column", "title": "Rotating column", "tag": "rotating drag-poro-viscoelastic", "sub": "veitchii", "page": "reference/veitchii", "anchor": "Rotation",
      "text": "The whole column with the full Coriolis force: viscoelastic solid, two-phase mush with Darcy flow of the melt, fluid with Rayleigh drag, self-gravity, inertia and a liquid or solid core. At fixed order m the forcing degree couples to the spheroidal degrees of its parity and the toroidal degrees of the other parity, up to n_max.",
-     "keys": ["module_solid = module_mushy = module_fluid = \"veitchii\"", "[veitchii] coriolis = \"full\", n_max", "spin rate: axial (run_tides argument)"],
+     "keys": ["module_solid = module_mushy = module_fluid = \"veitchii\"", "[veitchii] coriolis = \"full\", n_max", "[veitchii] coriolis_off (regions without the force)", "spin rate: axial (run_tides argument)"],
      "refs": ["Takeuchi & Saito (1972)", "Dahlen & Tromp (1998)", "Hay et al. (2025)", "Ogilvie (2013)"],
      "tests": ["test_veitchii.jl: rotating chains (Coriolis coupling, energy closure, mirror symmetry)", "test_veitchii_run.jl: rotation through run_tides"]},
 
@@ -56,9 +56,9 @@ that check it. Click a box to open its page.
      "via": "μ → 0 in the fluid",
      "why": "Without shear stress the tangential momentum rows are algebraic: V and W follow from U, Φ, X and Ψ through inertia, drag and the Coriolis force, and the viscous shear layers are absent.",
      "viaKeys": ["[veitchii] fluid_class = \"inviscid\"", "[veitchii] buried_class = \"inviscid\" (liquid core, basal ocean)"],
-     "text": "Four states per spheroidal degree in the fluid. Its cells are condensed in the buoyancy frame X − ρgU, Ψ + 4πGρU, an exact change of variables whose fast pair is the drag-limited buoyancy wave of the profile; the heating is the energy flux through the cell faces.",
+     "text": "Four states per spheroidal degree in the fluid: U, Φ, Ψ and the dynamic pressure D = ρgU − X − ρΦ, which the drag-limited tangential flow keeps small at low frequency. Its cells use Ψ + 4πGρU, an exact change of variables whose fast pair is the drag-limited buoyancy wave of the profile; the heating is the energy flux through the cell faces.",
      "keys": ["[veitchii] fluid_class, buried_class", "[fluid] sigma_R or [solid] inertial_terms (one is needed)"],
-     "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, buoyancy frame", "test_veitchii.jl: inviscid fluid, buried liquid region"]},
+     "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, dynamic pressure state", "test_veitchii.jl: inviscid fluid, buried liquid region", "test_veitchii.jl: resolved core (liquid core classes, static Love number against Clairaut-Radau, closure and grid convergence, rotating chains)"]},
 
     {"id": "nonrot", "parent": "column", "title": "Non-rotating column", "tag": "drag-poro-viscoelastic", "sub": "fluid1d-relax, veitchii", "page": "reference/solid/fluid1d_relax",
      "via": "no rotation",
@@ -204,26 +204,4 @@ oscillating, compressible, elastic core. The column models (`fluid1d-relax`, `ve
 
 #### References
 
-* Alterman, Z., Jarosch, H., & Pekeris, C. L. (1959). Oscillations of the earth. *Proceedings of the Royal Society A*, 252(1268), 80-95. [doi:10.1098/rspa.1959.0138](https://doi.org/10.1098/rspa.1959.0138)
-* Auclair-Desrotour, P., Mathis, S., Laskar, J., & Leconte, J. (2018). Oceanic tides from Earth-like to ocean planets. *Astronomy & Astrophysics*, 615, A23. [doi:10.1051/0004-6361/201732249](https://doi.org/10.1051/0004-6361/201732249)
-* Beuthe, M. (2016). Crustal control of dissipative ocean tides in Enceladus and other icy moons. *Icarus*, 280, 278-299. [doi:10.1016/j.icarus.2016.08.009](https://doi.org/10.1016/j.icarus.2016.08.009)
-* Biot, M. A. (1941). General theory of three-dimensional consolidation. *Journal of Applied Physics*, 12(2), 155-164. [doi:10.1063/1.1712886](https://doi.org/10.1063/1.1712886)
-* Dahlen, F. A., & Tromp, J. (1998). *Theoretical Global Seismology*. Princeton University Press.
-* Farhat, M., Auclair-Desrotour, P., Boué, G., Lichtenberg, T., & Laskar, J. (2025). Tides on lava worlds: application to close-in exoplanets and the early Earth-Moon system. *The Astrophysical Journal*, 979(2), 133. [doi:10.3847/1538-4357/ad9b93](https://doi.org/10.3847/1538-4357/ad9b93)
-* Gassmann, F. (1951). Über die Elastizität poröser Medien. *Vierteljahrsschrift der Naturforschenden Gesellschaft in Zürich*, 96, 1-23.
-* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
-* Hill, R. (1952). The elastic behaviour of a crystalline aggregate. *Proceedings of the Physical Society A*, 65(5), 349-354. [doi:10.1088/0370-1298/65/5/307](https://doi.org/10.1088/0370-1298/65/5/307)
-* Hough, S. S. (1898). On the application of harmonic analysis to the dynamical theory of the tides. Part II. On the general integration of Laplace's dynamical equations. *Philosophical Transactions of the Royal Society A*, 191, 139-185. [doi:10.1098/rsta.1898.0005](https://doi.org/10.1098/rsta.1898.0005)
-* Kervazo, M., Tobie, G., Choblet, G., Dumoulin, C., & Běhounková, M. (2021). Solid tides in Io's partially molten interior: contribution of bulk dissipation. *Astronomy & Astrophysics*, 650, A72. [doi:10.1051/0004-6361/202039433](https://doi.org/10.1051/0004-6361/202039433)
-* Korenaga, J. (2025). Tidal dissipation within Earth's solidifying magma ocean: I. Effects of inertia and lunar orbital eccentricity. *Icarus*, 442, 116756. [doi:10.1016/j.icarus.2025.116756](https://doi.org/10.1016/j.icarus.2025.116756)
-* Liao, Y., Nimmo, F., & Neufeld, J. A. (2020). Heat production and tidally driven fluid flow in the permeable core of Enceladus. *Journal of Geophysical Research: Planets*, 125(9), e2019JE006209. [doi:10.1029/2019JE006209](https://doi.org/10.1029/2019JE006209)
-* Longuet-Higgins, M. S. (1968). The eigenfunctions of Laplace's tidal equations over a sphere. *Philosophical Transactions of the Royal Society A*, 262(1132), 511-607. [doi:10.1098/rsta.1968.0003](https://doi.org/10.1098/rsta.1968.0003)
-* Love, A. E. H. (1911). *Some Problems of Geodynamics*. Cambridge University Press.
-* Ogilvie, G. I. (2009). Tidal dissipation in rotating fluid bodies: a simplified model. *Monthly Notices of the Royal Astronomical Society*, 396(2), 794-806. [doi:10.1111/j.1365-2966.2009.14814.x](https://doi.org/10.1111/j.1365-2966.2009.14814.x)
-* Ogilvie, G. I. (2013). Tides in rotating barotropic fluid bodies: the contribution of inertial waves and the role of internal structure. *Monthly Notices of the Royal Astronomical Society*, 429(1), 613-632. [doi:10.1093/mnras/sts362](https://doi.org/10.1093/mnras/sts362)
-* Peltier, W. R. (1974). The impulse response of a Maxwell Earth. *Reviews of Geophysics and Space Physics*, 12(4), 649-669. [doi:10.1029/RG012i004p00649](https://doi.org/10.1029/RG012i004p00649)
-* Rovira-Navarro, M., Rieutord, M., Gerkema, T., Maas, L. R. M., van der Wal, W., & Vermeersen, B. (2019). Do tidally-generated inertial waves heat the subsurface oceans of Europa and Enceladus? *Icarus*, 321, 126-140. [doi:10.1016/j.icarus.2018.11.010](https://doi.org/10.1016/j.icarus.2018.11.010)
-* Rovira-Navarro, M., Katz, R. F., Liao, Y., van der Wal, W., & Nimmo, F. (2022). The tides of Enceladus' porous core. *Journal of Geophysical Research: Planets*, 127(5), e2021JE007117. [doi:10.1029/2021JE007117](https://doi.org/10.1029/2021JE007117)
-* Sabadini, R., & Vermeersen, B. (2004). *Global Dynamics of the Earth*. Kluwer Academic Publishers. [doi:10.1007/978-94-017-1709-0](https://doi.org/10.1007/978-94-017-1709-0)
-* Saito, M. (1974). Some problems of static deformation of the earth. *Journal of Physics of the Earth*, 22(1), 123-140. [doi:10.4294/jpe1952.22.123](https://doi.org/10.4294/jpe1952.22.123)
-* Takeuchi, H., & Saito, M. (1972). Seismic surface waves. In B. A. Bolt (Ed.), *Methods in Computational Physics*, Vol. 11, 217-295. Academic Press. [doi:10.1016/B978-0-12-460811-5.50010-6](https://doi.org/10.1016/B978-0-12-460811-5.50010-6)
+The sources named in the tree are listed in the [Bibliography](@ref).

@@ -147,9 +147,10 @@ Maxwell modulus. All formulas are on the [Rheology](@ref) page.
    frequencies run on the Julia threads (`julia -t N`, `src/driver.jl`), with BLAS on one thread meanwhile, so the
    result does not depend on the number of threads or CPUs. Veitchii, and fluid1d-relax with `tables = true`, solve
    the whole spectrum of their segment in one call ([Frequency tables](@ref)).
-5. **Stacking** (`stack_segments!`, `passivity_clamp!`, `src/segments.jl`): the total Love number from the segments. A
-   segment that contains solid and no fluid, under a fluid segment, is loaded by it (load Love numbers); other
-   neighbours add their Love numbers. The total is then checked for passivity.
+5. **Stacking** (`stack_segments!`, `check_lovenumbers`, `passivity_clamp!`, `src/segments.jl`): the total Love number
+   from the segments. A segment that contains solid and no fluid, under a fluid segment, is loaded by it (load Love
+   numbers); other neighbours add their Love numbers. A total that is NaN or infinite stops the run with an error that
+   names the row, the mode and the frequency. The total is then checked for passivity.
 6. **Output** (`src/output.jl`): forcing amplitudes, tidal power per mode, heating profile, netCDF file. Angular
    heating maps are kept only when a model returns them or `store_3D` is set.
 

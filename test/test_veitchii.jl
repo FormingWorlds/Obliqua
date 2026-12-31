@@ -1,3 +1,5 @@
+const TIER = :slow
+
 using Test
 using LinearAlgebra
 using Obliqua
@@ -16,7 +18,13 @@ using Obliqua.constants
 #   6. the static response: the equilibrium tide against the homogeneous sphere, a Clairaut-Radau integration and the
 #      face solve as σ -> 0;
 #   7. the inviscid fluid class: Kelvin modes of a fluid sphere, a fluid shell with drag (Ogilvie 2009), rotating
-#      shells, the buoyancy frame of its cells, and a buried liquid region.
+#      shells, the dynamic pressure state of its nodes and cells, and a buried liquid region;
+#   8. columns that resolve the core (res/interior_data/core_*.json: a liquid core under a solid mantle and lid, PREM
+#      with a solid inner core under a solid and under a molten mantle): classes of the liquid core, the static Love
+#      number against Clairaut-Radau, the molten column as σ -> 0, energy closure, passivity, grid convergence and
+#      rotating chains.
+
+using JSON
 
 const FC = Obliqua.Veitchii                  # face-node column
 const CC = Obliqua.fluid1d_relax             # centre-node column (Paper I)
@@ -128,20 +136,100 @@ stiff_stack(ω, dmin, dmax; kf = 1e-4) = (s = stack_inputs(ω);
     FC.face_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k .* kf, s.m_core, s.ρ_core, s.μ_core,
                  s.κ_core; face_kw(dmin, dmax)...))
 # slaved rule with no node slaved: every mush cell between full nodes takes the fitted group route
-const FIT = (cell_rule = :slaved, slave_tol = 0.0, tau = 200.0)
+const FIT = (cell_rule = :slaved, slave_classes = (:inviscid,), tau = 200.0)
 """Fluid shell [α R, R] (η 1e3 Pa s) over a core, density linear from ρb (bottom layer) to ρt (top layer)."""
 function fluid_shell(σ, γ, dr; α = 0.5, ρb = 5000.0, ρt = ρb, R = 6.371e6, K = 1e16, σr = 0.0,
-                     core = "solid", cls = :inviscid, Nl = 20)
+                     core = "solid", cls = :inviscid, Nl = 20, viscous = ())
     μc = core == "solid" ? ComplexF64(1e20) : 0.0im; κc = core == "solid" ? ComplexF64(1e20) : ComplexF64(K)
     return FC.face_spec(σ, collect(range(α * R, R, length = Nl + 1)), collect(range(ρb, ρt, length = Nl)),
                         fill(1e3, Nl), fill(ComplexF64(1im * σ * 1e3), Nl), fill(ComplexF64(K), Nl),
                         fill(ComplexF64(K), Nl), fill(K, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * (α * R)^3 * ρb, ρb,
                         μc, κc; σ_R = γ, dr_min = dr, dr_max = dr + 1, core = core, porosity_thresh = 1.0,
-                        visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls)
+                        visc_fluid = 1e8, σ_Rr = σr, profile = :interpolated, fluid_class = cls, viscous = viscous)
 end
 centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
-    CC.column_spec(ω, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core, s.μ_core,
-                   s.κ_core; stack_kw(dmin, dmax)...))
+    CC.column_spec(ω, s.r, s.ρ, s.ρ, s.η, s.μ, s.κc, s.κdc, s.αB, s.κl, s.ηl, s.ϕ, s.k, s.m_core, s.ρ_core,
+                   s.μ_core, s.κ_core; stack_kw(dmin, dmax)...))   # no melt density given: equal phase densities
+
+"""
+Core-resolved test interior `name` (res/interior_data/core_<name>.json): layers from a seed sphere through the core to
+the surface, merged from the core-resolved profiles (provenance in its "source" entry), with the orbit of the source.
+"""
+core_data(name) = JSON.parsefile(joinpath(RES_DIR, "interior_data", "core_$name.json"))
+core_layers(d) = count(x -> x in ("inner_core", "outer_core"), d["region"])
+"""Radius of the top of region `reg` ("inner_core", "outer_core") of core interior `d`; the seed radius without it."""
+function core_top(d, reg)
+    j = findlast(==(reg), d["region"])
+    return Float64(d["radius"][j === nothing ? 1 : j + 1])
+end
+
+"""
+Face specification of core interior `d` at ω: Maxwell shear from the layer shear modulus and viscosity (`visc_core`
+replaces the viscosity of the outer core), elastic grain, drained and melt moduli, drag 1e-5 s^-1 wherever the column is
+dragged, the seed as the core (liquid under a liquid core, the inertial solid in an inner core), no mush (porosity
+threshold 1: a partly molten mantle is a solid of its undrained modulus).
+"""
+function core_face(d, ω; buried_class = :inviscid, fluid_class = :inviscid, profile = :limited, dr = (20_000, 100_000),
+                   visc_core = nothing)
+    v(k) = Float64.(d[k])
+    η = v("visc")
+    visc_core === nothing || (η = [d["region"][j] == "outer_core" ? visc_core : η[j] for j in eachindex(η)])
+    r = v("radius"); ρs = Float64(d["core_density"]); μs = Float64(d["core_shear"])
+    return FC.face_spec(ω, r, v("density"), η, ComplexF64.(maxwellf.(v("shear"), η, ω)), ComplexF64.(v("bulk")),
+                        ComplexF64.(v("bulkd")), v("bulk_liq"), 1.0, v("phi"), v("perm"), 4π / 3 * r[1]^3 * ρs, ρs,
+                        ComplexF64(μs), ComplexF64(Float64(d["core_bulk"])); σ_R = 1e-5, dr_min = dr[1],
+                        dr_max = dr[2], core = μs > 1e3 ? "inertial" : "liquid", porosity_thresh = 1.0,
+                        visc_fluid = 1e8, profile = profile, fluid_class = fluid_class, buried_class = buried_class)
+end
+
+"""
+Clairaut-Radau k_n of the layers of core interior `d` as constant steps over its uniform seed: r η' = n(n+1) -
+6 (ρ/ρ̄)(η+1) - η(η-1), η = n - 2 in the seed, k_n = (n+1-η(R)) / (n+η(R)); RK4 with `sub` steps per layer, the enclosed
+mass from the layers. `ncore` > 0 replaces the seed and the first ncore layers by one uniform sphere of their mass.
+"""
+function radau_layers(d, n; sub = 64, ncore = 0)
+    rb = Float64.(d["radius"]); ρ = Float64.(d["density"])
+    m = 4π / 3 * rb[1]^3 * Float64(d["core_density"])
+    if ncore > 0
+        m += sum(4π / 3 * ρ[j] * (rb[j+1]^3 - rb[j]^3) for j in 1:ncore)
+        rb, ρ = rb[ncore+1:end], ρ[ncore+1:end]
+    end
+    η = Float64(n - 2)
+    for j in eachindex(ρ)
+        a = rb[j]; h = (rb[j+1] - a) / sub; mj = m
+        # ρ / ρ̄ inside layer j, with the mass mj below its base
+        f(r, e) = (n * (n + 1) - 6 * ρ[j] * r^3 / (3mj / 4π + ρ[j] * (r^3 - a^3)) * (e + 1) - e * (e - 1)) / r
+        for i in 1:sub
+            r = a + (i - 1) * h
+            k1 = f(r, η); k2 = f(r + h / 2, η + h / 2 * k1)
+            k3 = f(r + h / 2, η + h / 2 * k2); k4 = f(r + h, η + h * k3)
+            η += h / 6 * (k1 + 2k2 + 2k3 + k4)
+        end
+        m += 4π / 3 * ρ[j] * (rb[j+1]^3 - a^3)
+    end
+    return (n + 1 - η) / (n + η)
+end
+
+"""
+The mantle of core interior `d` at ω on a uniform liquid core of the mass of the seed and the core layers: the column
+that starts at the CMB, as the Paper I column (moduli and drag as `core_face`).
+"""
+function uniform_core_face(d, ω)
+    v(k) = Float64.(d[k]); nc = core_layers(d); r = v("radius"); ρ = v("density"); s = nc+1:length(ρ)
+    mc = 4π / 3 * r[1]^3 * Float64(d["core_density"]) + sum(4π / 3 * ρ[j] * (r[j+1]^3 - r[j]^3) for j in 1:nc)
+    η = v("visc")[s]
+    return FC.face_spec(ω, r[nc+1:end], ρ[s], η, ComplexF64.(maxwellf.(v("shear")[s], η, ω)), ComplexF64.(v("bulk")[s]),
+                        ComplexF64.(v("bulkd")[s]), v("bulk_liq")[s], 1.0, v("phi")[s], v("perm")[s], mc,
+                        mc / (4π / 3 * r[nc+1]^3), ComplexF64(0.1), ComplexF64(v("bulk_liq")[nc]); σ_R = 1e-5,
+                        dr_min = 20_000, dr_max = 100_000, core = "liquid", porosity_thresh = 1.0, visc_fluid = 1e8)
+end
+
+"""Heating power of every cell of a column solve over 4π (W per |U_T|^2), and the cell faces."""
+cell_power(c) = (H = c.heating;
+    ((H.shear .+ H.bulk .+ H.darcy .+ H.drag) .* (H.r_cells[2:end] .^ 3 .- H.r_cells[1:end-1] .^ 3) ./ 3, H.r_cells))
+"""The face specification `fs` with every cell of its grid split into `q` equal cells."""
+split_cells(fs, q) = FC.with_nodes(fs, reduce(vcat, [collect(range(fs.grid.r[i], fs.grid.r[i+1], length = q + 1))
+                                                    for i in 1:length(fs.grid.r)-1 if !fs.grid.link[i]]))
 
 
 @testset "column_face" begin
@@ -345,7 +433,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         ω = 1e-5
         kex = sphere_face_exact(sphere_face(10e3, ω))
         hs = [300e3, 100e3, 30e3]
-        et = [abs(FC.face_solve(sphere_face(h, ω), 2).k - kex) / abs(kex) for h in hs]
+        et = [abs(FC.face_solve(sphere_face(h, ω), 2; cell_rule = :trapezoid).k - kex) / abs(kex) for h in hs]
         es = [abs(FC.face_solve(sphere_face(h, ω), 2; cell_rule = :simpson).k - kex) / abs(kex) for h in hs]
         @test all(1.9 .< orderf(hs, et) .< 2.1)
         @test all(3.7 .< orderf(hs, es) .< 4.2)
@@ -358,8 +446,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
     @testset "solid | mush | fluid stack: interfaces, energy theorem, passivity" begin
         for ω in (1e-7, 1e-5, 1e-3)
             fs = face_stack(ω, 300, 3000)
-            sol = FC.face_solve(fs, 2)
-            s = FC.face_solve_column(fs; n = 2)
+            sol = FC.face_solve(fs, 2; cell_rule = :trapezoid)
+            s = FC.face_solve_column(fs; n = 2, cell_rule = :trapezoid)
             @test sol.finite
             @test abs(s.closure - 1) < 2e-3
             @test s.passive
@@ -384,7 +472,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # same continuous problem: the centre-node solver on a fine grid against the face-node solver on a grid ten
         # times coarser (measured 5e-7 and 2e-6 at the two frequencies)
         for ω in (1e-6, 1e-4)
-            kf = FC.face_solve(face_stack(ω, 300, 3000; profile = :layers), 2).k
+            kf = FC.face_solve(face_stack(ω, 300, 3000; profile = :layers), 2; cell_rule = :trapezoid).k
             kc = CC.column_solve(centre_stack(ω, 30, 300), 2).k
             @test abs(kf - kc) / abs(kc) < 2e-5
             @test sign(imag(kf)) == sign(imag(kc)) == -1
@@ -401,7 +489,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
                                   s.μ_core, s.κ_core; merge(face_kw(a, b), (porosity_thresh = 1.0,))...)
         fss = [spec(a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
         @test all(fs -> !any(==(:mush), fs.grid.types), fss)
-        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        kt = [FC.face_solve(fs, 2; cell_rule = :trapezoid).k for fs in fss]
         ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
         et = abs(kt[1] - kt[3]) / abs(kt[3]); es = abs(ks[1] - ks[3]) / abs(ks[3])
         @test es < 3e-8
@@ -420,7 +508,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         fss = [face_stack(ω, a, b) for (a, b) in ((3000, 30000), (1000, 10000), (300, 3000))]
         @test all(fs -> count(==(:mush), fs.grid.types) > 10, fss)
         ks = [FC.face_solve(fs, 2; cell_rule = :simpson).k for fs in fss]
-        kt = [FC.face_solve(fs, 2).k for fs in fss]
+        kt = [FC.face_solve(fs, 2; cell_rule = :trapezoid).k for fs in fss]
         es = abs(ks[1] - ks[3]) / abs(ks[3]); et = abs(kt[1] - kt[3]) / abs(kt[3])
         @test es < 1e-7
         @test et > 100 * es
@@ -455,11 +543,6 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
             Xr = hcat(x, conj.(x), x .* (1:M))                     # several right-hand sides at once
             @test norm(FC.lu_solve!(copy(Xr), W, piv, M) - A \ Xr) < 1e-12 * norm(A \ Xr)
             @test norm(FC.lu_solve_t!(copy(Xr), W, piv, M) - transpose(A) \ Xr) < 1e-12 * norm(A \ Xr)
-            # padded buffers as in the recursion workspace: only the leading M x M block is used
-            X = zeros(ComplexF64, M + 3, M + 3); X[1:M, 1:M] .= A
-            Q = zeros(ComplexF64, M + 3, M + 3); Q[1:M, 1:2] .= hcat(x, conj.(x))
-            FC.solve_block!(X, Q, M, 2)
-            @test norm(Q[1:M, 1:2] - A \ hcat(x, conj.(x))) < 1e-12 * norm(A \ x)
             # a singular matrix is refused
             Ws = copy(A); Ws[:, 2] .= 0
             @test !FC.lu_small!(Ws, piv, M)
@@ -659,23 +742,18 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test lay.M == 16 && lay.upper == [1, 2, 3, 4, 9, 10, 11, 12]
         fs = stiff_stack(1e-4, 3000, 30000)
         rel(a, b) = abs(a - b) / abs(b)
-        # trapezoid identical; Hermite-Simpson differs by rounding of the larger blocks amplified by the conditioning
-        # of the unfitted mush cells at 3 km; the slaved rule with fitted cells sits in between. The chains use the same block
-        # elimination as the single degrees (:henyey); the pivoted sweep of chains is compared on its own below.
-        for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-10), (FIT, 1e-11))
+        # trapezoid identical; Hermite-Simpson differs by rounding amplified by the unfitted mush cells at 3 km (1.4e-10
+        # in k, 2.1e-9 in the heating; its floor: eliminations of one degree differ by 1.6e-9); fitted cells in between
+        for (rule, tol) in (((cell_rule = :trapezoid,), 1e-13), ((cell_rule = :simpson,), 1e-9), (FIT, 1e-11))
             s2 = FC.face_solve_column(fs; n = 2, rule...)
             s4 = FC.face_solve_column(fs; n = 4, rule...)
-            c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4], elimination = :henyey)
-            # the default (pivoted) sweep of the chain: same solution to rounding (measured 4e-10 in the heating)
-            cp = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
-            @test rel(cp.sol.ks[1], c.sol.ks[1]) < 1e-9 && rel(cp.sol.ks[2], c.sol.ks[2]) < 1e-9
-            @test rel(cp.heating.P_total, c.heating.P_total) < 1e-8
+            c = FC.face_solve_column(fs; n = 2, rule..., degrees = [2, 4], forced = [2, 4])
             @test rel(c.sol.ks[1], s2.k) < tol
             @test rel(c.sol.ks[2], s4.k) < tol
             @test rel(c.heating.P_total, s2.heating.P_total + s4.heating.P_total) < 10tol
             @test count(>(0), c.sol.nfast) == count(>(0), s2.sol.nfast)
             # an unforced degree responds with exactly nothing, whatever the block order
-            c1 = FC.face_solve(fs, 2; rule..., degrees = [4, 2], forced = [2], elimination = :henyey)
+            c1 = FC.face_solve(fs, 2; rule..., degrees = [4, 2], forced = [2])
             @test rel(c1.k, s2.k) < tol
             @test abs(c1.ks[1]) < 1e-14
         end
@@ -889,6 +967,14 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
             @test abs(sa.heating.P_total - reff.heating.P_total) / reff.heating.P_total < tol
             @test length(radii) < length(mk(1000, 10000).grid.r) ÷ 2
         end
+        # a final check estimates the returned grid again and refines it (never coarsens) while a goal is above tol:
+        # one pass from the 3 / 30 km grid leaves 6.5e-5 at tol 1e-5, with the checks 1.7e-6 (measured)
+        r1, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1)
+        rc, ec, err = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1, checks = 2)
+        s1, sc = (FC.face_solve_column(FC.with_nodes(mk(3000, 30000), x); n = 2, cell_rule = :slaved) for x in (r1, rc))
+        @test rel(imag(s1.k), imag(reff.k)) > 1e-5 && rel(imag(sc.k), imag(reff.k)) < 1e-5 && length(rc) > length(r1)
+        @test err <= 1e-5 && err == FC.grid_error(ec) && ec[1].sol.r == FC.with_nodes(mk(3000, 30000), rc).grid.r
+        @test isnan(FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = 1e-5, passes = 1)[3])
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :other)
         @test_throws ArgumentError FC.target_sizes(est; tol = 1e-4, goal = :layers)
         # heating per interior layer: the layers add up to the total for any edges, and with the edges kept as nodes
@@ -930,7 +1016,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
             @test isfinite(inv) && abs(inv) < 1e-300
         end
         # whole solves on the test stack at low frequency: a liquid core is solved as "inertial-liquid" where that is
-        # finite (the default route), and that tends to the static liquid core (forced interface route) as σ -> 0
+        # finite (the default route), and that tends to the static liquid core (core_route = :static) as σ -> 0
         rel = Float64[]
         for σ in (1e-5, 3e-6)
             s = stack_inputs(σ)
@@ -938,7 +1024,7 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
                               s.μ_core, s.κ_core; merge(face_kw(3000, 30000), (porosity_thresh = 1.0,))...)
             @test fs.core == "liquid"
             ki = FC.face_solve(fs, 2; cell_rule = :simpson).k
-            ks = FC.face_solve(fs, 2; cell_rule = :simpson, core_route = :interface).k
+            ks = FC.face_solve(fs, 2; cell_rule = :simpson, core_route = :static).k
             @test isfinite(ki)
             push!(rel, abs(ki - ks) / abs(ks))
         end
@@ -960,13 +1046,17 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
                           fill(1e16, Nl), 1.0, zeros(Nl), zeros(Nl), 4π / 3 * rc^3 * ρi, ρi, ComplexF64(0.0),
                           ComplexF64(1e20); σ_R = 1e-5, dr_min = 250, dr_max = 200000, core = "liquid",
                           porosity_thresh = 1.0, visc_fluid = 1e8)
+        sc = fs.scales; rC = fs.grid.r[1]; Y6 = [1, 2, 4, 5, 3, 6]
         for n in (2, 12, 20, 30)
-            B, info = FC.face_core_rows(fs, fs.σ / fs.scales.ω0, n, fs.grid.types[1]; core_route = :interface)
-            @test size(B, 1) == 3
-            Js = info.J ./ transpose(norm.(eachcol(info.J)))
-            @test opnorm(FC.left_null_rows(info.J) * Js) < 1e-12
+            B, core = FC.face_core_rows(fs, fs.σ / sc.ω0, n, fs.grid.types[1]; core_route = :static)
+            @test size(B, 1) == 3 && core == "liquid"
+            gC = Gc_face() * fs.material.p.m_core / rC^2
+            Ic = CMNF.get_Ic(fs.σ / sc.ω0, rC / sc.R0, fs.ρ_core / sc.ρ0, gC / sc.g0, fs.μ_core / sc.μ0,
+                             fs.κ_core / sc.μ0, "liquid", n; G0 = sc.G0, Y = Y6)
+            Ics = Ic ./ transpose(norm.(eachcol(Ic)))
+            @test opnorm(B * Ics) < 1e-12
             # the unscaled null space loses the rank from degree 20 on (the failure this guards against)
-            @test size(nullspace(permutedims(info.J)), 2) == (n >= 20 ? 4 : 3)
+            @test size(nullspace(permutedims(Ic)), 2) == (n >= 20 ? 4 : 3)
         end
         # block rows that are not square raise instead of writing out of bounds
         ch = FC.Chain(2)
@@ -974,12 +1064,62 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         Cu, Du, Cl, Dl, _, _ = FC.face_gap_rows(fs, A, ch; cell_rule = :simpson)
         B1, _, Bt, bt = FC.face_boundary_rows(fs, ch)
         N = length(fs.grid.r)
-        z = FC.henyey_solve!(FC.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
+        z = FC.henyey_pivot!(FC.PivotWork(6), B1, Cu, Du, Cl, Dl, Bt, bt)
         @test z[N][FC.node_slots(fs.grid.types[N]) .== FC.SΨ][1] * fs.scales.Sd[6] ≈ 5 / fs.grid.r[N] rtol = 1e-10
-        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt,
-                                                        bt)
-        @test_throws DimensionMismatch FC.henyey_solve!(FC.HenyeyWork(N, 4), B1, Cu, Du, Cl, Dl, Bt, bt)
+        @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(6), vcat(B1, B1[1:1, :]), Cu, Du, Cl, Dl, Bt, bt)
+        @test_throws DimensionMismatch FC.henyey_pivot!(FC.PivotWork(4), B1, Cu, Du, Cl, Dl, Bt, bt)
+        # a block row that leaves a state of node 3 free raises with that node instead of returning Inf or NaN states
+        j = 3; Cz, Dz, Lz, Ez = map(x -> copy.(x), (Cu, Du, Cl, Dl))
+        foreach(X -> X[:, 2] .= 0, (Cz[j], Lz[j], Dz[j-1], Ez[j-1]))
+        @test z[j][2] != 0
+        e = try FC.henyey_pivot!(FC.PivotWork(6), B1, Cz, Dz, Lz, Ez, Bt, bt); nothing catch err; err end
+        @test e isa FC.SingularPivot && (e.node, e.state) == (j, 2)
         @test_throws ErrorException FC.left_null_rows(ComplexF64[1 2; 2 4; 3 6])
+    end
+
+    @testset "inertial liquid core of lost rank: static core instead" begin
+        # core solutions (regular, Bessel, slip column): with the Bessel column zero or parallel to the regular one the
+        # inertial route gives no rows, and face_core_rows takes the static core; on the static route lost rank raises
+        fl = (core = "liquid",)
+        reg = ComplexF64[1, 0.5, 0, 0, 2, 3]; bes = ComplexF64[0.3, 0.1, 0.2, 0, 1, -1]
+        slip = ComplexF64[0, 1, 0, 0, 0, 0]
+        good = hcat(reg, bes, slip)
+        B = FC.core_solution_rows(fl, good, :inviscid; inertial = true)
+        @test size(B, 1) == 2 && opnorm(B * good[[1, 3, 4, 6], 1:2]) < 1e-12
+        B3 = FC.core_solution_rows(fl, good, :solid; inertial = true)
+        @test size(B3, 1) == 3 && opnorm(B3 * good) < 1e-12
+        under = hcat(reg, zeros(ComplexF64, 6), slip)
+        par = hcat(reg, 1e3 .* reg, slip)
+        for Ic in (under, par)
+            @test FC.core_solution_rows(fl, Ic, :inviscid; inertial = true) === nothing
+        end
+        @test FC.core_solution_rows(fl, par, :solid; inertial = true) === nothing
+        @test FC.core_solution_rows(fl, par, :mush; inertial = true) === nothing
+        @test_throws ErrorException FC.core_solution_rows(fl, par, :solid)
+        @test FC.left_null_rows(par; strict = false) === nothing
+        @test size(FC.left_null_rows(good; strict = false), 1) == 3
+        # the test stack at 1e-9 rad/s: the Bessel column, normalised before its cast to Float64, keeps the inertial
+        # core at degree 52 (cast first, it underflowed to zero from degree 49 on); its k is the static core's to 1e-12
+        stack(σ) = (s = stack_inputs(σ); FC.face_spec(σ, s.r, s.ρ, s.η, s.μ, s.κc, s.κdc, s.κl, s.ηl, s.ϕ, s.k,
+                                                       s.m_core, s.ρ_core, s.μ_core, s.κ_core; face_kw(3000, 30000)...))
+        fs = stack(1e-9)
+        ωs = fs.σ / fs.scales.ω0; t1 = fs.grid.types[1]
+        @test t1 === :solid && fs.core == "liquid"
+        for n in (40, 52)
+            Bi, ci = FC.face_core_rows(fs, ωs, n, t1)
+            @test size(Bi, 1) == 3 && ci == "inertial-liquid"
+        end
+        ka = FC.face_solve(fs, 52; cell_rule = :slaved).k
+        kf = FC.face_solve(fs, 52; cell_rule = :slaved, core_route = :static).k
+        @test abs(ka - kf) < 1e-12 * abs(kf)
+        # at 1e-12 rad/s the Bessel functions raise an AmosException (argument beyond their Float64 range): the static
+        # core; any other error of the inertial core is raised (degree -1 has no double factorial)
+        fl = stack(1e-12)
+        Bs, cs = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1)
+        Bf, _ = FC.face_core_rows(fl, fl.σ / fl.scales.ω0, 2, t1; core_route = :static)
+        @test size(Bs, 1) == 3 && cs == "liquid"
+        @test Bs ≈ Bf rtol = 1e-14
+        @test_throws ErrorException FC.face_core_rows(fs, ωs, -1, t1)
     end
 
     @testset "heating inside cells: fluid cells of fourth order, layers across cells" begin
@@ -1038,20 +1178,21 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test count(P -> P.step, fl.pieces) == 1 && length(fl.pieces) == 4
         @test length(fy.pieces) == length(fy.material.p.ρ) && all(P -> P.step, fy.pieces[2:end])
         @test all(x -> minimum(abs.(fi.grid.r .- x)) < 1e-6, fi.material.p.knots)
-        # the adapted grid needs no node on the kinks: as in a run (a cold start of two passes and one more, then one pass
-        # per warm call) it meets its tolerance on every call (measured at most 0.67 and 0.85 of it at 1e-3 and 1e-4 over
-        # a cold and three warm calls), with fewer nodes than knots at 1e-3; at 1e-5 one warm call missed by 1.29
+        # the grid needs no node on the kinks: as in a run (two passes cold, then one pass and the checks per call) it
+        # meets its tolerance on every call (measured at most 0.62, 0.57 and 0.75 of it at 1e-3, 1e-4 and 1e-5 over
+        # four calls, the same with one check), with fewer nodes than knots at 1e-3
         mk(a, b) = face_stack(1e-5, a, b; profile = :limited)
         ref = FC.face_solve_column(mk(15, 150); n = 2, cell_rule = :slaved)
         function missed(r, tol)
             c = FC.face_solve_column(FC.with_nodes(mk(3000, 30000), r); n = 2, cell_rule = :slaved)
             return max(abs(imag(c.k) / imag(ref.k) - 1), abs(c.heating.P_total / ref.heating.P_total - 1)) / tol
         end
-        for tol in (1e-3, 1e-4)
+        for tol in (1e-3, 1e-4, 1e-5)
             radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 2)
             e = Float64[]
             for _ in 1:4
-                radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 1, start = radii)
+                radii, _ = FC.adapt_nodes(ω -> mk(3000, 30000), (1e-5,); tol = tol, passes = 1, start = radii,
+                                          checks = FC.GRID_CHECKS)
                 push!(e, missed(radii, tol))
             end
             @test all(<(1), e)
@@ -1072,7 +1213,10 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test length(g) == 5 && g[1] ≈ 1e-7 && g[end] ≈ 1e-3 && g[3] ≈ 1e-5
         gp = FC.goal_frequencies(σs, [5e-5, 1.01e-5, 5e-3])
         @test length(gp) == 6 && any(≈(5e-5), gp) && !any(≈(1.01e-5), gp) && maximum(gp) ≈ 1e-3
-        @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6] && FC.goal_frequencies([0.0]) ≈ [1e-6]
+        @test FC.goal_frequencies([0.0, 3e-6]) ≈ [3e-6]
+        @test FC.goal_frequencies([0.0]) == [Obliqua.constants.STATIC_SIGMA]
+        # down to the lowest dynamic frequency, with no fixed lower limit
+        @test FC.goal_frequencies([1e-14, 1e-10]) ≈ exp10.(-14:-10) && FC.goal_frequencies([3e-15]) ≈ [3e-15]
         # each call records, per kind of chain, the frequency of the largest |Im k|; options without an output folder
         # record nothing
         key = "veitchii_peaks_test"; delete!(FC.PEAKS, key)
@@ -1116,11 +1260,11 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         # only the rates of the dragged layers enter: rates changed four layers and more below them (beyond the reach
         # of the limited faces) leave the solve unchanged, rates doubled in the dragged layers change it
         jd = jl(minimum(fv.grid.r[dr]))
-        k0 = FC.face_solve(fv, 2).k
+        k0 = FC.face_solve(fv, 2; cell_rule = :trapezoid).k
         lo = copy(rt); lo[1:jd-4] .= 1.0
-        @test jd > 8 && FC.face_solve(spec(merge(kw, (σ_R = lo, σ_Rr = 0.5 .* lo))), 2).k == k0
+        @test jd > 8 && FC.face_solve(spec(merge(kw, (σ_R = lo, σ_Rr = 0.5 .* lo))), 2; cell_rule = :trapezoid).k == k0
         hi = copy(rt); hi[jd:end] .*= 2
-        k2 = FC.face_solve(spec(merge(kw, (σ_R = hi, σ_Rr = 0.5 .* hi))), 2).k
+        k2 = FC.face_solve(spec(merge(kw, (σ_R = hi, σ_Rr = 0.5 .* hi))), 2; cell_rule = :trapezoid).k
         @info "drag rates per layer: relative change of k with doubled rates" abs(k2 / k0 - 1)
         @test abs(k2 / k0 - 1) > 1e-4
     end
@@ -1215,24 +1359,191 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         c30 = FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:mush,), end_decay = 30.0)
         @test count(c30.slaving.slaved) == count(cS.sol.slaving.slaved)
         @test abs(c30.k - cS.k) < 1e-13 * abs(cS.k)
-        # slave_tol = 0 releases every node, and every mush cell with a fast set is a fitted group cell
-        c0 = FC.face_solve(fs, 2; FIT..., slave_classes = (:mush,))
+        # without mush slaving every mush cell with a fast set is a fitted group cell
+        c0 = FC.face_solve(fs, 2; FIT...)
         @test !any(c0.slaving.slaved)
         @test count(>(0), c0.nfast) > nm ÷ 2
         @test all(i -> c0.nfast[i] == 0 || fs.grid.types[i+1] === :mush, eachindex(c0.nfast))
 
-        # slaved fluid runs as well (optional): the viscous shear pairs of the fluid eliminated; the fluid heating
-        # then takes Simpson's rule on the slaved states instead of the midpoint rule, so k and the heating agree with
-        # the fitted rule within its discretisation error (measured: 420 of 539 fluid nodes slaved, k 4.9e-11, heating
-        # 3.2e-8, closure -1.32e-6 against -1.29e-6)
+        # fluid runs (optional) are slaved too, here on one stretch. The four states converge at 54 of 537 inner nodes
+        # only, so the shear pairs are eliminated, above a lower margin of 117 full nodes (478 km) whose cells are too
+        # narrow for the layer to decay by exp(-15) (exp(-0.3) across the lowest): measured 420 of 539 fluid nodes
+        # slaved, k 4.5e-11 and heating 2.0e-10 off the fitted rule, closure -5.075e-9 against -5.162e-9
         cB = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid))
-        nfl = count(i -> cB.sol.slaving.slaved[i] && fs.grid.types[i] === :fluid, eachindex(fs.grid.r))
-        @test nfl > count(==(:fluid), fs.grid.types) ÷ 2
+        sl = cB.sol.slaving
+        @test sl.shear_sets == [:pair] && sl.shear_spans == [368:787]
+        @test count(i -> sl.slaved[i] && fs.grid.types[i] === :fluid, eachindex(fs.grid.r)) == 420
         @test abs(cB.k - cF.k) / abs(cF.k) < 1e-9
-        @test abs(cB.heating.P_total / cF.heating.P_total - 1) < 1e-6
-        @test abs(cB.closure - cF.closure) < 1e-6 && cB.passive
-        @test count(c -> c isa FC.EndCell && c.cls === :fluid, cB.sol.cellinfo) >= 1
-        @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:solid,))
+        @test abs(cB.heating.P_total / cF.heating.P_total - 1) < 1e-8
+        @test abs(cB.closure - cF.closure) < 1e-9 && cB.passive
+        @test count(c -> c isa FC.EndCell && c.cls === :fluid, cB.sol.cellinfo) == 2
+        @test_throws ArgumentError FC.face_solve(fs, 2; cell_rule = :slaved, slave_classes = (:core,))
+    end
+
+    @testset "slaved soft fluid: the four shear and buoyancy states eliminated" begin
+        # the stack at 1e-14 rad/s (|mu~| = σ η at most 1e-6 Pa in its fluid), with equal fluid cells
+        rel(a, b) = abs(a - b) / abs(b)
+        σ = 1e-14
+        fs0 = face_stack(σ, 20_000, 100_000)
+        fl = findall(==(:fluid), fs0.grid.types); rlo, rhi = fs0.grid.r[first(fl)], fs0.grid.r[last(fl)]
+        radii(n) = sort(unique(vcat(filter(r -> r < rlo || r > rhi, fs0.grid.r),
+                                    collect(range(rlo, rhi, length = n + 1)))))
+        cells(n) = FC.with_nodes(fs0, radii(n))
+        fs = cells(80); x = fs.grid.r ./ fs.scales.R0; ch = FC.Chain(2)
+        A = FC.face_node_matrices(fs, ch); i = findall(==(:fluid), fs.grid.types)[40]
+        q, pr = (FC.SlaveSpec(:fluid, ch; set = s) for s in (:quartet, :pair))
+        @test q.fast == [1, 2, 4, 5] && pr.fast == [2, 5]
+        # six steps at a node, the derivative through its neighbours
+        function steps(step, sp)
+            P = [FC.GPoint(A[j], sp) for j in i-1:i+1]
+            Hp = FC.d3(P[1].H0, P[2].H0, P[3].H0, x[i-1], x[i], x[i+1])
+            H = copy(P[2].H0); c = Float64[]
+            for _ in 1:6
+                Hn = step(P[2], H, Hp); push!(c, opnorm(Hn - H, Inf) / opnorm(P[2].H0, Inf)); H = Hn
+            end
+            return (c = c, H = H, p = P[2], Hp = Hp)
+        end
+        # the step through the fast block of the map converges in three steps (measured 1.7e-12), the step through A22
+        # alone by half a step at a time (1.3e-2 at the sixth); the reduced matrix keeps the slow modes only (measured
+        # 4.5 per R, the eliminated ones 6.9e5)
+        f6, g6 = steps(FC.fstep, q), steps(FC.gstep, q)
+        @test f6.c[3] < 1e-10 && g6.c[6] > 1e-3
+        @test maximum(abs, eigvals(FC.greduced(f6.p, q, f6.H))) < 10
+        @test minimum(abs, eigvals(f6.p.A22 - f6.H * f6.p.A12)) > 1e5
+        # the map of the shear pair flips between two here (changes 1.3e-8, 1.0, 6e-12, 3.7e-3, 6e-14, 9e-5): a small
+        # step alone is no test, and the node test (two small steps in a row) fails it within four steps
+        fp = steps(FC.fstep, pr)
+        @test fp.c[1] < 1e-6 && fp.c[2] > 0.1
+        @test FC.node_convergence!(FC.fstep(fp.p, fp.p.H0, fp.Hp), fp.p, fp.Hp, 3, 1e-4; c0 = fp.c[1]) > 1e-4
+        # the run slaved with the four states, every inner node (79, two end cells): Im k within 2e-4 of the full run on
+        # 40 cells (measured 1.0e-4) and the heating closed within 1e-4 (4.8e-5); on 160 cells both close within 1e-4
+        # (full: 5.7e-5 on 40, 80 and 160 cells)
+        full(f) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush,))
+        slaved(f; kw...) = FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), kw...)
+        u40 = full(cells(40)); c80 = slaved(fs)
+        sl = c80.sol.slaving
+        @test count(j -> sl.slaved[j] && fs.grid.types[j] === :fluid, eachindex(fs.grid.r)) == 79
+        @test sl.shear_sets == [:quartet] && count(c -> c isa FC.EndCell, c80.sol.cellinfo) == 2
+        @test all(i -> sl.sconvs[i] <= 1e-4, findall(c -> c isa FC.EndCell, c80.sol.cellinfo))
+        @test rel(imag(c80.k), imag(u40.k)) < 2e-4 && abs(c80.closure - 1) < 1e-4
+        f160 = cells(160)
+        @test abs(slaved(f160).closure - 1) < 1e-4 && abs(full(f160).closure - 1) < 1e-4
+        # every cell of a stretch converges: with six steps per cell the cells do not (measured 3e-3 to 1e-5 at the
+        # sixth), and the run is the full one, bit for bit
+        c6 = slaved(fs; slaving = FC.slave_options(cell_order = 6))
+        @test c6.sol.slaving.shear_sets == [:none] && c6.k == full(fs).k
+        # and only with its kept modes resolved: |eig B| h is about 1e-2 here (4.5 per R, cells of 2.7e-3 R), and a
+        # bound of 1e-4 leaves the run full
+        cr = slaved(fs; slaving = FC.slave_options(resolve = 1e-4))
+        @test cr.sol.slaving.shear_sets == [:none] && cr.k == full(fs).k
+        # a narrow end cell becomes a full margin and the rest of the run stays slaved: with a node 50 m above the floor
+        # of the fluid (its layer decays by exp(-0.2) across that cell) nodes 39 to 117 are slaved and Im k moves by
+        # 6.9e-7 (measured; the full rule on that grid 4.0e-4, closure -4.4e-4)
+        cm = slaved(FC.with_nodes(fs0, sort(vcat(radii(80), rlo + 50.0))))
+        @test cm.sol.slaving.shear_spans == [39:117]
+        @test rel(imag(cm.k), imag(c80.k)) < 1e-5 && abs(cm.closure - 1) < 1e-4
+        # rotating chain: 80 fluid cells hold |k| to 1.5e-6 against the cells cut in four; on 20, profile knots inside
+        # cells, the estimate gives that error (measured 1.00 of it in |k|, 1.13 in Im k; halving without the knots 1.41
+        # and 1.35). On 80 cells the Im k error, 2.9e-5, is within 3 times its rounding noise (nodes moved by 1e-9 R).
+        chr = FC.rotating_chain(2, 2, 6; Ω = 1e-4)
+        quarter(f) = (x = sort(unique(f.grid.r)); d = diff(x);
+                      sort(unique(vcat(x, [x[j] + d[j] * q for j in eachindex(d) for q in (0.25, 0.5, 0.75)]))))
+        @test rel(slaved(fs; chain = chr).k, slaved(FC.with_nodes(fs0, quarter(fs)); chain = chr).k) < 1e-5
+        f20 = cells(20)
+        est = FC.face_error_estimate(f20, 2; chain = chr, cell_rule = :slaved, slave_classes = (:mush, :fluid))
+        ref = slaved(FC.with_nodes(fs0, quarter(f20)); chain = chr).k
+        ek, ei = abs(est.k - ref) / abs(ref), rel(imag(est.k), imag(ref))
+        @test 0.8 < abs(est.k - est.k2) / abs(est.k) / ek < 1.25 && 0.8 < rel(imag(est.k), imag(est.k2)) / ei < 1.25
+    end
+
+    @testset "slaved solid: the end cells of a stretch converge" begin
+        # the inner core of prem_solid at 1e-12 rad/s (5e14 Pa s) with two cells of 0.035 R above the seed and of
+        # 0.008 R above them: the decay margins leave node 2 alone, the maps of both its cells do not converge (change
+        # 1.8), and slaving it put the heating closure off by 1.9 (measured; Im k 8.5e-5). The margins grow past it
+        d = core_data("prem_solid"); fs0 = core_face(d, 1e-12)
+        ri = core_top(d, "inner_core"); R = fs0.grid.r[end]; r0 = fs0.grid.r[1]
+        fs = FC.with_nodes(fs0, sort(unique(vcat(filter(r -> r > ri || r <= r0, fs0.grid.r), r0 .+ [0.035, 0.07] .* R,
+                                                 collect(range(r0 + 0.07R, ri, step = 0.008R)), ri))))
+        s = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :inviscid, :fluid, :solid))
+        u = FC.face_solve_column(fs; n = 2, cell_rule = :slaved)
+        sl = s.sol.slaving
+        @test first(first(sl.shear_runs)) == 1 && fs.grid.r[last(first(sl.shear_runs))] == ri
+        @test isempty(first(sl.shear_spans))
+        @test all(i -> sl.sconvs[i] <= 1e-4, findall(c -> c isa FC.EndCell && c.cls !== :inviscid, s.sol.cellinfo))
+        @test s.k == u.k && abs(s.closure - 1) < 1e-6
+    end
+
+    @testset "slaved fluid shell: end cells from the node pass carry the identity change of variables" begin
+        # stratified viscous shell at 1e-6 rad/s: its decoupled end cells take their slaving data from the node pass;
+        # the same shell without slaving on a 4x finer grid is the reference (measured 9.8e-5 apart, closure 1.6e-4)
+        fs = fluid_shell(1e-6, 1e-5, 5_000; ρb = 5500.0, ρt = 4500.0, cls = :fluid)
+        s = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :inviscid, :fluid, :solid))
+        f = FC.face_solve_column(fluid_shell(1e-6, 1e-5, 1_250; ρb = 5500.0, ρt = 4500.0, cls = :fluid); n = 2,
+                                 cell_rule = :slaved)
+        @test count(c -> c isa FC.EndCell, s.sol.cellinfo) == 2 && abs(s.closure - 1) < 1e-3
+        @test abs(imag(s.k) - imag(f.k)) / abs(imag(f.k)) < 1e-3
+    end
+
+    @testset "auto fluid class: the shear share of a piece and its form" begin
+        # the auto piece is inviscid unless a viscous radius lies in it
+        fa = fluid_shell(1e-3, 1e-7, 5_000; cls = :auto)
+        @test fa.info.auto == [1] && [P.cls for P in fa.pieces] == [:inviscid]
+        @test fluid_shell(1e-3, 1e-7, 5_000; cls = :auto, viscous = [4.8e6]).pieces[1].cls === :fluid
+        @test fluid_shell(1e-3, 1e-7, 5_000; cls = :auto, viscous = [1e6]).pieces[1].cls === :inviscid
+        # the share against the change of Im k from the inviscid to the viscous form (references converged in dr to
+        # 1e-11): 1.2e-2 and 3.1e-6, 1e4 apart in drag; the layer that welds the fluid to the solid core carries it
+        US = (:mush, :inviscid, :fluid, :solid)
+        for γ in (1e-7, 1e-3)
+            fs = fluid_shell(1e-3, γ, 5_000; cls = :auto)
+            c = FC.face_solve_column(fs; n = 2, cell_rule = :slaved)
+            cv = FC.face_solve_column(fluid_shell(1e-3, γ, 1_250; cls = :fluid); n = 2, cell_rule = :slaved,
+                                      slave_classes = US)
+            obs = abs(imag(c.k) - imag(cv.k)) / abs(imag(cv.k))
+            sh = FC.shear_shares(fs, c.sol, c.heating.P_total)[1]
+            @test 0.5 < sh / obs < 2
+            # the piece goes viscous where its share is above MODEL_SHARE * grid_tol
+            @test FC.viscous_pieces(fs, c.sol, c.heating.P_total, 3sh / FC.MODEL_SHARE) == Float64[]
+            @test length(FC.viscous_pieces(fs, c.sol, c.heating.P_total, sh / (3FC.MODEL_SHARE))) == 1
+        end
+    end
+
+    @testset "auto fluid class: each degree's end layer has its own decay" begin
+        # a jump of V of degree 2 at the surface of the shell: in the chain of degrees 2, 4, 6 it takes the decay of
+        # degree 2's layer, as with degree 2 alone; the decay of the chain's fastest layer (degree 6, d6 per unit of
+        # l(l+1) |J|^2) would give 2.7 to 3.2 times that here
+        for (σ, γ) in ((1e-3, 1e-3), (1e-6, 1e-5))
+            fs = fluid_shell(σ, γ, 5_000; cls = :auto)
+            N = length(fs.grid.r); mt = FC.fluid_material(fs, fs.grid.r[N], fs.pieces[1])
+            ch3 = FC.Chain([2, 4, 6], [2])
+            d1 = FC.end_layer_drag(fs, N, 1, (ComplexF64[1], ComplexF64[]), mt, FC.Chain(2), [6], Int[])
+            d3 = FC.end_layer_drag(fs, N, 1, (ComplexF64[1, 0, 0], ComplexF64[]), mt, ch3, [6, 20, 42], Int[])
+            d6 = FC.end_layer_drag(fs, N, 1, (ComplexF64[0, 0, 1], ComplexF64[]), mt, ch3, [6, 20, 42], Int[])
+            @test d1 > 0
+            @test d3 ≈ d1 rtol = 1e-12
+            @test abs(6d6 / (42d1) - 1) > 0.5
+        end
+    end
+
+    @testset "auto fluid class: the grid's error carries the model share, and a promotion is estimated again" begin
+        # drag 1e-3: the piece stays inviscid, and its share (2.9e-6, against a grid error of 3.2e-7) is in the error
+        mk3(ω; viscous = ()) = fluid_shell(ω, 1e-3, 50_000; cls = :auto, viscous = viscous)
+        forms = Dict{Float64,Vector{Float64}}()
+        _, ests, err = FC.adapt_nodes(mk3, [1e-3]; tol = 1e-3, passes = 1, checks = 1, forms = forms)
+        e = ests[1]; ms = FC.model_share(e.fs, e.sol, e.P, Float64[])
+        @test isempty(forms) && ms > 1e-6 && err ≈ FC.grid_error(ests) + ms
+        @test FC.model_share(e.fs, e.sol, e.P, [4.8e6]) == 0.0
+        # drag 1e-7: the first check makes the piece viscous, so its estimates (of the inviscid form, error 2e-8)
+        # do not end the checks; the returned estimate is of the viscous form
+        mk7(ω; viscous = ()) = fluid_shell(ω, 1e-7, 50_000; cls = :auto, viscous = viscous)
+        forms = Dict{Float64,Vector{Float64}}()
+        _, ests, err = FC.adapt_nodes(mk7, [1e-3]; tol = 0.1, passes = 0, checks = 1, forms = forms)
+        @test length(forms[1e-3]) == 1 && ests[1].fs.pieces[1].cls === :fluid
+        @test err ≈ FC.grid_error(ests)
+        # without auto pieces `forms` changes nothing (here a check that does not stop at the tolerance gives 33 nodes)
+        mki(ω; viscous = ()) = fluid_shell(ω, 1e-5, 50_000; ρb = 5500.0, ρt = 4500.0)
+        a1 = FC.adapt_nodes(mki, [1e-6]; tol = 1e-3, passes = 1, checks = 2)
+        a2 = FC.adapt_nodes(mki, [1e-6]; tol = 1e-3, passes = 1, checks = 2, forms = Dict{Float64,Vector{Float64}}())
+        @test a1[1] == a2[1] && a1[3] == a2[3]
     end
 
     @testset "static response: equilibrium tide of a fluid column" begin
@@ -1285,7 +1596,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
               for σ in (1e-12, 1e-13, 1e-15)]
         @test dk[1] < 5e-5 && dk[2] < 2e-6 && dk[3] < 2e-7 && dk[1] > 10 * dk[2] > 10 * dk[3]
         # forced_response at σ = 0: the equilibrium tide where the column relaxes over a liquid core, else the face
-        # solve at 1e-14 rad/s with a warning (an elastic mantle: k 0.83 against 1.03)
+        # solve at STATIC_SIGMA with a warning (an elastic mantle: k 0.605, the centre-node column 0.604 on constant
+        # layers, against 1.03)
         p = (r = s.r, ρ = s.ρ, η = s.η, ϕ = s.ϕ, K = s.k, κl = s.κl, m_core = s.m_core, ρ_core = s.ρ_core, R = s.r[end],
              dv = 4π / 3 .* (s.r[2:end] .^ 3 .- s.r[1:end-1] .^ 3))
         Nl = length(s.ρ)
@@ -1299,8 +1611,8 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         oel = merge(o, (moduli = ω -> mods(ω; μ = μel),))
         osc = merge(o, (kw = merge(o.kw, (core = "solid",)),))
         @test !FC.relaxes_static(oel) && !FC.relaxes_static(osc)
-        rf = @test_logs (:warn, r"face solve at 1e-14") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
-        @test 0.7 < real(rf.k) < 0.9 && imag(rf.k) == 0 && all(iszero, rf.prf)
+        rf = @test_logs (:warn, r"face solve at 1.0e-18") match_mode = :any FC.forced_response(0.0, p, oel, 2, nothing)
+        @test 0.58 < real(rf.k) < 0.63 && imag(rf.k) == 0 && all(iszero, rf.prf)
         # a dynamic response records its |Im k| for the grid of the next call of its output folder, the static one not
         key = "veitchii_forced_peak"; delete!(FC.PEAKS, key); op = merge(o, (outpath = key,))
         FC.forced_response(0.0, p, op, 2, nothing)
@@ -1387,13 +1699,13 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         cf = [FC.face_solve_column(stiff_stack(2e-4, a, 10a); n = 2, FIT..., chain = ch(3.5e-4)).closure - 1
               for a in (3000, 1000)]
         @test abs(cf[2]) < 5e-5 && abs(cf[1]) / abs(cf[2]) > 4
-        # slaved fluid runs carry the toroidal pairs as fast slots (measured -3.5e-6, -2.0e-6 at 3000, 1000 m)
-        ss = FC.SlaveSpec(:fluid, c6)
+        # slaved fluid runs carry the toroidal pairs as fast slots, with U, V, X, Y of each spheroidal degree: Phi and
+        # Psi are left (the shear pair alone leaves U and X as well)
+        ss = FC.SlaveSpec(:fluid, c6); sp = FC.SlaveSpec(:fluid, c6; set = :pair)
         @test all(in(ss.fast), 19:22)                      # W, T of degrees 3 and 5 after 3 x 6 spheroidal slots
-        cs = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, slave_classes = (:mush, :fluid), chain = c6)
-        @test abs(cs.closure - 1) < 1e-5 && rel(cs.k, c.k) < 1e-5
+        @test ss.slow == [3, 6, 9, 12, 15, 18] && sp.slow == [1, 3, 4, 6, 7, 9, 10, 12, 13, 15, 16, 18]
         # σ = 1e-9 (2Ω/σ = 2e5), m = 1: closure measured 3.3e-9; with z_i = R_i z_{i+1} in the back substitution
-        # it was 1.3e-5, with the rows scaled before each factorisation 2.5
+        # it was 1.3e-5
         clow = FC.face_solve_column(face_stack(1e-9, 3000, 30000); n = 2, cell_rule = :slaved,
                                     chain = FC.rotating_chain(2, 1, 12; Ω = 1e-4))
         @test abs(clow.closure - 1) < 1e-7
@@ -1493,48 +1805,44 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test all(iszero, c.sol.y[4, :])                         # nor spheroidal shear traction (Y)
     end
 
-    @testset "inviscid fluid: buoyancy frame" begin
+    @testset "inviscid fluid: dynamic pressure state" begin
         rel(a, b) = abs(a - b) / abs(b)
         # stratified shells (K = 1e12 Pa) at σ = 1e-6 rad/s with σ_R = 1e-5 s^-1: density 6000 -> 4000 (stable),
         # 4000 -> 6000 (unstable) and 5270 -> 4730 kg m^-3 (close to adiabatic)
         σ = 1e-6; γ = 1e-5; ch = FC.Chain(2)
-        fast = Dict{String,Float64}(); plain = Dict{String,Float64}()
         for (lab, ρb, ρt) in (("stable", 6000.0, 4000.0), ("unstable", 4000.0, 6000.0), ("adiabatic", 5270.0, 4730.0))
             fs = fluid_shell(σ, γ, 100000; ρb = ρb, ρt = ρt, K = 1e12)
             fg = fs.grid; sc = fs.scales; m = fs.material
-            j = cld(length(fg.r), 2); P = fs.pieces[fg.piece[j]]; mt = fs.mat[j]
+            j = cld(length(fg.r), 2); P = fs.pieces[fg.piece[j]]; mt = fs.mat[j]; r = fg.r[j]
             δ = 1e-5 * sc.R0
-            A = FC.node_matrix(mt, fg.r[j], :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
-            f = FC.cell_frames(m, P, fg.r[j] - δ, fg.r[j] + δ, sc)[2]
-            # the frame matrix is T^-1 A T - T' and the rows R T^-1, with T the identity plus (a, c) in the U column
-            T = Matrix{ComplexF64}(I, 4, 4); T[3, 1] = f[1]; T[4, 1] = f[2]
-            Tp = zeros(ComplexF64, 4, 4); Tp[3, 1] = f[3]; Tp[4, 1] = f[4]
-            At = FC.frame_matrix!(copy(A), f, ch)
-            @test opnorm(At - (T \ (A * T) - Tp)) < 1e-12 * opnorm(At)
-            Rw = ComplexF64[1 2 3 4; -2 1 0.5 3; 0.3 -1 2 1]; z = ComplexF64[1, 2im, -3, 0.5 + 1im]
-            @test norm(FC.frame_rows!(copy(Rw), f, ch) * FC.frame_to_node(z, f, ch) - Rw * z) < 1e-12 * norm(Rw * z)
-            @test norm(FC.node_to_frame(FC.frame_to_node(z, f, ch), f, ch) - z) < 1e-14 * norm(z)
+            dρ = (FC.material_at(m, r + δ, P).ρ - FC.material_at(m, r - δ, P).ρ) / 2δ
+            # the cell matrix in (U, Phi, D, Psi~) is the fluid matrix with V eliminated (in U, Phi, X, Psi), in the
+            # variables X = a U - ρ Phi - D, Psi = Psi~ - c U: W^-1 A W - W^-1 W' (a = ρg, c = 4πGρ, non-dimensional)
+            ρs = mt.ρ / sc.ρ0; g = mt.g / sc.g0; rs = r / sc.R0; G4 = 4π * FC.G / sc.G0
+            ρp = dρ * sc.R0 / sc.ρ0; gp = G4 * ρs - 2g / rs
+            kept, el, al = FC.inviscid_index(ch)
+            F = FC.node_matrix(mt, r, :fluid, σ / sc.ω0, 2, sc; inertial_terms = true)
+            Aold = F[kept, kept] - F[kept, el] * (F[al, el] \ F[al, kept])
+            W = ComplexF64[1 0 0 0; 0 1 0 0; ρs*g -ρs -1 0; -G4*ρs 0 0 1]
+            Wp = zeros(ComplexF64, 4, 4); Wp[3, 1] = ρp * g + ρs * gp; Wp[3, 2] = -ρp; Wp[4, 1] = -G4 * ρp
+            A = FC.add_density_slope!(FC.node_matrix(mt, r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true), ρp,
+                                      mt, ch, sc)
+            @test opnorm(A - W \ (Aold * W - Wp)) < 1e-9 * opnorm(A)
             # its fast pair is the drag-limited buoyancy wave of the profile, R0 k_h |N| / (σ |σ + i σ_R|)^1/2 with
             # N^2 = -g (ρ'/ρ + ρ g / K) (measured to 2e-6, for N^2 of either sign)
-            dρ = (FC.material_at(m, fg.r[j] + δ, P).ρ - FC.material_at(m, fg.r[j] - δ, P).ρ) / 2δ
             N2 = -mt.g * (dρ / mt.ρ + mt.ρ * mt.g / real(mt.Ks))
-            ev = sort(eigvals(At), by = abs)
-            fast[lab] = sqrt(abs(ev[3] * ev[4])); plain[lab] = maximum(abs, eigvals(A))
-            @test rel(fast[lab], sc.R0 * sqrt(6) / fg.r[j] * sqrt(abs(N2)) / sqrt(σ * abs(σ + im * γ))) < 1e-4
+            ev = sort(eigvals(A), by = abs)
+            @test rel(sqrt(abs(ev[3] * ev[4])), sc.R0 * sqrt(6) / r * sqrt(abs(N2)) / sqrt(σ * abs(σ + im * γ))) < 1e-4
             @test lab == "unstable" ? N2 < 0 : lab == "stable" ? N2 > 5e-7 : abs(N2) < 3e-8
         end
-        # close to adiabatic the plain node matrix is far stiffer than the solution (measured 11.5); in the stable
-        # shell its eigenvalues are the buoyancy wave itself (ratio 1.0)
-        @test plain["adiabatic"] / fast["adiabatic"] > 8
-        @test 0.8 < plain["stable"] / fast["stable"] < 1.25
-        # framed cells converge at third to fourth order (stable shell, Im k at 25, 12.5, 6.25 km: steps 1.1e-8,
-        # 1.4e-9), and the face fluxes close the energy to rounding
+        # cells converge at third to fourth order (stable shell, Im k at 25, 12.5, 6.25 km: steps 1.1e-8, 1.4e-9),
+        # and the face fluxes close the energy to rounding
         cs = [FC.face_solve_column(fluid_shell(σ, γ, dr; ρb = 6000.0, ρt = 4000.0, K = 1e12); n = 2,
                                    cell_rule = :slaved) for dr in (25000, 12500, 6250)]
         d = abs.(diff(imag.(getfield.(cs, :k))))
         @test d[1] / d[2] > 5 && d[2] < 1e-4 * abs(imag(cs[3].k))
         @test all(c -> abs(c.closure - 1) < 1e-12, cs)
-        # the grid error estimate (stage values in the frame) predicts the error against 3 km cells
+        # the grid error estimate (stage values in the cell variables) predicts the error against 3 km cells
         mk(dr) = fluid_shell(σ, γ, dr; ρb = 6000.0, ρt = 4000.0, K = 1e12)
         ref = FC.face_solve_column(mk(3125); n = 2, cell_rule = :slaved)
         est = FC.face_error_estimate(mk(50000))
@@ -1542,6 +1850,86 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         radii, _ = FC.adapt_nodes(ω -> mk(50000), (σ,); tol = 1e-5, passes = 3)
         sa = FC.face_solve_column(FC.with_nodes(mk(50000), radii); n = 2, cell_rule = :slaved)
         @test rel(imag(sa.k), imag(ref.k)) < 1e-5 && length(radii) < length(mk(6250).grid.r)
+        # rounding at 1e-9 rad/s: moving every node by 1e-12 of its radius moved Im k by 2.3e-9 (D a state), against
+        # 7.6e-3 with D recovered from U, Phi, X (B D of order one, |B| about 1e8 here)
+        fl = fluid_shell(1e-9, γ, 50000; ρb = 6000.0, ρt = 4000.0, K = 1e12)
+        rj = [i in (1, length(fl.grid.r)) ? x : x * (1 + 1e-12 * sin(7.0 * i)) for (i, x) in enumerate(fl.grid.r)]
+        k0, k1 = (FC.face_solve_column(FC.with_nodes(fl, x); n = 2, cell_rule = :slaved, slave_classes = (:mush,)).k
+                  for x in (fl.grid.r, rj))
+        @test rel(imag(k1), imag(k0)) < 1e-7
+    end
+
+    # moves every inner node of fs by 1e-12 of its radius
+    jittered(fs) = FC.with_nodes(fs, [i in (1, length(fs.grid.r)) ? x : x * (1 + 1e-12 * sin(7.0 * i))
+                                      for (i, x) in enumerate(fs.grid.r)])
+
+    @testset "inviscid fluid: slaved buoyancy pairs at low frequency" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        γ = 1e-5
+        shell(σ, dr) = fluid_shell(σ, γ, dr; ρb = 6000.0, ρt = 4000.0, K = 1e12)
+        # at 1e-6 rad/s the buoyancy pair is not slaved anywhere, and the rows are those of the plain inviscid cells
+        hi = shell(1e-6, 50000)
+        sh = FC.face_solve_column(hi; n = 2, cell_rule = :slaved)
+        @test !any(sh.sol.slaving.slaved)
+        @test sh.k == FC.face_solve_column(hi; n = 2, cell_rule = :slaved, slave_classes = (:mush,)).k
+        # from about 1e-9 rad/s the pair decays within a cell and every inner node is slaved. Im k converges with the
+        # grid (50 and 25 km cells agree to 3e-9; without the slaving they differ by a factor of 2 at 1e-14 rad/s)
+        imk = Dict{Float64,Float64}()
+        for σ in (1e-12, 1e-14)
+            s1, s2 = (FC.face_solve_column(shell(σ, dr); n = 2, cell_rule = :slaved) for dr in (50000, 25000))
+            @test count(s1.sol.slaving.slaved) == length(s1.sol.r) - 2
+            @test rel(imag(s2.k), imag(s1.k)) < 1e-7
+            @test abs(s1.closure - 1) < 1e-8 && abs(s2.closure - 1) < 1e-8
+            imk[σ] = imag(s1.k)
+        end
+        # Im k falls as σ^(1/2) (measured ratio 10.002 over two decades; 66 without the slaving), as a layer of width
+        # ∝ (σ σ_R)^(1/2) at each end of the shell would give
+        @test abs(imk[1e-12] / imk[1e-14] - 10) < 1e-2
+        # rounding: the node jitter moves Im k by 9e-16 (0.18 without the slaving)
+        lo = shell(1e-14, 50000)
+        k0, k1 = (FC.face_solve_column(f; n = 2, cell_rule = :slaved).k for f in (lo, jittered(lo)))
+        @test rel(imag(k1), imag(k0)) < 1e-10
+        u0, u1 = (FC.face_solve_column(f; n = 2, cell_rule = :slaved, slave_classes = (:mush,)).k
+                  for f in (lo, jittered(lo)))
+        @test rel(imag(u1), imag(u0)) > 1e-3
+        # the slaving check of a cell: a change of Im B below `cfloor` ulp of Re B is rounding (45 ulp here)
+        Y = fill(complex(26.0, 3e-11), 1, 1)
+        @test FC.reduced_change(Y .+ 26e-14im, Y, 100.0) == 0
+        @test rel(FC.reduced_change(Y .+ 26e-14im, Y, 0.0), 26e-14 / 3e-11) < 1e-2
+        @test rel(FC.reduced_change(Y .+ 26e-12im, Y, 100.0), 26e-12 / 3e-11) < 1e-4
+    end
+
+    @testset "inviscid fluid: a zero of N² inside a knot interval" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        γ = 1e-5
+        shell(σ, dr) = fluid_shell(σ, γ, dr; ρb = 5270.0, ρt = 4730.0, K = 1e12)
+        # the near-adiabatic shell has one zero of N² between two knots, where the buoyancy pair stops decaying
+        fs = shell(1e-12, 50000); sc = fs.scales
+        zs = FC.inviscid_zeros(fs)
+        @test length(zs) == 1 && zs[1].lo < zs[1].r0 < zs[1].hi
+        z = zs[1]; P = fs.pieces[z.piece]
+        Q(r) = (mt = FC.material_at(fs.material, r, P);
+                z.slope + (mt.ρ / sc.ρ0)^2 * (mt.g / sc.g0) / real(mt.Ks / sc.μ0))
+        @test Q(z.r0 - 1e3) * Q(z.r0 + 1e3) < 0 && abs(Q(z.r0)) < 1e-6 * abs(Q(z.r0 - 1e5))
+        # a chain's width is that of its widest branch, without rotation the degree-2 one (1167 m); squaring the
+        # eigenvalues without the shift by their mean would carry the trace into it (1343 m)
+        ch = FC.rotating_chain(2, 2, 6; Ω = 1e-20); c2 = FC.Chain(2)
+        wc = FC.zero_width(fs, z, ch, FC.SlaveSpec(:inviscid, ch))
+        w2 = FC.zero_width(fs, z, c2, FC.SlaveSpec(:inviscid, c2))
+        @test rel(wc, w2) < 1e-6 && rel(w2, 1167.0) < 1e-3
+        # at 1e-9 rad/s the zero is not bridged and the cells near it do not converge: the run splits into two stretches
+        # (nodes 2 to 37 and 64 to 80, the zero before node 49); at 1e-12 and 1e-14 the zero is bridged. Im k converges
+        # with the grid, falls as σ^(1/2) and carries no rounding of the cancellation
+        for σ in (1e-9, 1e-12, 1e-14)
+            s1, s2 = (FC.face_solve_column(shell(σ, dr); n = 2, cell_rule = :slaved) for dr in (50000, 25000))
+            @test rel(imag(s2.k), imag(s1.k)) < 1e-6
+            sl = s1.sol.slaving
+            @test σ == 1e-9 ? sl.ntreated == 0 && length(sl.stretch_spans) == 2 : sl.ntreated == 1
+        end
+        lo = shell(1e-14, 50000)
+        k0, k1 = (FC.face_solve_column(f; n = 2, cell_rule = :slaved).k for f in (lo, jittered(lo)))
+        @test rel(imag(k1), imag(k0)) < 1e-10
+        @test abs(imag(FC.face_solve_column(fs; n = 2, cell_rule = :slaved).k) / imag(k0) - 10) < 1e-2
     end
 
     @testset "inviscid fluid: buried liquid region" begin
@@ -1591,5 +1979,519 @@ centre_stack(ω, dmin, dmax) = (s = stack_inputs(ω);
         @test_throws ArgumentError buried(1e-5, 50000; fluid_class = :off)
         @test_throws ArgumentError FC.face_solve(buried(1e-5, 50000; buried_class = :inviscid, σ_R = 0.0,
                                                         inertial_terms = false), 2; cell_rule = :slaved)
+    end
+
+    @testset "buried fluid below a solid: lid over an ocean, ocean between solids, liquid outer core" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # uniform regions (r_top, ρ, μ0, K, η) over a seed core, each face a step; μ0 = 0 marks a fluid (μ = i ω η)
+        function regions(ω, regs; rC = 3.0e6, ρc = 9000.0, Kc = 1e11, core = "liquid", μc = 0.1, dr = 50000, kw...)
+            Nl = length(regs); r = vcat(rC, [g[1] for g in regs])
+            ρ = [g[2] for g in regs]; K = [g[4] for g in regs]; η = [g[5] for g in regs]
+            μ = [g[3] == 0 ? ComplexF64(1im * ω * g[5]) : ComplexF64(maxwellf(g[3], g[5], ω)) for g in regs]
+            return FC.face_spec(ω, r, ρ, η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, zeros(Nl), zeros(Nl),
+                                4π / 3 * rC^3 * ρc, ρc, ComplexF64(μc), ComplexF64(Kc);
+                                merge((σ_R = 1e-5, dr_min = dr, dr_max = dr + 1, core = core, porosity_thresh = 1.0,
+                                       visc_fluid = 1e8, profile = :layers), kw)...)
+        end
+        # lid over an ocean that reaches the core; ocean between a mantle and a lid; liquid outer core under a mantle
+        lid(μ; ηf = 1e3) = [(5.8e6, 4000.0, 0.0, 1e11, ηf), (6.0e6, 3000.0, μ, 1e11, 1e24)]
+        mid(μ; ηf = 1e3) = [(5.0e6, 4500.0, μ, 1e11, 1e24), (5.8e6, 3500.0, 0.0, 1e11, ηf),
+                            (6.0e6, 3000.0, μ, 1e11, 1e24)]
+        core(; cut = false) = cut ? [(6.371e6, 4500.0, 7e10, 2e11, 1e21)] :
+                                    [(3.48e6, 1.1e4, 0.0, 1e16, 1e3), (6.371e6, 4500.0, 7e10, 2e11, 1e21)]
+        ckw(cut) = (rC = cut ? 3.48e6 : 1.221e6, ρc = 1.1e4, Kc = 1e16)
+
+        # classes from the local statements: the buried ocean is fluid with buried_class on, solid by default
+        f2 = regions(1e-5, mid(5e10); buried_class = :fluid)
+        @test [P.cls for P in f2.pieces] == [:solid, :fluid, :solid]
+        @test [P.buried for P in f2.pieces] == [false, true, false]
+        @test [P.dragged for P in f2.pieces] == [false, true, false]
+        @test all(P -> P.cor, f2.pieces)
+        @test all(P -> P.cls === :solid && !P.buried, regions(1e-5, mid(5e10)).pieces)
+        @test [P.cls for P in regions(1e-5, lid(5e10); buried_class = :inviscid).pieces] == [:inviscid, :solid]
+        # without the lid the ocean is the surface fluid (fluid_class), not buried
+        fs_open = regions(1e-5, lid(5e10)[1:1]; buried_class = :inviscid)
+        @test only(fs_open.pieces).cls === :fluid && !only(fs_open.pieces).buried
+        # closed pores at both faces of the buried ocean
+        @test FC.link_pores(f2.pieces[1], f2.pieces[2], :open) === :closed
+        @test FC.link_pores(f2.pieces[2], f2.pieces[3], :open) === :closed
+
+        # free slip at both faces (solid below and solid above the fluid): no shear traction on either side, V jumps
+        for cls in (:fluid, :inviscid)
+            fs = regions(1e-5, mid(5e10); buried_class = cls)
+            sol = FC.face_solve(fs, 2; cell_rule = :slaved)
+            Ym = maximum(abs, sol.y[4, :]); Vm = maximum(abs, sol.y[2, :])
+            links = findall(fs.grid.link)
+            @test length(links) == 2
+            for i in links
+                @test abs(sol.y[4, i]) < 1e-10 * Ym && abs(sol.y[4, i+1]) < 1e-10 * Ym
+                @test abs(sol.y[2, i] - sol.y[2, i+1]) > 1e-2 * Vm
+            end
+        end
+
+        # static limit: a weak lid over the ocean gives the equilibrium tide of the density profile (Saito), and a
+        # homogeneous body with a rigid shell under the ocean gives 3/2
+        ke = FC.equilibrium_k(regions(1e-8, lid(1e4)).material.p, 9000.0, 2; sub = 256)
+        for cls in (:fluid, :inviscid)
+            k = FC.face_solve(regions(1e-8, lid(1e4); buried_class = cls, dr = 20000), 2; cell_rule = :slaved).k
+            @test abs(k - ke) < 1e-6                     # measured 2.6e-7 (fluid), 1.7e-7 (inviscid): the lid rigidity
+        end
+        hom = [(5.0e6, 4000.0, 1e15, 1e16, 1e24), (5.8e6, 4000.0, 0.0, 1e16, 1e3), (6.0e6, 4000.0, 1e4, 1e16, 1e24)]
+        kh = FC.face_solve(regions(1e-8, hom; ρc = 4000.0, Kc = 1e16, buried_class = :inviscid, dr = 20000), 2;
+                           cell_rule = :slaved).k
+        @test abs(kh - 1.5) < 1e-5                       # measured 2.8e-6: the shell compressibility (9e-9 at K = 1e18)
+
+        # dynamic (σ = 1e-5, viscous ocean 1e9 Pa s): no work lost, closure error at fourth order, passive, no negative
+        # heating in a cell
+        for cls in (:fluid, :inviscid)
+            cs = [FC.face_solve_column(regions(1e-5, mid(5e10; ηf = 1e9); buried_class = cls, dr = dr,
+                                               visc_fluid = 1e12); n = 2, cell_rule = :slaved) for dr in (40000, 20000)]
+            # measured 1.5e-5 (fluid) and 6.1e-10 (inviscid) at 20 km, ratios 15 and 16
+            H = cs[2].heating
+            E = (H.shear .+ H.bulk .+ H.darcy .+ H.drag) .* (H.r_cells[2:end] .^ 3 .- H.r_cells[1:end-1] .^ 3) ./ 3
+            @test abs(cs[2].closure - 1) < 3e-5 && abs(cs[1].closure - 1) / abs(cs[2].closure - 1) > 10
+            @test all(c -> c.passive, cs) && minimum(E) >= 0
+        end
+
+        # liquid outer core without drag against the analytic liquid core at the CMB (the same mass and density)
+        for σ in (1e-6, 1e-4)
+            kr = FC.face_solve(regions(σ, core(cut = true); ckw(true)..., core = "inertial-liquid", σ_R = 0.0), 2;
+                               cell_rule = :slaved).k
+            for cls in (:fluid, :inviscid)
+                k = FC.face_solve(regions(σ, core(); ckw(false)..., buried_class = cls, σ_R = 0.0), 2;
+                                  cell_rule = :slaved).k
+                @test rel(k, kr) < 1e-5                  # measured 2.3e-7 (fluid), 7e-11 (inviscid)
+            end
+        end
+        # with the drag the core heats (measured share 0.7 of the heating at σ = 1e-5) and Re k stays
+        c = FC.face_solve_column(regions(1e-5, core(); ckw(false)..., buried_class = :inviscid); n = 2,
+                                 cell_rule = :slaved)
+        kr = FC.face_solve(regions(1e-5, core(cut = true); ckw(true)..., core = "inertial-liquid"), 2;
+                           cell_rule = :slaved).k
+        # measured: Im k 3.5 times the analytic core's, Re k within 9.6e-7
+        @test imag(c.k) / imag(kr) > 2 && rel(real(c.k), real(kr)) < 1e-5 && abs(c.closure - 1) < 1e-5
+
+        # the ocean classed as a solid (old rule: μ = i σ η, welded faces) against the buried classes (free slip),
+        # without drag: a nearly incompressible ocean has no shear strength either way, so k agrees (measured 1.3e-9 on
+        # adapted grids). A compressible ocean of uniform density is unstably stratified (N^2 = -g^2 ρ / K) and the two
+        # differ there by up to 9e-5 (K = 5e10), so the check uses K = 1e16. The fluid class with no slip is the old
+        # rule.
+        stiff = [(5.0e6, 4500.0, 7e10, 2e11, 1e22), (5.8e6, 3500.0, 0.0, 1e16, 1e3), (6.0e6, 3000.0, 5e10, 1e11, 1e24)]
+        ko = FC.face_solve(regions(1e-6, stiff; σ_R = 0.0, dr = 10000), 2; cell_rule = :slaved).k
+        for cls in (:fluid, :inviscid)
+            k = FC.face_solve(regions(1e-6, stiff; buried_class = cls, σ_R = 0.0, dr = 10000), 2; cell_rule = :slaved).k
+            @test rel(real(k), real(ko)) < 1e-7          # measured 3.2e-10 (fluid), 3.7e-10 (inviscid)
+        end
+        kn = FC.face_solve(regions(1e-6, stiff; buried_class = :fluid, slip = :noslip, σ_R = 0.0, dr = 10000), 2;
+                           cell_rule = :slaved).k
+        @test rel(kn, ko) < 1e-12
+
+        # porosity crossings inside a buried fluid are no breakpoints (interpolated profile, porosity 0 to 0.3)
+        function ramp(bc)
+            Nl = 20; r = collect(range(3.0e6, 6.0e6, length = Nl + 1)); ω = 1e-5
+            fl = 6 .<= (1:Nl) .<= 14
+            ϕ = [f ? 0.3 * (j - 6) / 8 : 0.0 for (j, f) in enumerate(fl)]
+            η = [f ? 1e3 : 1e22 for f in fl]
+            μ = [f ? ComplexF64(1im * ω * e) : ComplexF64(maxwellf(5e10, e, ω)) for (f, e) in zip(fl, η)]
+            K = fill(1e11, Nl)
+            return FC.face_spec(ω, r, fill(4000.0, Nl), η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, ϕ, fill(1e-9, Nl),
+                                4π / 3 * 3e6^3 * 9000.0, 9000.0, ComplexF64(0.1), ComplexF64(1e11);
+                                σ_R = 1e-5, dr_min = 50000, dr_max = 50001, porosity_thresh = 0.1, visc_fluid = 1e8,
+                                profile = :interpolated, buried_class = bc)
+        end
+        po, pf = ramp(:off), ramp(:fluid)
+        bur = filter(P -> P.buried, pf.pieces)
+        @test length(bur) == 1 && only(bur).cls === :fluid
+        @test any(P -> only(bur).lo < P.lo < only(bur).hi, po.pieces)        # the crossing splits the region by default
+        @test !any(P -> only(bur).lo < P.lo < only(bur).hi, pf.pieces)
+    end
+
+    @testset "Coriolis per region" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # liquid outer core (1221 to 3480 km), mantle and an ocean (5800 to 6300 km) under a lid (both fluids buried) or
+        # with a fluid top layer (the ocean is then the surface fluid); inviscid fluids
+        function g4(ω; lid = true, dr = 100000, kw...)
+            r = [1.221e6, 3.48e6, 5.8e6, 6.3e6, 6.371e6]; ρ = [1.1e4, 4500.0, 3000.0, 3000.0]
+            η = [1e3, 1e21, 1e3, lid ? 1e24 : 1e3]; K = [1e16, 2e11, 2e10, 1e11]
+            μ = ComplexF64[1im * ω * η[1], maxwellf(7e10, η[2], ω), 1im * ω * η[3],
+                           lid ? maxwellf(5e10, η[4], ω) : 1im * ω * η[4]]
+            return FC.face_spec(ω, r, ρ, η, μ, ComplexF64.(K), ComplexF64.(K), K, 1.0, zeros(4), zeros(4),
+                                4π / 3 * r[1]^3 * 1.1e4, 1.1e4, ComplexF64(0.1), ComplexF64(1e16);
+                                merge((σ_R = 1e-5, dr_min = dr, dr_max = dr + 1, porosity_thresh = 1.0,
+                                       visc_fluid = 1e8, profile = :layers, fluid_class = :inviscid,
+                                       buried_class = :inviscid), kw)...)
+        end
+        σ, Ω = 1e-5, 7.29e-5
+        ch, ch0 = FC.rotating_chain(2, 2, 4; Ω = Ω), FC.rotating_chain(2, 2, 4; Ω = 0.0)
+        # labels: checked, a repeated one counted once
+        @test FC.coriolis_regions(()) == Symbol[]
+        @test FC.coriolis_regions(["solid", :buried_fluid, "solid"]) == [:solid, :buried_fluid]
+        for bad in (["core"], [:fluid], ["inviscid"])
+            @test_throws ArgumentError FC.coriolis_regions(bad)
+        end
+        @test_throws ArgumentError g4(σ; coriolis_off = ["outer_core"])
+        fa = g4(σ); fb = g4(σ; coriolis_off = ["buried_fluid"]); fx = g4(σ; coriolis_off = collect(FC.REGIONS))
+        @test [FC.region_label(P) for P in fa.pieces] == [:buried_fluid, :solid, :buried_fluid, :solid]
+        @test [FC.region_label(P) for P in g4(σ; lid = false).pieces] ==
+              [:buried_fluid, :solid, :surface_fluid, :surface_fluid]
+        # the same pieces and nodes, only the flag differs; a label without pieces switches nothing off
+        fields(P) = (P.lo, P.hi, P.cls, P.dragged, P.undrained, P.step, P.buried)
+        @test map(fields, fa.pieces) == map(fields, fb.pieces) == map(fields, fx.pieces)
+        @test fa.grid.r == fb.grid.r && fa.grid.types == fb.grid.types
+        @test all(P -> P.cor, fa.pieces) && [P.cor for P in fb.pieces] == [false, true, false, true]
+        @test all(P -> P.cor, g4(σ; coriolis_off = ["mush", "surface_fluid"]).pieces)
+        # node matrices: those of the non-rotating chain where the force is off
+        ωs = fb.σ / fb.scales.ω0
+        for i in eachindex(fb.grid.r)
+            P = fb.pieces[fb.grid.piece[i]]
+            A = FC.node_matrix(fb.mat[i], fb.grid.r[i], fb.grid.types[i], ωs, ch, fb.scales; inertial_terms = true)
+            @test A == FC.node_matrix(fb.mat[i], fb.grid.r[i], fb.grid.types[i], ωs, P.cor ? ch : ch0, fb.scales;
+                                      inertial_terms = true)
+        end
+        sol(fs, c) = FC.face_solve_column(fs; n = 2, cell_rule = :slaved, chain = c)
+        sa, sb, sx, s0 = sol(fa, ch), sol(fb, ch), sol(fx, ch), sol(fa, ch0)
+        # everything off is the non-rotating solve; the buried fluids carry most of the rotational change of k
+        # (7.4e-3; 9.1e-5 left without them); the Coriolis force does no work with any choice
+        @test rel(sx.k, s0.k) < 1e-13 && rel(sb.k, s0.k) < 0.05 * rel(sa.k, s0.k)
+        @test all(s -> abs(s.closure - 1) < 1e-4 && s.passive, (sa, sb, sx))
+        # with a fluid top layer: the surface ocean carries most of the change, the core little
+        ga, gs, gc, g0 = sol(g4(σ; lid = false), ch), sol(g4(σ; lid = false, coriolis_off = ["surface_fluid"]), ch),
+                         sol(g4(σ; lid = false, coriolis_off = ["buried_fluid"]), ch), sol(g4(σ; lid = false), ch0)
+        @test rel(gs.k, g0.k) < 0.1 * rel(ga.k, g0.k) && 1e-7 < rel(gc.k, ga.k) < 0.02 * rel(ga.k, g0.k)
+        @test all(s -> abs(s.closure - 1) < 1e-4 && s.passive, (ga, gs, gc))
+        # toroidal flow: none inside a non-rotating piece, some inside a rotating one
+        fc = g4(σ; lid = false, coriolis_off = ["buried_fluid"])
+        inpc(fs, j) = [i for i in eachindex(fs.grid.r) if fs.grid.piece[i] == j]
+        W(s, idx) = maximum(maximum(abs, t[1, idx]) for t in s.sol.ts)
+        @test W(gc, inpc(fc, 1)) < 1e-12 * W(gc, inpc(fc, 3)) && W(ga, inpc(fc, 1)) > 1e-6 * W(ga, inpc(fc, 3))
+        # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω) with the core off
+        cm = FC.face_solve(g4(-σ; lid = false, coriolis_off = ["buried_fluid"]), 2; cell_rule = :slaved,
+                           chain = FC.rotating_chain(2, 2, 4; Ω = -Ω))
+        @test rel(cm.k, conj(gc.k)) < 1e-10
+        # with cor_classes: the force acts where both allow it (here only in the surface ocean)
+        chs = FC.rotating_chain(2, 2, 4; Ω = Ω, cor_classes = [:inviscid]); ωs = fc.σ / fc.scales.ω0
+        for i in eachindex(fc.grid.r)
+            P = fc.pieces[fc.grid.piece[i]]; t = fc.grid.types[i]
+            A = FC.node_matrix(fc.mat[i], fc.grid.r[i], t, ωs, chs, fc.scales; inertial_terms = true)
+            @test A == FC.node_matrix(fc.mat[i], fc.grid.r[i], t, ωs, P.cor && t === :inviscid ? ch : ch0, fc.scales;
+                                      inertial_terms = true)
+        end
+    end
+
+    @testset "chain length per frequency: classes, rungs, probes, estimate, rung state" begin
+        # classes: slow at |σ| <= σ_R / 10, fast at |σ| >= 1.2 x 2Ω (both edges inclusive), the inertial band between
+        Ω, σR = 1e-4, 1e-5
+        se, fe = FC.SLOW_FACTOR * σR, FC.FAST_FACTOR * 2Ω
+        @test FC.degree_class(se, Ω, σR) === :slow && FC.degree_class(nextfloat(se), Ω, σR) === :band
+        @test FC.degree_class(prevfloat(fe), Ω, σR) === :band && FC.degree_class(fe, Ω, σR) === :fast
+        # the edge values themselves: 1e-6 and 2.4e-4 rad/s here (a factor 1 or 2 on either side would move them)
+        @test [FC.degree_class(x, Ω, σR) for x in (0.9e-6, 1.1e-6, 2.3e-4, 2.5e-4)] == [:slow, :band, :band, :fast]
+        # odd in nothing: the sign of σ and of the spin do not change the class; σ = 0 is slow
+        @test FC.degree_class(-1.5e-4, -Ω, σR) === :band && FC.degree_class(0.0, Ω, σR) === :slow
+        # slow wins where the edges cross (strong drag, slow spin); without spin, all above the slow edge is fast
+        @test FC.degree_class(5e-4, Ω, 1e-2) === :slow && FC.degree_class(1e-5, 0.0, σR) === :fast
+        # rungs: 8 below the first, the last above itself, any other length refused
+        @test FC.L_LOW == 12 && FC.rung_below(12) == 8 && FC.rung_below(40) == 30
+        @test FC.rung_above(12) == 20 && FC.rung_above(60) == 60
+        @test_throws ArgumentError FC.rung_below(25)
+        @test_throws ArgumentError FC.rung_above(8)
+
+        # probes: largest shares until 90 % of the band share (here two frequencies), plus the highest frequency
+        a = [1.0, 2.0, 3.0, 4.0, 5.0]
+        @test FC.band_probes(a, reshape([0.6, 0.35, 0.03, 0.01, 0.01], :, 1)) == [1, 2, 5]
+        # at most three by share (0.8 < 0.9 after three), the highest added as a fourth
+        @test FC.band_probes(a, reshape([0.31, 0.29, 0.2, 0.1, 0.1], :, 1)) == [1, 2, 3, 5]
+        # the highest frequency already a share probe: not added twice
+        @test FC.band_probes([1.0, 2.0, 3.0], reshape([0.05, 0.05, 0.9], :, 1)) == [3]
+        # power on one low frequency, the plain mean (second column) spread evenly: the top probe carries the latter
+        w = [0.97 0.25; 0.01 0.25; 0.01 0.25; 0.01 0.25]
+        @test FC.band_probes([1.0, 2.0, 3.0, 4.0], w) == [1, 4]
+        @test FC.band_probes(Float64[], zeros(0, 5)) == Int[]
+
+        # estimate: a small share with a large change passes 1e-3, a full share with a change of 2e-3 does not
+        @test FC.band_estimate([0.5], fill(1e-4, 1, 1), [1e-4]) ≈ 5e-5
+        @test FC.band_estimate([2e-3], fill(1.0, 1, 1), [1.0]) > 1e-3
+        # share-weighted mean (1.09e-3), not the largest change (1e-2) or the plain mean (5.05e-3)
+        e = [1e-2, 1e-4]
+        @test FC.band_estimate(e, reshape([0.1, 0.9], :, 1), [1.0]) ≈ 1.09e-3 rtol = 1e-12
+        # largest over the sums, each scaled by the band share; a sum without probe share adds nothing
+        @test FC.band_estimate(e, [0.1 0.5; 0.9 0.5], [1.0, 0.4]) ≈ 0.4 * 5.05e-3 rtol = 1e-12
+        @test FC.band_estimate(e, [0.1 0.0; 0.9 0.0], [1.0, 0.0]) ≈ 1.09e-3 rtol = 1e-12
+
+        # rung state: a 1 / L^2 change climbs from 12 to the first rung within the tolerance (3.5e-3, 1.3e-3, 5.6e-4)
+        tol = 1e-3
+        st = FC.DegreeState()
+        L, est = FC.choose_rung!(st, L -> 0.5 / L^2, tol)
+        @test (L, st.L) == (30, 30) && est ≈ 0.5 / 900
+        # the next call starts there and stays (5.6e-4 is not quiet)
+        @test FC.choose_rung!(st, L -> 0.5 / L^2, tol)[1] == 30 && st.quiet == 0
+        # never within the tolerance: the last rung
+        @test FC.choose_rung!(FC.DegreeState(), L -> 1.0, tol) == (60, 1.0)
+        # quiet: after two calls the rung descends one, and the call after starts there
+        st = FC.DegreeState(40, 0, 0, false)
+        @test [FC.choose_rung!(st, L -> 1e-5, tol)[1] for _ in 1:3] == [40, 40, 30]
+        # a descent that has to climb back (30 is not within the tolerance) is held: the start rung of the next call
+        # stays 40 for ten calls before the next try; every call uses 40
+        st = FC.DegreeState(40, 0, 0, false)
+        bounce(L) = L >= 40 ? 1e-5 : 2e-3
+        used = Int[]; start = Int[]
+        for _ in 1:15
+            push!(used, FC.choose_rung!(st, bounce, tol)[1]); push!(start, st.L)
+        end
+        @test all(==(40), used)
+        @test start == vcat([40, 30], fill(40, 10), [30, 40, 40])
+        # failed solves: a failed longer rung ends the climb below it; a failed start falls back to the first rung
+        st = FC.DegreeState(30, 0, 0, false)
+        @test FC.choose_rung!(st, L -> L >= 40 ? NaN : 2e-3, tol) == (30, 2e-3)
+        st = FC.DegreeState(40, 0, 0, false)
+        @test FC.choose_rung!(st, L -> L >= 40 ? NaN : 1e-4, tol) == (12, 1e-4)
+    end
+
+    @testset "chain length per frequency: inviscid shell with drag and spin" begin
+        # Coriolis coupling across degrees on a fluid shell over a rigid core (41 nodes), spin 0.2 Ωd, drag 0.04 Ω
+        rel(a, b) = abs(a - b) / abs(b)
+        ρ = 5000.0; Ωd = sqrt(4π / 3 * Gc_face() * ρ); Ω = 0.2 * Ωd; γ = 0.04 * Ω
+        imk(σ, m, L) = imag(FC.face_solve_column(fluid_shell(σ, γ, 100000); n = 2, cell_rule = :simpson,
+                                                 chain = FC.rotating_chain(2, m, L; Ω = Ω)).k)
+        @test FC.degree_class(1.25 * 2Ω, Ω, γ) === :fast && FC.degree_class(2Ω, Ω, γ) === :band
+        @test FC.degree_class(γ / 30, Ω, γ) === :slow
+        for m in (2, 0)
+            # fast class: chain length 12 within 1e-6 of 40 (measured 9.3e-8 for m = 2, 1.4e-7 for m = 0 at 1.2 x 2Ω)
+            @test rel(imk(1.25 * 2Ω, m, 12), imk(1.25 * 2Ω, m, 40)) < 1e-6
+            # band at 2Ω: 12 misses by 2e-3 (measured 2.0e-3, 2.2e-3), 30 is within 1e-5 (9.3e-7, 6.3e-7)
+            k40 = imk(2Ω, m, 40)
+            @test rel(imk(2Ω, m, 12), k40) > 1e-3 && rel(imk(2Ω, m, 30), k40) < 1e-5
+        end
+        # slow class: below the drag rate the coupling is set by 2Ω / γ = 50, not by σ: m = 2 at γ / 30 is off by a
+        # fifth at 12 (measured 0.20), why the slow class takes its length from the sums as the band does
+        @test rel(imk(γ / 30, 2, 12), imk(γ / 30, 2, 40)) > 0.05
+    end
+
+    # Columns that resolve the core (core_face): azd_lid, an Aragog mantle under a cold lid over a Zalmoxis liquid-iron
+    # core down to the seed; prem_solid and prem_molten, PREM with a solid inner core (5e14 Pa s) and a liquid outer
+    # core under a solid or a molten mantle. Drag 1e-5 s^-1, also in the core.
+
+    @testset "resolved core: classes of the liquid core for each buried_class" begin
+        for name in ("azd_lid", "prem_solid")
+            d = core_data(name)
+            ri, rc = core_top(d, "inner_core"), core_top(d, "outer_core")
+            for bc in (:off, :fluid, :inviscid)
+                fs = core_face(d, 1e-5; buried_class = bc)
+                liq = filter(P -> ri < 0.5 * (P.lo + P.hi) < rc, fs.pieces)
+                above = filter(P -> P.lo >= rc, fs.pieces); below = filter(P -> P.hi <= ri, fs.pieces)
+                @test length(liq) + length(above) + length(below) == length(fs.pieces)
+                @test length(below) == (name == "prem_solid" ? 1 : 0) && !isempty(above)
+                # mantle, lid and inner core: solids of their undrained modulus, not dragged
+                @test all(P -> P.cls === :solid && P.undrained && !P.dragged && !P.buried, vcat(above, below))
+                if bc === :off
+                    # no buried class: porosity 1 reaches the threshold, so a mush, not dragged, pores open to the
+                    # mantle
+                    @test all(P -> P.cls === :mush && !P.dragged && !P.buried, liq)
+                    @test FC.link_pores(liq[end], above[1], :open) === :open
+                else
+                    # one dragged fluid piece of that class from the ICB (or the seed) to the CMB, pores closed at both
+                    @test length(liq) == 1 && liq[1].cls === bc && liq[1].dragged && liq[1].buried
+                    @test isapprox(liq[1].lo, ri; rtol = 1e-9) && isapprox(liq[1].hi, rc; rtol = 1e-9)
+                    @test FC.link_pores(liq[1], above[1], :open) === :closed
+                    @test isempty(below) || FC.link_pores(below[end], liq[1], :open) === :closed
+                    @test count(==(bc), fs.grid.types) > 10
+                end
+            end
+        end
+        # molten mantle: the outer core joins the magma ocean, one surface-connected fluid of fluid_class, dragged down
+        # to the inner core; buried_class changes nothing
+        d = core_data("prem_molten"); ri = core_top(d, "inner_core")
+        key(fs) = [(P.lo, P.hi, P.cls, P.dragged, P.buried) for P in fs.pieces]
+        f0 = core_face(d, 1e-5; buried_class = :off)
+        @test all(bc -> key(core_face(d, 1e-5; buried_class = bc)) == key(f0), (:fluid, :inviscid))
+        @test all(P -> P.hi <= ri ? (P.cls === :solid && !P.dragged) : (P.cls === :inviscid && P.dragged), f0.pieces)
+        @test !any(P -> P.buried, f0.pieces) && isapprox(f0.info.r_fluid, ri; rtol = 1e-9)
+        @test count(P -> P.cls === :fluid, core_face(d, 1e-5; fluid_class = :fluid).pieces) == length(f0.pieces) - 1
+    end
+
+    @testset "resolved core: static Love number against Clairaut-Radau" begin
+        # Saito's static system (equilibrium_k) on the layers as constant steps, against Clairaut's equation in Radau's
+        # form on the same steps (radau_layers, 64 RK4 steps per layer: converged to 1e-13) and against a scipy LSODA
+        # integration of it at rtol 1e-12 (pinned k2, k3, and k2 on a uniform core of the core's mass). Measured: Saito
+        # with 4 steps per knot 1.6e-10 and 2.1e-10 from Radau, the two Radau integrations 5e-12 apart
+        ref = (azd_lid = (0.898042206695, 0.455902044512, 0.903872733),
+               prem_molten = (0.934295603726, 0.466566302737, 0.941922759))
+        for (name, (k2r, k3r, kur)) in pairs(ref)
+            d = core_data(String(name)); ρs = Float64(d["core_density"])
+            pl = core_face(d, 1e-6; profile = :layers).material.p
+            k2, k3 = radau_layers(d, 2), radau_layers(d, 3)
+            @test abs(k2 - k2r) < 1e-10 && abs(k3 - k3r) < 1e-10
+            @test abs(FC.equilibrium_k(pl, ρs, 2) - k2) < 1e-9 && abs(FC.equilibrium_k(pl, ρs, 3) - k3) < 1e-9
+            @test abs(FC.equilibrium_k(pl, ρs, 2; sub = 16) - k2) < 2e-12
+            # the limited profile of the column (its default) moves k by measured -4.9e-5 and -7.0e-5
+            @test abs(FC.equilibrium_k(core_face(d, 1e-6).material.p, ρs, 2) - k2) < 1e-4
+            # discrimination: the column that starts at the CMB on a uniform core of the same mass is 5.8e-3 and
+            # 7.6e-3 higher, far outside every tolerance above
+            ku = radau_layers(d, 2; ncore = core_layers(d))
+            @test abs(ku - kur) < 1e-8 && ku - k2 > 5e-3
+        end
+    end
+
+    @testset "grid goal at the lowest forcing frequency: molten column at 1e-14 rad/s" begin
+        # the boundary layers thin as σ falls: a grid adapted to 1e-3 at 1e-12 rad/s misses that at 1e-14 (measured Im
+        # k 2.2e-2, closure 1.6e-2 off against cells cut in three), one adapted at 1e-14 holds (4.8e-5, 1.2e-5)
+        d = core_data("prem_molten"); σ = 1e-14
+        mk(ω) = core_face(d, ω)
+        cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
+        keep = sort(FC.singular_points(mk(σ)))
+        err = map((FC.goal_frequencies([σ]), [1e-12])) do band
+            r, _ = FC.adapt_nodes(mk, band; tol = 1e-3, passes = 3, keep = keep, cell_rule = :slaved)
+            c1, c3 = (FC.face_solve_column(FC.with_nodes(mk(σ), g); n = 2, cell_rule = :slaved) for g in (r, cut3(r)))
+            (imk = abs(imag(c1.k) / imag(c3.k) - 1), closure = abs(c1.closure - 1))
+        end
+        @test err[1].imk < 1e-4 && err[1].closure < 1e-3
+        @test err[2].imk > 1e-3 && err[2].closure > 1e-3
+    end
+
+    @testset "coarse start: the molten column at 3e-11 rad/s" begin
+        # the start radii: every piece end, equal steps of at most (R - rC) / START_CELLS
+        d = core_data("prem_molten"); σ = 3e-11
+        mk(ω) = core_face(d, ω; dr = (300, 3000))
+        fs = mk(σ); x = FC.coarse_start(fs.pieces)
+        L = (maximum(P.hi for P in fs.pieces) - minimum(P.lo for P in fs.pieces)) / FC.START_CELLS
+        @test issorted(x) && all(P -> P.lo in x && P.hi in x, fs.pieces)
+        @test maximum(diff(unique(x))) <= L * (1 + 1e-12) && length(unique(x)) < FC.START_CELLS + 2length(fs.pieces)
+        # three passes at tolerance 1e-4 (measured: 364 nodes, Im k 9.2e-6 and closure 1.0e-5 off against cells cut in
+        # three); from the 300 m / 3 km grid 2135 nodes, whose mantle cells at |λ| h near 13 are partly slaved
+        cut3(g) = sort(vcat(g, [g[i] + (g[i+1] - g[i]) * f for i in 1:length(g)-1 for f in (1 / 3, 2 / 3)]))
+        keep = sort(FC.singular_points(fs))
+        ad(st) = first(FC.adapt_nodes(mk, [σ]; tol = 1e-4, passes = 3, start = st, keep = keep, cell_rule = :slaved))
+        rc = ad(x)
+        c1, c3 = (FC.face_solve_column(FC.with_nodes(fs, g); n = 2, cell_rule = :slaved) for g in (rc, cut3(rc)))
+        @test abs(imag(c1.k) / imag(c3.k) - 1) < 1e-4 && abs(c1.closure - 1) < 1e-4
+        @test length(ad(nothing)) > 3 * length(rc)
+    end
+
+    @testset "resolved core: molten column tends to the equilibrium tide" begin
+        # PREM with a molten mantle (inviscid magma ocean and outer core, viscous solid inner core): as σ -> 0 the face
+        # solve tends to the equilibrium tide of its own profile, about as σ^2 (measured -2.0e-5 and -2.6e-7 at 1e-6
+        # and 1e-7 rad/s; the adapted grids keep the knots of the inviscid profile, where Re k errs most)
+        d = core_data("prem_molten"); ρs = Float64(d["core_density"])
+        ke = FC.equilibrium_k(core_face(d, 1e-6).material.p, ρs, 2)
+        cs = map((1e-6, 1e-7)) do σ
+            mk(ω) = core_face(d, ω)
+            radii, _ = FC.adapt_nodes(mk, (σ,); tol = 1e-4, passes = 3, cell_rule = :slaved)
+            FC.face_solve_column(FC.with_nodes(mk(σ), radii); n = 2, cell_rule = :slaved)
+        end
+        dk = [real(c.k) - ke for c in cs]
+        @test abs(dk[2]) < 2e-6 && abs(dk[1]) > 10 * abs(dk[2])
+        @test all(c -> c.passive && imag(c.k) < 0 && abs(c.closure - 1) < 1e-5, cs)
+        # the dissipation falls with σ below the drag rate (Im k -3.7e-5 and -5.0e-6, measured)
+        @test abs(imag(cs[2].k)) < abs(imag(cs[1].k)) / 3
+        # against the Clairaut-Radau value of the layers: within the difference of the two profiles (measured 7.0e-5)
+        @test abs(real(cs[2].k) - 0.934295603726) < 2e-4
+        # discrimination: on a uniform core (Clairaut-Radau 0.941922759) and with the solid mantle (prem_solid,
+        # 0.2983 at 1e-7 rad/s) k lies 7.6e-3 and 0.64 away
+        csol = FC.face_solve_column(core_face(core_data("prem_solid"), 1e-7); n = 2, cell_rule = :slaved)
+        @test 0.941922759 - real(cs[2].k) > 5e-3 && real(cs[2].k) - real(csol.k) > 0.5
+    end
+
+    @testset "resolved core: energy closure, passivity, grid convergence" begin
+        for name in ("azd_lid", "prem_solid", "prem_molten")
+            d = core_data(name); Ω, no = Float64(d["axial"]), Float64(d["omega"])
+            ri, rc = core_top(d, "inner_core"), core_top(d, "outer_core")
+            # orbital and semidiurnal frequency of the source orbit; cells of 20 to 100 km (174 to 186 nodes) split in
+            # 2 and 4
+            for σ in (no, 2 * (Ω - no))
+                fs = core_face(d, σ)
+                cs = [FC.face_solve_column(split_cells(fs, q); n = 2, cell_rule = :slaved) for q in (1, 2, 4)]
+                # fourth-order cells: the change of Im k falls 9 to 16 times per halving (measured), to below 3e-5 of
+                # Im k from x2 to x4
+                e = abs.(diff(imag.(getfield.(cs, :k))))
+                @test e[1] > 6 * e[2] && e[2] < 1e-4 * abs(imag(cs[3].k))
+                # the heating is the tidal work, the closure error falling at fourth order too (measured at most
+                # 9.4e-4 on x1 and 2.9e-6 on x4 in the PREM columns, below 4e-9 on x1 in azd_lid)
+                @test abs(cs[1].closure - 1) > 8 * abs(cs[2].closure - 1) && abs(cs[3].closure - 1) < 1e-5
+                # passive, and no cell heats negatively (the smallest cell at least 7e-10 of the largest, measured)
+                for c in cs
+                    E, _ = cell_power(c)
+                    @test c.passive && imag(c.k) < 0 && minimum(E) > -1e-8 * maximum(E)
+                end
+                # channels by class: the liquid core heats only by drag (no shear stress, elastic bulk), the inner core
+                # only by shear (viscous, not dragged), the mantle by drag only where molten
+                H = cs[2].heating; rm = 0.5 .* (H.r_cells[1:end-1] .+ H.r_cells[2:end])
+                oc = ri .< rm .< rc; ic = rm .< ri; ma = rm .> rc
+                @test all(iszero, H.shear[oc]) && all(iszero, H.bulk[oc]) && all(iszero, H.darcy[oc])
+                @test sum(H.drag[oc]) > 0 && all(iszero, H.drag[ic]) && (count(ic) == 0 || sum(H.shear[ic]) > 0)
+                @test name == "prem_molten" ? sum(H.drag[ma]) > 0 : all(iszero, H.drag[ma])
+            end
+        end
+    end
+
+    @testset "seed sphere: its heating is the work flowing into it" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        # a uniform Maxwell solid (ωτ = 0.2) to 6000 km on a seed of radius r0; the seed dissipates the flux through r0
+        function uni(r0; dr = 25000)
+            ω = 1e-5; μ = ComplexF64(maxwellf(5e10, 1e15, ω)); K = 1e11; ρ = 4000.0
+            return FC.face_spec(ω, [r0, 6.0e6], [ρ], [1e15], [μ], ComplexF64[K], ComplexF64[K], [K], 1.0, zeros(1),
+                                zeros(1), 4π / 3 * r0^3 * ρ, ρ, ComplexF64(0.1), ComplexF64(K); σ_R = 1e-5,
+                                dr_min = dr, dr_max = dr + 1, porosity_thresh = 1.0, visc_fluid = 1e8,
+                                profile = :layers, seed = true)
+        end
+        fa = uni(1.5e6); fa = FC.with_nodes(fa, sort(unique(vcat(fa.grid.r, 3.0e6))))
+        a, b = (FC.face_solve_column(f; n = 2, cell_rule = :slaved) for f in (fa, uni(3.0e6)))
+        # the seeds hold 4.6 % and 31 % of the tidal work (measured): without them the closure is that far off
+        @test sum(a.heating.seed) > 0.04 * a.P_tide && sum(b.heating.seed) > 0.3 * b.P_tide
+        @test abs(a.closure - 1) < 1e-9 && abs(b.closure - 1) < 1e-9          # measured 1.5e-10
+        # elastic bulk modulus: all of it shear; the first layer holds it
+        @test b.heating.seed[2:4] == zeros(3)
+        @test isapprox(sum(FC.layer_heating(b.heating, [3.0e6, 6.0e6])), b.heating.P_total; rtol = 1e-12)
+        # the seed of 3000 km is the cells of the other column from 1500 to 3000 km plus its seed (measured 1.1e-11,
+        # 6.9e-13 on cells of 12.5 km), and the two columns have one k
+        Ha = a.heating; rm = 0.5 .* (Ha.r_cells[1:end-1] .+ Ha.r_cells[2:end])
+        E = (Ha.shear .+ Ha.bulk) .* (4π / 3) .* (Ha.r_cells[2:end] .^ 3 .- Ha.r_cells[1:end-1] .^ 3)
+        @test rel(sum(E[rm .< 3.0e6]) + sum(Ha.seed), sum(b.heating.seed)) < 1e-9
+        @test rel(a.k, b.k) < 1e-9
+    end
+
+    @testset "resolved core: against a uniform core and a viscous liquid" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        for name in ("azd_lid", "prem_solid")
+            d = core_data(name); σ = Float64(d["omega"])
+            ci = FC.face_solve_column(split_cells(core_face(d, σ), 2); n = 2, cell_rule = :slaved)
+            # the viscous fluid class at 1e2 Pa s (liquid iron is near 1e-2; 1e2 keeps the shear layers thick enough
+            # for these grids), on a grid adapted to 1e-4: the same response as the inviscid core
+            mk(ω) = core_face(d, ω; buried_class = :fluid, visc_core = 1e2, dr = (50_000, 200_000))
+            radii, _ = FC.adapt_nodes(mk, (σ,); tol = 1e-4, passes = 3, cell_rule = :slaved)
+            fv = FC.with_nodes(mk(σ), radii)
+            cv = FC.face_solve_column(fv; n = 2, cell_rule = :slaved)
+            @test count(==(:fluid), fv.grid.types) > 10 && abs(cv.closure - 1) < 1e-4 && cv.passive
+            @test rel(imag(cv.k), imag(ci.k)) < 2e-3 && rel(cv.k, ci.k) < 1e-3
+            # the column that starts at the CMB on a uniform liquid core of the core's mass (the Paper I column): Re k
+            # 2.7e-3 and 3.3e-3 higher, Im k 0.47 and 0.089 of the resolved one (that core is lossless), measured
+            cu = FC.face_solve_column(split_cells(uniform_core_face(d, σ), 2); n = 2, cell_rule = :slaved)
+            @test real(cu.k) - real(ci.k) > 2e-3 && imag(cu.k) / imag(ci.k) < 0.6
+        end
+    end
+
+    @testset "resolved core: rotating chains" begin
+        rel(a, b) = abs(a - b) / abs(b)
+        for name in ("azd_lid", "prem_solid", "prem_molten")
+            d = core_data(name); Ω, no = Float64(d["axial"]), Float64(d["omega"])
+            ch(L; s = 1) = FC.rotating_chain(2, 2, L; Ω = s * Ω)
+            # fast class (σ = 3Ω): n_max 6 within 1e-5 of 12 in Im k (measured 4e-10, 1.6e-6 and 9e-9 against 20)
+            ff = core_face(d, 3Ω)
+            c6, c12, c0 = (FC.face_solve_column(ff; n = 2, cell_rule = :slaved, chain = c)
+                           for c in (ch(6), ch(12), nothing))
+            @test FC.degree_class(3Ω, Ω, 1e-5) === :fast && rel(imag(c6.k), imag(c12.k)) < 1e-5
+            # the rotation matters there (measured 2.1e-2, 6.9e-3, 2.0e-2 in k)
+            @test rel(c6.k, c0.k) > 1e-3
+            # mirror symmetry k(σ; Ω) = conj k(-σ; -Ω)
+            cm = FC.face_solve_column(core_face(d, -3Ω); n = 2, cell_rule = :slaved, chain = ch(6; s = -1))
+            @test rel(conj(cm.k), c6.k) < 1e-12
+            # every class (slow 5e-7, band at the orbital and semidiurnal frequency, fast) and both signs of the spin
+            # at n_max 6: the Coriolis force does no work, so the closure is that of the grid; passive, no negative cell
+            for σ in (5e-7, no, 2 * (Ω - no), 3Ω), s in (1, -1)
+                c = FC.face_solve_column(split_cells(core_face(d, σ), 2); n = 2, cell_rule = :slaved,
+                                         chain = ch(6; s = s))
+                E, _ = cell_power(c)
+                @test abs(c.closure - 1) < 2e-4 && c.passive && imag(c.k) < 0 && minimum(E) > -1e-6 * maximum(E)
+            end
+        end
     end
 end

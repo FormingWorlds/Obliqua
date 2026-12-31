@@ -51,14 +51,16 @@ end
 """
     pivot_work(w, N, Mmax) -> PivotWork
 
-Storage of `henyey_pivot!` for N nodes of at most Mmax states: the workspace's own while Mmax is unchanged and it has
-room for N nodes, else a new one (kept in `w`).
+Storage of `henyey_pivot!` for nodes of at most Mmax states: the workspace's own while Mmax is unchanged (its factor
+storage grows to the largest column, `henyey_pivot!`), else a new one that keeps the factor storage of the old.
 """
-pivot_work(::Nothing, N::Integer, Mmax::Integer) = PivotWork(N, Mmax)
+pivot_work(::Nothing, N::Integer, Mmax::Integer) = PivotWork(Mmax)
 function pivot_work(w::ColumnWork, N::Integer, Mmax::Integer)
     pw = w.pivot
-    if pw === nothing || size(pw.P, 1) != Mmax || size(pw.Y, 3) < N - 1
-        pw = PivotWork(N, Mmax)
+    if pw === nothing || size(pw.P, 1) != Mmax
+        F = pw === nothing ? ComplexF64[] : pw.F
+        pw = PivotWork(Mmax)
+        pw.F = F
         w.pivot = pw
     end
     return pw
@@ -76,3 +78,29 @@ give_work(w::ColumnWork) = (reset!(w); lock(() -> push!(WORKS, w), WORKS_LOCK); 
 Drop the pooled workspaces (after a table: they hold one solve's matrices each, about 0.1 to 0.3 GB at n_max 20).
 """
 free_work!() = lock(() -> empty!(WORKS), WORKS_LOCK)
+
+
+# largest storage of a solve and of an error estimate since `reset_storage!()` (bench/harness.jl reads it per case)
+const STORAGE = (solve = Threads.Atomic{Int}(0), estimate = Threads.Atomic{Int}(0))
+
+"""
+    storage_peaks() -> (solve, estimate)
+
+Bytes held by the largest solve and by the largest error estimate since `reset_storage!()`: the arrays of a solve at the
+end of its elimination (node matrices, gap rows, elimination storage, node states, slaving data) and of an estimate
+after its band factorisation (the coarse solution, the node matrices and rows of the halved grid, the band), from the
+array sizes, so deterministic and independent of the GC. Concurrent calls (threads) are not added up.
+"""
+storage_peaks() = (solve = STORAGE.solve[], estimate = STORAGE.estimate[])
+reset_storage!() = (STORAGE.solve[] = 0; STORAGE.estimate[] = 0; nothing)
+note_storage!(kind::Symbol, bytes::Integer) = (Threads.atomic_max!(getfield(STORAGE, kind), Int(bytes)); nothing)
+
+# bytes of the arrays in xs, of the elimination storage this solve uses (not the capacity of a pooled buffer), of the
+# slaving data of a gap
+arrays_bytes(xs) = sum(sizeof, xs; init = 0)
+elim_bytes(w::PivotWork, Cu, Du) =
+    sizeof(ComplexF64) * pivot_layout!(Int[], Cu, Du) + sizeof(w.T) + sizeof(w.W) + sizeof(w.P)
+cell_bytes(::GapCell) = 0
+cell_bytes(c::Union{SlavedCell,EndCell}) =
+    sizeof(c.Ha) + sizeof(c.Hm) + sizeof(c.Hb) + sizeof(c.Ba) + sizeof(c.Bm) + sizeof(c.Bb)
+rows_bytes(Cu, Du, Cl, Dl) = arrays_bytes(Cu) + arrays_bytes(Du) + arrays_bytes(Cl) + arrays_bytes(Dl)

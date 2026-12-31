@@ -1,13 +1,14 @@
-# Slaved runs: the fast pair of every degree eliminated inside a run of mush or fluid nodes (included in module
+# Slaved runs: the fast states of every degree eliminated inside a run of mush, fluid or solid nodes (included in module
 # Veitchii).
 #
 # In a mush the pair (P, W) of each spheroidal degree carries the compaction modes (1/|lambda| from mm to 100 m on the
-# benchmark states); in a fluid the pairs (V, Y) of each spheroidal and (W, T) of each toroidal degree carry the
-# viscous shear (drag) layers (tens to hundreds of metres). Both are far faster than the slow spectrum, and away from
-# the faces of a run they follow the slow states x:
+# benchmark states); in a fluid or a soft solid the shear pairs (V, Y) and (W, T) carry the viscous shear layers, and
+# where the buoyancy layers of (U, X) are as thin, the four (U, V, X, Y) are fast together. All are far faster than the
+# slow spectrum, and away from the faces of a run they follow the slow states x:
 #
 #     z = H x,   H' + H (A11 + A12 H) = A21 + A22 H          (A11, A12, A21, A22: blocks of A on slow and fast slots)
-#     H0 = -A22 \ A21,   H_{k+1} = A22 \ (H_k' + H_k A11 + H_k A12 H_k - A21)   (each step gains |lambda| / |slow|)
+#     H0 = -A22 \ A21,   H_{k+1} = H_k + (A22 - H_k A12) \ (H_k' + H_k A11 + H_k A12 H_k - A21 - A22 H_k)
+#     (`fstep`; each step gains about |lambda| / |slow|)
 #
 # Inside a run the nodes carry the slow states only and the cells are Hermite-Simpson cells of x' = (A11 + A12 H) x.
 # The boundary layers sit at the ends of a run (faces, core, surface): the end cell writes its full node in the
@@ -43,8 +44,12 @@ end
 Slots of a node of class `cls` in the chain `ch` that are slaved (`fast`) and kept (`slow`), and the positions in the
 reduced state of its upper half for the recursion (`up`):
 - mush: fast = P and W of every spheroidal degree (the compaction pairs, 2 x 2 blocks uncoupled between degrees);
-- fluid: fast = V and Y of every spheroidal degree and W and T of every toroidal degree (the viscous shear pairs,
-  coupled between degrees by the Coriolis force); slow = U, Phi, X, Psi.
+- fluid and solid, `set = :quartet`: fast = U, V, X and Y of every spheroidal degree and W and T of every toroidal
+  degree (shear and buoyancy layers of similar width, as in a thin fluid at low frequency); slow = Phi, Psi;
+- fluid and solid, `set = :pair`: fast = V and Y of every spheroidal degree and W and T of every toroidal degree (shear
+  layers far thinner than the buoyancy ones, as in a thick magma ocean); slow = U, Phi, X, Psi;
+- inviscid: fast = U and D of every spheroidal degree (the buoyancy pairs, coupled by the Coriolis force); slow = Phi
+  and Psi~ of the cell variables (invslaved.jl).
 """
 struct SlaveSpec
     cls::Symbol
@@ -52,20 +57,106 @@ struct SlaveSpec
     fast::Vector{Int}
     up::Vector{Int}
 end
-function SlaveSpec(cls::Symbol, ch::Chain)
-    check_option("SlaveSpec", "class", cls, (:mush, :fluid))
+function SlaveSpec(cls::Symbol, ch::Chain; set::Symbol = :quartet)
+    check_option("SlaveSpec", "class", cls, (:mush, :fluid, :solid, :inviscid))
+    check_option("SlaveSpec", "set", set, (:quartet, :pair))
     lay = block_layout(cls, ch)
     if cls === :mush
         fast = sort(reduce(vcat, [[o + SP, o + SR] for o in lay.offs]))
+    elseif cls === :inviscid
+        fast = sort(reduce(vcat, [[o + 1, o + 3] for o in lay.offs]))
     else
-        sl = node_slots(:fluid); jV = findfirst(==(SV), sl); jY = findfirst(==(SY), sl)
-        fast = sort(vcat(reduce(vcat, [[o + jV, o + jY] for o in lay.offs]),
+        sl = node_slots(:fluid); js = [findfirst(==(q), sl) for q in (set === :quartet ? (SU, SV, SX, SY) : (SV, SY))]
+        fast = sort(vcat(reduce(vcat, [o .+ js for o in lay.offs]),
                          reduce(vcat, [[o + 1, o + 2] for o in lay.toffs]; init = Int[])))
     end
     slow = setdiff(1:lay.M, fast)
     upset = Set(lay.upper)
     up = [j for (j, q) in enumerate(slow) if q in upset]
     return SlaveSpec(cls, slow, fast, up)
+end
+
+"""
+    slave_options(; tol=1e-4, stop=1e-6, order=6, cell_order=16, resolve=4.0, inner=1e-6, cfloor=100.0, kappa=10.0,
+                  band=3.0)
+
+Settings of the slaved runs (`slaved_gap_rows`), one set for every class. A node is slaved when its slaving map,
+iterated with the derivative through its neighbours (`fstep`), changes by at most `tol` (relative) at two steps in a
+row within its first `order` steps (`node_convergence!`). Each step divides by the fast block of the current map, so it
+contracts by about the ratio of the fastest kept to the slowest eliminated eigenvalue: the test holds where that ratio
+is below about 0.2, and fails where the set is not a fast one (a shear pair whose buoyancy modes are as fast, the four
+states of a thick fluid near a dense centre). A cell iterates its three maps with the derivative of the iterates until
+a step changes its reduced matrices by at most `stop`, for at most `cell_order` steps (that derivative slows the
+iteration to about 0.25 per step in a thick soft fluid, 0.45 in the solid cells of a soft fluid stack), and passes when
+the larger of its last two changes is at most `tol` (`stretch_converge`). A change of Im B within `cfloor` ulp of Re B
+counts as rounding: Im B is only known to that level where it is about 1e-12 of Re B. A cell between two inner nodes
+whose first corrections
+are at most `inner` takes their converged maps (a second correction would change H by about the square of that).
+
+The kept modes must be resolved by the cells as well: the largest |eigenvalue| of the reduced matrix at the ends and
+middle of a cell times its width is at most `resolve`. A shear pair keeps the buoyancy modes, which can be far faster
+than the cells (|λ| h up to 4600 in the buried fluid of a viscous-ocean state at 1e-8 rad/s, whose Im k then came out
+0.11 off with the wrong sign); with the same pair on grids graded to |λ| h <= 64, 16, 4 and 1 its k was 1.1e-3,
+1.5e-5, 1.3e-6 and 1.4e-6 off (the last two the error of the full rule on its own grid).
+
+A zero of N² inside an inviscid knot interval is bridged over `kappa` inner widths; the nodes within `band` bridge half
+widths of a treated zero are slaved with their stretch without a node test, and their cells are evaluated pointwise
+(turning.jl).
+"""
+slave_options(; tol::Real = 1e-4, stop::Real = 1e-6, order::Int = 6, cell_order::Int = 16, resolve::Real = 4.0,
+              inner::Real = 1e-6, cfloor::Real = 100.0, kappa::Real = 10.0, band::Real = 3.0) =
+    (tol = Float64(tol), stop = Float64(stop), order = order, cell_order = cell_order, resolve = Float64(resolve),
+     inner = Float64(inner), cfloor = Float64(cfloor), kappa = Float64(kappa), band = Float64(band))
+
+# ||X - Y||_Inf and ||X||_Inf with |z| = sqrt(abs2(z)): no temporaries and no hypot (a third of the cost of opnorm)
+function infdiff(X::AbstractMatrix, Y::AbstractMatrix)
+    r = 0.0
+    @inbounds for i in axes(X, 1)
+        s = 0.0
+        for j in axes(X, 2)
+            s += sqrt(abs2(X[i, j] - Y[i, j]))
+        end
+        r = max(r, s)
+    end
+    return r
+end
+function infnorm(X::AbstractMatrix)
+    r = 0.0
+    @inbounds for i in axes(X, 1)
+        s = 0.0
+        for j in axes(X, 2)
+            s += sqrt(abs2(X[i, j]))
+        end
+        r = max(r, s)
+    end
+    return r
+end
+# min(||X||_1, ||X||_Inf) in one pass, row sums in rs
+function minnorm!(rs::Vector{Float64}, X::AbstractMatrix)
+    fill!(rs, 0.0); c = 0.0
+    @inbounds for j in axes(X, 2)
+        s = 0.0
+        for i in axes(X, 1)
+            v = sqrt(abs2(X[i, j])); s += v; rs[i] += v
+        end
+        c = max(c, s)
+    end
+    return min(c, maximum(rs))
+end
+
+# larger relative change of the last two of up to `order` further fsteps of the map H at a node (Hp fixed, first change
+# c0), stopping once both are below ctol (one small step can sit in an oscillation); H ends as the last map
+function node_convergence!(H, p, Hp, order::Int, ctol::Real; scratch = nothing, c0 = Inf)
+    n0 = infnorm(p.H0); c = c0; Hn = similar(H)
+    for _ in 1:order
+        fstep(p, H, Hp; out = Hn, scratch = scratch)
+        c1 = infdiff(Hn, H) / n0
+        H .= Hn
+        isfinite(c1) || return Inf
+        max(c, c1) <= ctol && return max(c, c1)
+        c = c1
+    end
+    return Inf
 end
 
 """
@@ -100,6 +191,20 @@ function gstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, 
     R .+= Hp .- p.A21
     return ldiv!(p.F22, R)
 end
+# one step H <- H + (A22 - H A12) \ (Hp + H A11 + H A12 H - A21 - A22 H): as gstep, but with the fast block of the
+# current map, which differs from A22 where H A12 is not small (contracts by about |eig B| / |eig (A22 - H A12)|).
+# A singular fast block (a diverging iteration) gives NaN maps, which every caller counts as not converged
+function fstep(p::GPoint, H::AbstractMatrix, Hp::AbstractMatrix; out = nothing, scratch = nothing)
+    R = out === nothing ? H * p.A11s : mul!(out, H, p.A11s)
+    HA12 = scratch === nothing ? H * p.A12 : mul!(scratch, H, p.A12)
+    mul!(R, HA12, H, 1, 1)
+    R .+= Hp .- p.A21
+    mul!(R, p.A22, H, -1, 1)
+    HA12 .= p.A22 .- HA12
+    F = lu!(HA12; check = false)
+    issuccess(F) || return fill!(R, NaN)
+    return ldiv!(F, R) .+= H
+end
 # reduced matrix A11 + A12 H, written into B
 function greduced!(B::AbstractMatrix, p::GPoint, ss::SlaveSpec, H::AbstractMatrix)
     copyto!(B, view(p.A, ss.slow, ss.slow))
@@ -110,23 +215,44 @@ greduced(p::GPoint, ss::SlaveSpec, H::AbstractMatrix) =
     greduced!(Matrix{ComplexF64}(undef, length(ss.slow), length(ss.slow)), p, ss, H)
 # slowest decay rate |Re lambda| of the fast block
 gdecay(p::GPoint) = minimum(x -> abs(real(x)), eigvals(p.A22))
+# largest |eigenvalue| of the reduced matrix of a slaved cell at its ends and middle, times its width
+kept_resolution(c) = c.h * maximum(B -> maximum(abs, eigvals(Matrix(B))), (c.Ba, c.Bm, c.Bb))
+# whether kept_resolution(c) <= lim: first by |eig B| <= ||X^k||^(1/k) of the balanced X = D^-1 B D h, k = 1, 2, 4, 8
+# (1.4 to 1.8 times |eig B| h at k = 8 on the test stacks, a tenth of the cost), the eigenvalues where that bound fails
+function resolved(c, lim::Real)
+    n = size(c.Bm, 1); rs = Vector{Float64}(undef, n); X = Matrix{ComplexF64}(undef, n, n); Y = similar(X)
+    function bounded(B)
+        P, Q = X, Y
+        P .= B .* c.h
+        LAPACK.gebal!('S', P)
+        for k in (1, 2, 4, 8)
+            minnorm!(rs, P)^(1 / k) <= lim && return true
+            k == 8 && break
+            mul!(Q, P, P); P, Q = Q, P
+        end
+        return false
+    end
+    return all(bounded, (c.Ba, c.Bm, c.Bb)) || kept_resolution(c) <= lim
+end
 
 """
     class_runs(fs, cls) -> Vector{UnitRange{Int}}
 
-Runs of consecutive nodes of class `cls` not separated by a link, as node index ranges.
+Runs of consecutive nodes of class `cls` not separated by a link, as node index ranges (gas nodes, of type :inviscid,
+in none).
 """
 function class_runs(fs, cls::Symbol)
     fg = fs.grid; N = length(fg.r)
     runs = UnitRange{Int}[]
+    of(i) = fg.types[i] === cls && !gas_node(fs, i)          # gas nodes (type :inviscid) are not slaved
     i = 1
     while i <= N
-        if fg.types[i] !== cls
+        if !of(i)
             i += 1
             continue
         end
         j = i
-        while j < N && !fg.link[j] && fg.types[j+1] === cls
+        while j < N && !fg.link[j] && of(j + 1)
             j += 1
         end
         push!(runs, i:j)
@@ -141,6 +267,141 @@ cell_derivs(Fa, Fm, Fb, h) = ((-3 .* Fa .+ 4 .* Fm .- Fb) ./ h, (Fb .- Fa) ./ h,
 function cell_derivs!(D, Fa, Fm, Fb, h)
     D[1] .= (-3 .* Fa .+ 4 .* Fm .- Fb) ./ h; D[2] .= (Fb .- Fa) ./ h; D[3] .= (Fa .- 4 .* Fm .+ 3 .* Fb) ./ h
     return D
+end
+# scratch of the cell iteration for nf fast and ns slow states: derivatives (D), two sets of iterates (T, U) and of
+# reduced matrices (B), H A12 (HA)
+cell_scratch(nf::Int, ns::Int; work = nothing) =
+    (D = Tuple(wmat(work, nf, ns) for _ in 1:3), T = Tuple(wmat(work, nf, ns) for _ in 1:3),
+     U = Tuple(wmat(work, nf, ns) for _ in 1:3), HA = wmat(work, nf, nf),
+     B = (Tuple(wmat(work, ns, ns) for _ in 1:3), Tuple(wmat(work, ns, ns) for _ in 1:3)))
+
+"""
+    stretch_converge(pts, Hs, h, ss, opt; scr=nothing) -> (maps, Bs, conv)
+
+Slaving maps of a cell of non-dimensional size h: `fstep` at its three points `pts` from the maps `Hs`, the derivative
+of each iterate from its quadratic through the points, until a step changes the reduced matrices A11 + A12 H by at most
+`opt.stop` (`reduced_change`: real and imaginary parts each relative to their own size, a change of Im B within
+`opt.cfloor` ulp of Re B counted as rounding), at most `opt.cell_order` steps (`slave_options`). `conv` is the larger
+of the last two changes (one small step can sit in an oscillation between two maps). The maps and the reduced matrices
+`Bs` are those of the last step, in the buffers of `scr` (`cell_scratch`).
+"""
+function stretch_converge(pts, Hs, h::Real, ss::SlaveSpec, opt; scr = nothing)
+    nf, ns = size(Hs[1])
+    scr === nothing && (scr = cell_scratch(nf, ns))
+    Ts = (scr.T, scr.U); Bs = scr.B
+    foreach(q -> greduced!(Bs[1][q], pts[q], ss, Hs[q]), 1:3)
+    Ha, Hm, Hb = Hs; prev = Inf; conv = Inf; Bn = Bs[1]
+    for s in 1:opt.cell_order
+        cell_derivs!(scr.D, Ha, Hm, Hb, h)
+        o = Ts[isodd(s) ? 1 : 2]; Bp = Bs[isodd(s) ? 1 : 2]; Bn = Bs[isodd(s) ? 2 : 1]
+        Ha, Hm, Hb = fstep(pts[1], Ha, scr.D[1]; out = o[1], scratch = scr.HA),
+                     fstep(pts[2], Hm, scr.D[2]; out = o[2], scratch = scr.HA),
+                     fstep(pts[3], Hb, scr.D[3]; out = o[3], scratch = scr.HA)
+        foreach(q -> greduced!(Bn[q], pts[q], ss, (Ha, Hm, Hb)[q]), 1:3)
+        c1 = maximum(q -> reduced_change(Bn[q], Bp[q], opt.cfloor), 1:3)
+        conv = isfinite(c1) ? max(prev, c1) : Inf
+        (conv <= opt.stop || !isfinite(c1)) && break
+        prev = c1
+    end
+    return (Ha, Hm, Hb), Bn, conv
+end
+
+# weights of the derivative at x0 of the polynomial through the values at the points xs (Lagrange)
+function deriv_weights(xs::AbstractVector, x0::Real)
+    n = length(xs); w = zeros(n)
+    for k in 1:n, l in 1:n
+        l == k && continue
+        p = 1.0 / (xs[k] - xs[l])
+        for q in 1:n
+            (q == k || q == l) || (p *= (x0 - xs[q]) / (xs[k] - xs[q]))
+        end
+        w[k] += p
+    end
+    return w
+end
+
+# derivative stencils at the points X (increasing): the five nearest points of X, fewer where X has fewer. Three or four
+# points at the ends instead put Im k of a stratified shell at 1e-6 rad/s off by 1.5e-5 instead of 7.3e-6 (63 nodes)
+function stencil_weights(X::AbstractVector)
+    n = length(X); k = min(5, n)
+    return map(1:n) do p
+        a = clamp(p - k ÷ 2, 1, n - k + 1)
+        (a:a+k-1, deriv_weights(view(X, a:a+k-1), X[p]))
+    end
+end
+
+"""
+    stretch_maps(G, W, H, fixed, ss, opt) -> (H, B, conv)
+
+Slaving maps along a slaved range, one per point: the points `G` (`GPoint`; nodes and cell midpoints in order, the full
+nodes of its end cells included) with the derivative of the maps from their stencils `W`, from the maps `H`. Each round
+is the step of `fstep` at all points at once with the change of the derivative kept: (A22 - H A12) dH_p - sum_q w_pq
+dH_q = R_p (R the residual of `fstep`), one band solve (LAPACK gbtrf, a quarter of the time of a sparse LU on 5000
+points); the factors of the first round serve the later rounds (on a rotating fluid range 0.70 of the time, k within
+2e-9); points marked `fixed` keep their maps. Stepping each point with the derivative of the last round instead left the
+maps of a soft fluid at 1e-14 rad/s changing by 3e-4 after 16 rounds. Rounds until the reduced matrices `B` change by at
+most `opt.stop` in two rounds in a row (`reduced_change`, as `stretch_converge`), at most `opt.cell_order` rounds, and
+stops early when a round does not halve the change; `conv` is the larger change of the last two. With Im B 6e-12 of Re B
+(fluid shear ranges at 1e-12 rad/s), each round moved Im B by 5000 ulp of Re B: the change stalls there at 0.1 and the
+range keeps the maps of its cells.
+"""
+function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, fixed::AbstractVector{Bool},
+                      ss::SlaveSpec, opt)
+    n = length(G); nf, Mr = size(H[1])
+    free = findall(!, fixed); blk = zeros(Int, n); blk[free] = eachindex(free); nt = nf * length(free)
+    B = [greduced!(zeros(ComplexF64, Mr, Mr), G[p], ss, H[p]) for p in 1:n]; Bp = deepcopy(B)
+    isempty(free) && return H, B, 0.0
+    D = zeros(ComplexF64, nf, Mr); Rt = similar(D); R = zeros(ComplexF64, nt, Mr); HA = zeros(ComplexF64, nf, nf)
+    # band widths of the system: the furthest free point of a stencil, in unknowns
+    bw = maximum(p -> maximum(q -> fixed[q] ? 0 : abs(blk[q] - blk[p]), W[p][1]), free)
+    kl = ku = nf * bw + nf - 1; AB = zeros(ComplexF64, 2kl + ku + 1, nt)
+    at!(i, j, v) = (AB[kl+ku+1+i-j, j] += v)
+    prev = Inf; conv = Inf; ipiv = Int[]
+    for it in 1:opt.cell_order
+        for p in free
+            r, w = W[p]; fill!(D, 0)
+            for (k, q) in enumerate(r)
+                D .+= w[k] .* H[q]
+            end
+            g = G[p]; o = nf * (blk[p] - 1); Hq = H[p]
+            # the residual of `fstep` and its block A22 - H A12
+            mul!(HA, Hq, g.A12); mul!(Rt, Hq, g.A11s); Rt .+= D .- g.A21
+            mul!(Rt, HA, Hq, 1, 1); mul!(Rt, g.A22, Hq, -1, 1); R[o+1:o+nf, :] .= Rt
+            it == 1 || continue
+            for b in 1:nf, a in 1:nf
+                at!(o + a, o + b, g.A22[a, b] - HA[a, b])
+            end
+            for (k, q) in enumerate(r)
+                fixed[q] && continue
+                oq = nf * (blk[q] - 1)
+                for a in 1:nf
+                    at!(o + a, oq + a, -w[k])
+                end
+            end
+        end
+        # a singular or non-finite system (a diverging round) counts as not converged
+        all(isfinite, R) || (conv = Inf; break)
+        # the system of the first round serves every round (the maps start from the cell maps, and later rounds
+        # change its block A22 - H A12 by about the first correction)
+        it == 1 && (ipiv = try
+            LAPACK.gbtrf!(kl, ku, nt, AB)[2]
+        catch err
+            err isa Union{LinearAlgebra.LAPACKException,SingularException} || rethrow()
+            conv = Inf; break
+        end)
+        dH = LAPACK.gbtrs!('N', kl, ku, nt, AB, ipiv, R)
+        c1 = 0.0
+        for p in free
+            o = nf * (blk[p] - 1)
+            H[p] .+= view(dH, o+1:o+nf, :)
+            copyto!(Bp[p], B[p]); greduced!(B[p], G[p], ss, H[p])
+            c1 = max(c1, reduced_change(B[p], Bp[p], opt.cfloor))
+        end
+        conv = isfinite(c1) ? max(prev, c1) : Inf
+        (conv <= opt.stop || !isfinite(c1) || c1 > prev / 2) && break
+        prev = c1
+    end
+    return H, B, conv
 end
 
 """
@@ -209,7 +470,7 @@ function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h
     Du = full_a ? vcat(on_b(du), zeros(ComplexF64, Fn - K, nb)) : on_b(du)
     Cl = full_b ? vcat(on_a(cl), zeros(ComplexF64, Fn - K, na)) : on_a(cl)
     Dl = full_b ? vcat(on_b(dl), eb.Fr) : on_b(dl)
-    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, ea, eb)
+    info = EndCell(ss.cls, Float64(h), ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, ea, eb, cd.vars)
     return Cu, Du, Cl, Dl, info
 end
 
@@ -218,69 +479,110 @@ function fitted_piece_rows! end
 function fitted_scratch end
 
 """
-    slaved_gap_rows(fs, A, ch; slave_classes=(:mush,), slave_tol=0.3, slave_order=2, end_decay=15.0,
-                    slave_tol1=1e-6, tau=Inf, gap=4, sep=1e3, fit_track=true)
+    slaved_gap_rows(fs, A, ch; slave_classes=(:mush, :inviscid), slaving=slave_options(), end_decay=15.0, tau=Inf,
+                    gap=4, sep=1e3, fit_track=true)
         -> (Cu, Du, Cl, Dl, nfast, cellinfo, emb, diag)
 
-Gap rows of the face-node column with slaved runs of the classes `slave_classes` (`SlaveSpec`: the compaction pairs
-of a mush, the viscous shear pairs of a fluid). A node strictly inside a run is slaved when the first correction of
-its slaving map is small, |H1 - H0| <= `slave_tol` |H0| (Inf norms). Cells between two slaved nodes are
-Hermite-Simpson cells of the reduced matrix, with two steps (`slave_order`) of the slaving map whose derivative is that
-of the previous iterate inside the cell (one step where the first correction of both nodes is below `slave_tol1`, since
-the second would change H by about the square of that). The cell between a slaved node and a full one is a decoupled
-cell (`decoupled_cell`), whose layer must decay by exp(-`end_decay`) across it, else its slaved node is released. All
+Gap rows of the face-node column with slaved runs of the classes `slave_classes` (`SlaveSpec`: the compaction pairs of a
+mush, the buoyancy pair of an inviscid fluid (invslaved.jl), the shear and buoyancy states of a fluid or a solid). One
+rule decides every run, with the settings `slaving` (`slave_options`). A run is slaved on stretches: ranges of its inner
+nodes less end margins, each margin grown until its end cell is wide enough for the layer to decay by
+exp(-`end_decay`) and its maps converge with the kept modes resolved. Inside a stretch every node converges
+(`node_convergence!`) and every cell converges with its kept modes resolved (`stretch_converge`, `resolved`). The first
+node of a range that does not converge, or the first inner cell that does not (it releases its two nodes), splits the
+range, and each part takes its own margins. Fluid and solid runs try the four states U, V, X, Y of every spheroidal
+degree (`SlaveSpec` set `:quartet`), then the shear pairs alone (`:pair`): a run takes the first set whose stretches
+need no split, else the one that slaves the most nodes.
+
+Cells between two slaved nodes are Hermite-Simpson cells of the reduced matrix; the cell between a slaved node and a
+full one is a decoupled cell (`decoupled_cell`). Their maps are those of the slaved range as a whole (`stretch_maps`):
+one map per node for both of its cells, one per side at a knot of the profile, where the coefficients jump; the full
+node of an end cell keeps the end cell's own map. A range whose maps do not converge keeps the maps of its cells. All
 other cells are Hermite-Simpson cells. With a finite `tau` (the tests' reference rule, test/veitchii_fitted.jl), a mush
 cell between two full nodes is instead a fitted group cell where its fast pressure layers allow one
 (`fitted_piece_rows!` with `tau`, `gap`, `sep`, `fit_track`; runs of such cells share their node data). `nfast[i]` is
 the number of fast modes of a fitted cell (0 otherwise), `emb[i]` the embedding of a slaved node (or nothing); `diag`
-holds the slaving data per node.
+holds the slaving data per node, with `diag.slow[i]` the slow slots of node i's run (its reduced state when slaved).
 
-The ratio grows as 1/σ in chains of many degrees (a slow mode of the reduced matrix of size about √L / σ): the default
-`slave_tol` 0.3 keeps the runs slaved, and the heating closed, down to about 1e-8 rad/s at n_max 20 (1e-2 released
-them at 1e-7 rad/s). Below about 3e-9 rad/s the ratio exceeds 0.3, and the released mush cells are Hermite-Simpson
-cells whose heating does not close.
+Inviscid cells use the cell variables with the density slope of their own quadratic. The zeros of N² inside
+knot intervals are bridged (turning.jl): a zero is treated when the anchor cells of its bridge converge, and the nodes
+near it are slaved with their stretch without a node test, their cells evaluated pointwise.
 
-Fluid runs (`slave_classes = (:mush, :fluid)`) are optional: they make the fluid heating converge at 1e-6 to 1e-4 rad/s
-in rotating chains (closure of the thick ocean 1.2e-3 -> 1.3e-5 at 1e-6 rad/s, n_max 20), but cost more than they save
-(the fast block of a fluid node is nearly as large as its reduced state; thick ocean 1.15 -> 1.86 s) and the thin
-ocean at 1e-7 rad/s lost its heating closure (0.12) with them.
+The maps are iterated with `fstep`, as the coupling of the fast states through the slow ones makes `gstep` slow or
+divergent in a soft fluid. Before the margins, a full node between slaved stretches put the heating of the test stack
+off by 0.8 to 70 at 1e-14 rad/s (5e-5 with one stretch) and turned the sign of its Im k at 1e-12 rad/s; with them, a
+full node forced between two stretches of the soft fluid moved k by 2e-8. Without margins a rotating mush state at
+7.9e-12 rad/s (m = 2) left a 30 km fluid run full for an end cell of 45 m, under-resolved on 5 nodes, with Im k 1.2e-3
+off a reference on 8374 nodes; with them 2.6e-5 on the same grid. An inner core at 1e-12 rad/s slaved at one node, whose
+end cells did not converge (changes 7.2 and 1.8), had a heating closure off by 8.8. Next to a zero of N² that is not
+bridged (1e-9 rad/s) one stretch per run left an inviscid shell full, its Im k 0.83 apart on grids of 50 and 25 km;
+split stretches slave both sides (1.0e-7 apart). The cell test is the change of B, not of the maps: in a soft solid at
+1e-14 rad/s, where Im B is 1e-13 of Re B, the maps changed by 6e-6 at the step cap while Im B still changed by 2e-3.
+Most cells of a fluid run take the node maps for their test (7500 of 7660 in the grid of the mush column at 1e-4 rad/s);
+iterating them all took up to 42 % longer. With a map per cell, the maps of a stratified inviscid shell at 1e-6 rad/s
+differed at the shared nodes by 6e-8 to 2e-6, and the energy flux jumped there by up to 4e-5 of the tidal power: the
+grid adapted to 1e-5 in Im k was 1.6e-5 off (8.8e-6 on 50 nodes with the maps of the range). At a knot one map for both
+cells put the heating closure of the molten column at 1e-7 rad/s off by 1.3e-4 (4.8e-6 with a map per side).
 """
-function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), slave_tol::Real = 0.3,
-                         slave_order::Int = 2, end_decay::Real = 15.0,
-                         slave_tol1::Real = 1e-6, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
+function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :inviscid), slaving = slave_options(),
+                         end_decay::Real = 15.0, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
                          fit_track::Bool = true, timer = nothing, work = nothing)
-    check_arg(all(in((:mush, :fluid)), slave_classes), "slaved_gap_rows: slave_classes may hold :mush and :fluid")
+    check_arg(all(in((:mush, :fluid, :solid, :inviscid)), slave_classes),
+              "slaved_gap_rows: slave_classes may hold :mush, :fluid, :solid and :inviscid")
     fg = fs.grid; sc = fs.scales; m = fs.material
     t = fg.types; N = length(fg.r)
     ωs = fs.σ / sc.ω0
     kw = (inertial_terms = fs.inertial_terms,)
     x = fg.r ./ sc.R0
-    specs = Dict(c => SlaveSpec(c, ch) for c in slave_classes)
-    # scratch per class: derivatives (D), two sets of intermediate iterates (T, U), H A12 (HA)
-    scr = Dict(c => (D = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
-                     T = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
-                     U = Tuple(wmat(work, length(s.fast), length(s.slow)) for _ in 1:3),
-                     HA = wmat(work, length(s.fast), length(s.fast))) for (c, s) in specs)
+    opt = slaving
+    isshear(c) = c === :fluid || c === :solid
+    sets(c) = isshear(c) ? (:quartet, :pair) : (:quartet,)
+    specs = Dict(c => SlaveSpec(c, ch) for c in slave_classes if !isshear(c))
+    # fluid and solid runs try the quartet, then the pair
+    sspecs = Dict((c, s) => (c === :inviscid ? specs[c] : SlaveSpec(c, ch; set = s))
+                  for c in slave_classes for s in sets(c))
+    # scratch per spec (`cell_scratch`)
+    mkscr(s) = cell_scratch(length(s.fast), length(s.slow); work = work)
+    scr = Dict(c => mkscr(s) for (c, s) in specs)
+    sscr = Dict(k => mkscr(s) for (k, s) in sspecs)
     t0 = time_ns()
 
-    # ---- 0. slaving data at every node of a slaved class: the point, H0, and inside a run the first correction
-    # (derivative of H0 through the neighbouring nodes) for the decision and the embedding
+    # ---- 0. slaving data at every node of a slaved class: the point and its leading map H0
     pts = Vector{Any}(nothing, N); Hn = Vector{Any}(nothing, N)
+    nspec = Vector{Any}(nothing, N); nscr = Vector{Any}(nothing, N)      # spec and scratch of each node's run
+    isinv(i) = t[i] === :inviscid && haskey(specs, :inviscid) && !gas_node(fs, i)
     for i in 1:N
-        haskey(specs, t[i]) && (pts[i] = GPoint(A[i], specs[t[i]]; work = work))
+        (haskey(specs, t[i]) && !gas_node(fs, i)) || continue
+        nspec[i] = specs[t[i]]; nscr[i] = scr[t[i]]
+        pts[i] = isinv(i) ? GPoint(inviscid_node_matrix(fs, A, i, ch), specs[:inviscid]) :
+                 GPoint(A[i], specs[t[i]]; work = work)
     end
-    # ---- 1. which nodes are slaved
-    # slave an inner node when its first correction is small; the first and last node of a run stay full (the boundary
-    # layers of the run sit there)
+    # ---- 1. which nodes are slaved (the first and last node of a run stay full: the boundary layers of the run sit
+    # there)
     slaved = falses(N); ratio = fill(NaN, N)
-    for c in slave_classes, run in class_runs(fs, c), i in first(run)+1:last(run)-1
-        p = pts[i]; sb = scr[c]
-        Hp = d3!(sb.D[1], pts[i-1].H0, p.H0, pts[i+1].H0, x[i-1], x[i], x[i+1])
-        H = gstep(p, p.H0, Hp; out = wmat(work, size(p.H0)...), scratch = sb.HA)
-        Hn[i] = H
+    # inner node i (points p, its neighbours pl, pr): its converged map, the ratio of its first correction, and whether
+    # it converges; a small first step is no test on its own (it can be followed by a large one)
+    function node_test(i, p, pl, pr, sb)
+        Hp = d3!(sb.D[1], pl.H0, p.H0, pr.H0, x[i-1], x[i], x[i+1])
+        H = fstep(p, p.H0, Hp; out = wmat(work, size(p.H0)...), scratch = sb.HA)
         sb.D[2] .= H .- p.H0
-        ratio[i] = opnorm(sb.D[2], Inf) / opnorm(p.H0, Inf)
-        slaved[i] = ratio[i] <= slave_tol
+        r = opnorm(sb.D[2], Inf) / opnorm(p.H0, Inf)
+        ok = node_convergence!(H, p, Hp, opt.order - 1, opt.tol; scratch = sb.HA, c0 = r) <= opt.tol
+        return H, r, ok
+    end
+    # the runs and their stretches are decided below, once their cells can be written
+    qruns = UnitRange{Int}[]; qsets = Symbol[]; qspans = UnitRange{Int}[]
+    # inviscid: bridges of the zeros of N², treated where their anchor cells converge; the nodes near a treated zero
+    # skip the node test (not the ends of a run, whose rows link to the next piece)
+    zall = any(isinv, 1:N) ? zero_bridges(fs, ch, specs[:inviscid], opt) : Any[]
+    bridges = [zb for zb in zall if zb.conv <= opt.tol]
+    interior(i) = 1 < i < N && !fg.link[i-1] && !fg.link[i] && t[i-1] === t[i] === t[i+1]
+    # (with its stretch, without a node test)
+    nforced = 0; forced = falses(N)
+    for i in 1:N
+        (isinv(i) && !slaved[i] && interior(i)) || continue
+        any(zb -> abs(fg.r[i] - zb.r0) <= opt.band * zb.w, bridges) || continue
+        forced[i] = true; nforced += 1
     end
     # an end cell (one slaved node) needs every layer to decay by exp(-end_decay) across it: release the slaved node of
     # an end cell that fails this, until none does
@@ -299,7 +601,9 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             end
         end
     end
-    release_short!()
+    icache = Dict{Int,Any}()
+    icell(i) = get!(() -> inviscid_cell_slaving(fs, A, i, ch, specs[:inviscid], bridges, opt;
+                                                scr = sscr[(:inviscid, :quartet)]), icache, i)
     tick!(timer, :slaving, t0); t0 = time_ns()
 
     # ---- outputs and scratch
@@ -310,14 +614,16 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     emb = Vector{Any}(nothing, N)                     # per slaved node: full state = emb * reduced state
     Mmax = maximum(size(a, 1) for a in A)
     Xm = wzeros(work, Mmax, Mmax); P1 = wmat(work, Mmax, Mmax); P2 = wmat(work, Mmax, Mmax)
+    isc = inviscid_scratch(fs, ch)
 
     inner(j) = 1 < j < N && fg.piece[j-1] == fg.piece[j] == fg.piece[j+1] && !fg.link[j-1] && !fg.link[j] &&
-               Hn[j] !== nothing && ratio[j] <= slave_tol1
-    # slaving data at the nodes and the midpoint of cell i -> i+1: `slave_order` steps from H0, each with the derivative
-    # of the previous iterate inside the cell (quadratic through a, m, b), so that the terms in the derivatives of the
-    # corrections are kept (H' jumps at the knots of the profile)
+               Hn[j] !== nothing && ratio[j] <= opt.inner
+    # slaving data at the nodes and the midpoint of cell i -> i+1 (`stretch_converge`: the derivative of each iterate
+    # from the quadratic through a, m, b, so that the terms in the derivatives of the corrections are kept)
     function cell_slaving(i)
-        P = fs.pieces[fg.piece[i+1]]; ss = specs[P.cls]; sb = scr[P.cls]
+        P = fs.pieces[fg.piece[i+1]]
+        P.cls === :inviscid && return icell(i)
+        ss = nspec[i]; sb = nscr[i]
         rm = 0.5 * (fg.r[i] + fg.r[i+1]); h = x[i+1] - x[i]
         Mf = size(A[i], 1); Mr = length(ss.slow); Fn = length(ss.fast)
         Am = node_matrix!(view(Xm, 1:Mf, 1:Mf), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
@@ -327,64 +633,215 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             # (derivative through the neighbouring nodes, the profile being smooth there), one step at the midpoint
             Ha, Hb = Hn[i], Hn[i+1]
             sb.D[2] .= (pb.H0 .- pa.H0) ./ h
-            Hm = gstep(pm, pm.H0, sb.D[2]; out = wmat(work, Fn, Mr), scratch = sb.HA)
-        else
-            Ha, Hm, Hb = pa.H0, pm.H0, pb.H0
-            # a second step only where the first correction is not negligible (its own error is of the order of its
-            # square)
-            rc = max(ratio[i], ratio[i+1])
-            nsteps = isfinite(rc) && rc <= slave_tol1 ? 1 : slave_order
-            for s in 1:nsteps
-                cell_derivs!(sb.D, Ha, Hm, Hb, h)
-                # intermediate iterates in the scratch sets in turn, the last one kept in the workspace
-                o = s == nsteps ? Tuple(wmat(work, Fn, Mr) for _ in 1:3) : isodd(s) ? sb.T : sb.U
-                Ha, Hm, Hb = gstep(pa, Ha, sb.D[1]; out = o[1], scratch = sb.HA),
-                             gstep(pm, Hm, sb.D[2]; out = o[2], scratch = sb.HA),
-                             gstep(pb, Hb, sb.D[3]; out = o[3], scratch = sb.HA)
+            Hm = fstep(pm, pm.H0, sb.D[2]; out = wmat(work, Fn, Mr), scratch = sb.HA)
+            B(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
+            all(isfinite, Hm) && return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb),
+                                         h = h, pa = pa, pm = pm, pb = pb, ss = ss, conv = 0.0,
+                                         vars = (NOVARS, NOVARS, NOVARS))
+        end
+        # iterated until its reduced matrices settle; their change is the cell's test
+        (Ha, Hm, Hb), Bn, conv = stretch_converge((pa, pm, pb), (pa.H0, pm.H0, pb.H0), h, ss, opt; scr = sb)
+        Ha, Hm, Hb = (copyto!(wmat(work, Fn, Mr), X) for X in (Ha, Hm, Hb))
+        Ba, Bm, Bb = (copyto!(wmat(work, Mr, Mr), X) for X in Bn)
+        return (Ha = Ha, Ba = Ba, Hm = Hm, Bm = Bm, Hb = Hb, Bb = Bb, h = h, pa = pa, pm = pm, pb = pb, ss = ss,
+                conv = conv, vars = (NOVARS, NOVARS, NOVARS))
+    end
+    # each cell's slaving data once (end cells may be written more than once)
+    scache = Dict{Int,Any}()
+    scell(i) = get!(() -> cell_slaving(i), scache, i)
+    # the stretches of run lo:hi with set s and the number of splits (at the first failing node or inner cell)
+    function run_stretches(lo, hi, c, s)
+        ss = sspecs[(c, s)]; sb = sscr[(c, s)]
+        setp(i) = pts[i] === nothing && (pts[i] = GPoint(A[i], ss; work = work); nspec[i] = ss; nscr[i] = sb)
+        cok = Dict{Int,Bool}(); nok = Dict{Int,Bool}()
+        cellok(i) = get!(() -> (cl = scell(i); cl.conv <= opt.tol && resolved(cl, opt.resolve)), cok, i)
+        nodeok(i) = get!(nok, i) do
+            forced[i] && return true
+            Hn[i], ratio[i], okn = node_test(i, pts[i], pts[i-1], pts[i+1], sb)
+            return okn
+        end
+        segs = [(lo + 1, hi - 1)]; out = UnitRange{Int}[]; nsplit = 0
+        while !isempty(segs)
+            a, b = popfirst!(segs)
+            a <= b || continue
+            setp(a - 1); setp(a)
+            while a <= b && !(decays(a - 1) && cellok(a - 1))
+                a += 1; setp(a)
+            end
+            setp(b + 1); setp(b)
+            while b >= a && !(decays(b) && cellok(b))
+                b -= 1; setp(b)
+            end
+            a <= b || continue
+            foreach(setp, a:b)
+            j = findfirst(i -> !nodeok(i), a:b)
+            gap = j === nothing ? nothing : (a + j - 1):(a + j - 1)
+            if gap === nothing
+                j = findfirst(i -> !cellok(i), a:b-1)
+                gap = j === nothing ? nothing : (a + j - 1):(a + j)
+            end
+            if gap === nothing
+                push!(out, a:b)
+            else
+                push!(segs, (a, first(gap) - 1), (last(gap) + 1, b)); nsplit += 1
             end
         end
-        B(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
-        return (Ha = Ha, Ba = B(pa, Ha), Hm = Hm, Bm = B(pm, Hm), Hb = Hb, Bb = B(pb, Hb), h = h, pm = pm, ss = ss)
+        return sort!(out, by = first), nsplit
     end
+    # each run takes the first set whose stretches need no split, else the set that slaves the most nodes, the first on
+    # a tie
+    for c in slave_classes, run in class_runs(fs, c)
+        length(run) > 2 || continue
+        lo, hi = first(run), last(run)
+        function reset!()
+            slaved[run] .= false; Hn[run] .= nothing
+            # (the inviscid points carry the density slope and are kept)
+            c === :inviscid || (pts[run] .= nothing; nspec[run] .= nothing; nscr[run] .= nothing)
+            foreach(i -> delete!(scache, i), lo:hi-1); foreach(i -> delete!(lre, i), run)
+        end
+        cand = Tuple{Symbol,Int}[]; chosen = nothing; sl_ = sets(c)
+        for (k, s) in enumerate(sl_)
+            st, nsplit = run_stretches(lo, hi, c, s)
+            n = sum(length, st; init = 0)
+            if (nsplit == 0 && n > 0) || (k == length(sl_) && n > 0 && all(x -> n > x[2], cand))
+                chosen = (s, st); break
+            end
+            push!(cand, (s, n)); reset!()
+        end
+        if chosen === nothing && !isempty(cand) && maximum(last, cand) > 0
+            s = cand[argmax(last.(cand))][1]
+            chosen = (s, first(run_stretches(lo, hi, c, s)))
+        end
+        if chosen === nothing
+            push!(qruns, run); push!(qsets, :none); push!(qspans, 1:0)
+        else
+            for r in chosen[2]
+                slaved[r] .= true; push!(qruns, run); push!(qsets, chosen[1]); push!(qspans, r)
+            end
+        end
+    end
+
+    # ---- the slaving data of the rows: the maps of each slaved range with its two end cells (`stretch_maps`); bridged
+    # cells keep their own (pointwise) data
+    knots = fs.material.p.knots
+    rcache = Dict{Tuple{Int,Int},Any}(); mchange = 0.0; nkept = 0
+    # the slaved range lo:hi of the slaved node(s) of cell i (within one run, so lo - 1 and hi + 1 are its full nodes)
+    function slaved_range(i)
+        j = slaved[i] ? i : i + 1
+        lo = j; while slaved[lo-1] && !fg.link[lo-1]; lo -= 1; end
+        hi = j; while slaved[hi+1] && !fg.link[hi]; hi += 1; end
+        return lo, hi
+    end
+    # the cell data of a range: its cells' own maps (`scell`) when the maps of the range change by more than opt.tol in
+    # their last round
+    function range_cells(lo, hi)
+        cells = lo-1:hi; K = length(cells)
+        inv = t[lo] === :inviscid; ss = inv ? specs[:inviscid] : nspec[lo]; Mr = length(ss.slow)
+        iscut(i) = any(z -> abs(z - fg.r[i]) <= 1e-9 * sc.R0, knots)
+        nodept(i) = pts[i] !== nothing && nspec[i] === ss ? pts[i] : GPoint(A[i], ss; work = work)
+        # the points: nodes and midpoints in order; a node inside the range has one point for both of its cells, a
+        # knot (the profile's slope jumps) one for each side, and the knots split the range into segments
+        X = Float64[]; G = Any[]; H = Any[]; fixed = Bool[]; seg = Int[]; ia = zeros(Int, K); im = similar(ia)
+        ib = similar(ia)
+        function point!(xp, g, h0, sg)
+            push!(X, xp); push!(G, g); push!(H, copy(h0)); push!(fixed, false); push!(seg, sg)
+            return length(X)
+        end
+        sg = 1
+        for (q, i) in enumerate(cells)
+            ci = scell(i); rm = 0.5 * (fg.r[i] + fg.r[i+1])
+            if q > 1 && !iscut(i)
+                ia[q] = ib[q-1]
+                # inviscid: the shared node iterates with the mean of its two cells' matrices (their quadratic slopes)
+                inv && (G[ia[q]] = GPoint(0.5 .* (icell(i - 1).pb.A .+ icell(i).pa.A), ss))
+            else
+                q > 1 && (sg += 1)
+                ia[q] = point!(x[i], inv ? icell(i).pa : nodept(i), ci.Ha, sg)
+            end
+            P = fs.pieces[fg.piece[i+1]]
+            im[q] = point!(0.5 * (x[i] + x[i+1]), inv ? icell(i).pm :
+                           GPoint(node_matrix(material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...), ss), ci.Hm, sg)
+            ib[q] = point!(x[i+1], inv ? icell(i).pb : nodept(i + 1), ci.Hb, sg)
+        end
+        # bridged cells keep their pointwise maps, and the full nodes the maps of their end cells
+        for (q, i) in enumerate(cells)
+            inv && icell(i).pointwise || continue
+            ci = icell(i); H[ia[q]] = copy(ci.Ha); H[im[q]] = copy(ci.Hm); H[ib[q]] = copy(ci.Hb)
+            fixed[ia[q]] = fixed[im[q]] = fixed[ib[q]] = true
+        end
+        fixed[ia[1]] = fixed[ib[K]] = true
+        # the derivative stencils inside each segment
+        W = Vector{Tuple{UnitRange{Int},Vector{Float64}}}(undef, length(X))
+        for g in 1:sg
+            idx = findall(==(g), seg)
+            for (k, (r, w)) in enumerate(stencil_weights(X[idx]))
+                W[idx[k]] = (idx[first(r)]:idx[last(r)], w)
+            end
+        end
+        H, B, change = stretch_maps(identity.(G), W, Matrix{ComplexF64}.(H), fixed, ss, opt)
+        change <= opt.tol || (nkept += 1; return Dict{Int,Any}(i => scell(i) for i in cells))
+        mchange = max(mchange, change)
+        out = Dict{Int,Any}()
+        for (q, i) in enumerate(cells)
+            a, mi, b = ia[q], im[q], ib[q]
+            if inv && icell(i).pointwise
+                out[i] = icell(i)
+            elseif inv
+                ci = icell(i); rd(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
+                out[i] = (Ha = H[a], Ba = rd(ci.pa, H[a]), Hm = H[mi], Bm = rd(ci.pm, H[mi]), Hb = H[b],
+                          Bb = rd(ci.pb, H[b]), h = x[i+1] - x[i], pa = ci.pa, pm = ci.pm, pb = ci.pb, ss = ss,
+                          conv = change, vars = ci.vars, bridged = 0, pointwise = false)
+            else
+                out[i] = (Ha = H[a], Ba = B[a], Hm = H[mi], Bm = B[mi], Hb = H[b], Bb = B[b], h = x[i+1] - x[i],
+                          pa = G[a], pm = G[mi], pb = G[b], ss = ss, conv = change, vars = (NOVARS, NOVARS, NOVARS))
+            end
+        end
+        return out
+    end
+    rmaps(key) = get!(() -> range_cells(key...), rcache, key)
+    rcell(i) = rmaps(slaved_range(i))[i]
 
     # ---- 2. end cells (one slaved and one full node)
     # decoupled cell i -> i+1 with a full node at a and/or b; nothing when it cannot be written
     function dec_cell(i)
-        cd = cell_slaving(i)
+        cd = rcell(i)
         ss = cd.ss; Mr = length(ss.slow)
-        return decoupled_cell(cd, pts[i], cd.pm, pts[i+1], ss, cd.h, view(P1, 1:Mr, 1:Mr), view(P2, 1:Mr, 1:Mr);
-                              full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay)
+        r = decoupled_cell(cd, cd.pa, cd.pm, cd.pb, ss, cd.h, view(P1, 1:Mr, 1:Mr), view(P2, 1:Mr, 1:Mr);
+                           full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay)
+        r === nothing && return r
+        # the full node's columns act on its stored state
+        cu, du, cl, dl, _ = r
+        slaved[i] || (cell_rows!(cd.vars[1], cu); cell_rows!(cd.vars[1], cl))
+        slaved[i+1] || (cell_rows!(cd.vars[3], du); cell_rows!(cd.vars[3], dl))
+        return r
     end
-    # end cells; a failure releases its slaved node and the end cells next to that node are redone
-    ends = Dict{Int,Any}()
+    # end cells; a failure releases its slaved node, and the end cells of a range that changed are redone (its maps
+    # change with it). Every slaved range has two end cells, so this also computes the maps of every range
+    ends = Dict{Int,Any}(); endkey = Dict{Int,Tuple{Int,Int}}()
     while true
         failed = 0
         for i in 1:N-1
-            (endcell(i) && !haskey(ends, i)) || continue
+            endcell(i) || continue
+            key = slaved_range(i)
+            haskey(ends, i) && endkey[i] == key && continue
             r = dec_cell(i)
             if r === nothing
                 failed = slaved[i+1] ? i + 1 : i
                 break
             end
-            ends[i] = r
+            ends[i] = r; endkey[i] = key
         end
         failed == 0 && break
         slaved[failed] = false
-        delete!(ends, failed - 1); delete!(ends, failed)
         release_short!()
         filter!(kv -> endcell(kv.first), ends)
     end
-    # embeddings of the slaved nodes from the node pass
+    # embeddings of the slaved nodes: the map of their range (inviscid: in the cell variables, below)
+    embH = Vector{Any}(nothing, N)
     for i in 1:N
-        slaved[i] && (emb[i] = embedding(Hn[i], specs[t[i]].slow, specs[t[i]].fast; work = work))
-    end
-    # a slaved node next to an end cell takes the cell's map there (the one its rows were written with). A node between
-    # two end cells has two such maps, equal to the cells' truncation error; in gap order the cell above it wins. Only
-    # the reported node state uses emb: the heating of each cell embeds the reduced states with the cell's own maps.
-    for i in sort!(collect(keys(ends)))
-        r = ends[i]
-        s = slaved[i+1] ? i + 1 : i
-        emb[s] = embedding(s == i ? r[5].Ha : r[5].Hb, r[5].slow, r[5].fast; work = work)
+        slaved[i] || continue
+        Ha = rcell(i).Ha
+        isinv(i) ? (embH[i] = Ha) : (emb[i] = embedding(Ha, nspec[i].slow, nspec[i].fast; work = work))
     end
     tick!(timer, :end_cells, t0); t0 = time_ns()
 
@@ -418,8 +875,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
     for i in 1:N-1
         fullmush(i) && continue                                   # filled above
         if fg.link[i]
-            pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
-            Cu[i], Du[i], Cl[i], Dl[i] = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
+            Cu[i], Du[i], Cl[i], Dl[i] = gap_link_rows(fs, i, ch)
             cellinfo[i] = LinkCell()
             continue
         end
@@ -431,19 +887,20 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             Cu[i], Du[i], Cl[i], Dl[i] = gas_cell_rows(fs, A, i, ch)
             cellinfo[i] = GasCell()
         elseif slaved[i] && slaved[i+1]
-            cd = cell_slaving(i)
+            cd = rcell(i)
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr); work = work)
-            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb)
+            cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, cd.vars)
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])
-            Am = node_matrix!(view(Xm, 1:M, 1:M), material_at(m, rm, P), rm, P.cls, ωs, ch, sc; kw...)
+            mtm = material_at(m, rm, P)
+            Am = node_matrix!(view(Xm, 1:M, 1:M), mtm, rm, P.cls, ωs, ch, sc; kw..., scratch = isc)
             if P.cls === :inviscid
-                # condensed in the buoyancy frame (inviscid.jl)
+                # in the cell variables (U, Phi, D, Psi~) with the cell's density slope (inviscid.jl)
                 Cu[i], Du[i], Cl[i], Dl[i] = inviscid_cell_rows(fs, A, i, Am, ch, view(P1, 1:M, 1:M),
-                                                                view(P2, 1:M, 1:M))
+                                                                view(P2, 1:M, 1:M); mtm = mtm, work = work)
                 cellinfo[i] = InviscidCell()
             else
                 Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(A[i], Am, A[i+1], h, block_layout(P.cls, ch).upper,
@@ -452,8 +909,21 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush,), sla
             end
         end
     end
+    for i in 1:N
+        (slaved[i] && isinv(i)) &&
+            (emb[i] = stored_embedding!(point_vars(:inviscid, fs.mat[i], ch, sc),
+                                        embedding(embH[i], specs[:inviscid].slow, specs[:inviscid].fast)))
+    end
+    qsh = [isshear(t[first(r)]) for r in qruns]
     tick!(timer, :cells, t0)
-    return Cu, Du, Cl, Dl, nfast, cellinfo, emb, (slaved = slaved, ratio = ratio, nends = length(ends))
+    return Cu, Du, Cl, Dl, nfast, cellinfo, emb,
+           (slaved = slaved, ratio = ratio, slow = [s === nothing ? nothing : s.slow for s in nspec],
+            nends = length(ends), nforced = nforced, map_change = mchange, cell_maps = nkept,
+            ntreated = length(bridges), zeros = zall, convs = Dict(i => v.conv for (i, v) in icache),
+            sconvs = Dict(i => v.conv for (i, v) in scache if v.ss.cls !== :inviscid),
+            shear_runs = qruns[qsh], shear_sets = qsets[qsh], shear_spans = qspans[qsh],
+            stretch_runs = qruns, stretch_sets = qsets, stretch_spans = qspans,
+            nbridged = count(v -> v.bridged > 0, values(icache)), npointwise = count(v -> v.pointwise, values(icache)))
 end
 
 # full state of the reduced state v at a point with slaving map H, and of its derivative v' (the fast part's
@@ -596,13 +1066,14 @@ end
 """
     decoupled_stage(sol, i, inf) -> non-dimensional full state
 
-Value of the decoupled cell i at its midpoint: the Hermite-Simpson stage value of x^ on the slow manifold, plus each
-layer of a full node at half the cell (fibre map M of that node, H of the midpoint).
+Value of the decoupled cell i at its midpoint (stored state): the Hermite-Simpson stage value of x^ on the slow
+manifold, plus each layer of a full node at half the cell (fibre map M of that node, H of the midpoint), formed in the
+cell variables (`inf.vars`).
 """
 function decoupled_stage(sol, i::Int, inf)
     slow, fast = inf.slow, inf.fast; h = inf.h
-    xa, zta = decoupled_node(sol.z[i], inf.ea, slow, fast)
-    xb, ztb = decoupled_node(sol.z[i+1], inf.eb, slow, fast)
+    xa, zta = decoupled_node(tocell(inf.vars[1], sol.z[i]), inf.ea, slow, fast)
+    xb, ztb = decoupled_node(tocell(inf.vars[3], sol.z[i+1]), inf.eb, slow, fast)
     xm = 0.5 .* (xa .+ xb) .+ (h / 8) .* (inf.Ba * xa .- inf.Bb * xb)
     z = embed_state(inf.Hm, xm, slow, fast)
     for (e, zt, sg) in ((inf.ea, zta, 1), (inf.eb, ztb, -1))
@@ -611,16 +1082,17 @@ function decoupled_stage(sol, i::Int, inf)
         Mw = e.M * w
         z[slow] .+= Mw; z[fast] .+= w .+ inf.Hm * Mw          # x = x^ + M z~, z = H x + z~
     end
-    return z
+    return tostored(inf.vars[2], z)
 end
 
 """
     slaved_stage(sol, i, inf) -> non-dimensional full state
 
-Value of the slaved cell i at its midpoint: Hermite-Simpson stage value of x, embedded with the midpoint map.
+Value of the slaved cell i at its midpoint (stored state): Hermite-Simpson stage value of x, embedded with the
+midpoint map, formed in the cell variables (`inf.vars`).
 """
 function slaved_stage(sol, i::Int, inf)
-    xa = sol.z[i][inf.slow]; xb = sol.z[i+1][inf.slow]
+    xa = tocell(inf.vars[1], sol.z[i])[inf.slow]; xb = tocell(inf.vars[3], sol.z[i+1])[inf.slow]
     xm = 0.5 .* (xa .+ xb) .+ (inf.h / 8) .* (inf.Ba * xa .- inf.Bb * xb)
-    return embed_state(inf.Hm, xm, inf.slow, inf.fast)
+    return tostored(inf.vars[2], embed_state(inf.Hm, xm, inf.slow, inf.fast))
 end

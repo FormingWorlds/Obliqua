@@ -8,13 +8,19 @@
     <img src="https://codecov.io/gh/FormingWorlds/Obliqua/graph/badge.svg?token=wNmXt5ld7H" alt="Codecov">
   </a>
   <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
-    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-unit.json" alt="Unit Tests">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-unit.json" alt="Unit Tests">
   </a>
   <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
-    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-integration.json" alt="Integration Tests">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-smoke.json" alt="Smoke Tests">
   </a>
   <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
-    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FMarijnJ0%2Febf04f7a12a5b14edb8198927121d149%2Fraw%2Ftests-total.json" alt="Total Tests">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-integration.json" alt="Integration Tests">
+  </a>
+  <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-slow.json" alt="Slow Tests">
+  </a>
+  <a href="https://github.com/FormingWorlds/Obliqua/actions/workflows/runtests.yml">
+    <img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FFormingWorlds%2FObliqua%2Fbadges%2Ftests-total.json" alt="Total Tests">
   </a>
 </p>
 
@@ -59,18 +65,16 @@ This software is available under the MIT license. Different components within th
    ```sh
    cd Obliqua
    ```
-4. Open Julia package manager
+4. Install the project dependencies and check that Obliqua loads.
+   Use the local project for each command.
+   Save any files you need from `out/`, all `.cov` files and the `coverage.*` files in the repository root before you run the tests.
    ```sh
-   julia
-   ```
-5. Install `Obliqua`
-   ```sh
-   julia> ]
-   pkg> add .
+   julia --project=. -e 'using Pkg; Pkg.instantiate()'
+   julia --project=. test/runtests.jl setup
    ```
 
 ### Integrations
 
-This project is being developed in close collaboration with the [PROTEUS](https://github.com/FormingWorlds/PROTEUS) similation framework. Obliqua can be used seamlessly within PROTEUS to model tidal dissipation and Love number evolution in planetary interiors.
+[PROTEUS](https://github.com/FormingWorlds/PROTEUS) uses Obliqua to calculate tidal dissipation and Love numbers as the planetary interior evolves.
 
-For detailed instructions on installing and using Obliqua in combination with PROTEUS, please refer to the [installation guide](https://proteus-framework.org/Obliqua/dev/install/) in the Obliqua documentation.
+For detailed instructions on installing and using Obliqua in combination with PROTEUS, please refer to the [installation guide](https://proteus-framework.org/Obliqua/dev/how-to-guides/install/) in the Obliqua documentation.

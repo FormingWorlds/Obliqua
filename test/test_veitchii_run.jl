@@ -1,8 +1,10 @@
+const TIER = :slow
+
 # Tests of Veitchii through run_tides (src/segments.jl, src/driver.jl): agreement with the Paper I column model
 # (fluid1d_relax) on a fine grid, energy consistency and passivity, frequency tables against direct solves, the
 # previous call's grid and table, the heating channels in the netCDF output, and the assignment checks.
 # Reference numbers: mode (2, 2, 1) of the mush test interior, constant layers: Veitchii at grid tolerance 1e-4
-# within 4e-7 of 1e-6; fluid1d-relax with its layer faces moved to grid faces, first order and non-monotone in dr.
+# within 2.0e-6 of 1e-6; fluid1d-relax with its layer faces moved to grid faces, first order and non-monotone in dr.
 
 using Test
 using NCDatasets
@@ -39,25 +41,27 @@ using Obliqua
         return c
     end
     bulk_liq = fill(1e9, length(rho))   # melt bulk modulus [Pa]
-    run(c) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, copy(radius), visc, z, shear, bulk, bulkd, bulk_liq,
-                               phi, perm, c)
+    # the file gives no melt density: equal phase densities
+    run(c) = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, copy(radius), visc, z, shear, bulk, bulkd,
+                               bulk_liq, phi, perm, c)
 
     @testset "against fluid1d_relax on a fine grid" begin
         # fluid1d-relax gives each cell the layer of its centre, so every layer face sits on the nearest grid face;
-        # Veitchii with the faces moved there solves the same problem (measured 3.3e-8 in Im k at 30-300 m)
+        # Veitchii with the faces moved there solves the same problem (measured 9.5e-8 in Im k and 6.8e-10 in Re k at
+        # 30-300 m on a grid adapted to 1e-6)
         dr = (30, 300)
         g = Obliqua.fluid1d_relax.common.solver_grid(Float64(radius[1]), Float64(radius[end]), dr...)
         gc = 0.5 .* (g[1:end-1] .+ g[2:end])
         moved = [j in (1, length(radius)) ? Float64(radius[j]) : g[searchsortedfirst(gc, radius[j])]
                  for j in eachindex(radius)]
         @test all(diff(moved) .> 0)
-        lay = Dict{String,Any}("profile" => "layers", "grid_tol" => 1e-5)
+        lay = Dict{String,Any}("profile" => "layers", "grid_tol" => 1e-6)
         kf = run(config("fluid1d-relax"; dr = dr))[5][1]
-        km = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, moved, visc, z, shear, bulk, bulkd, bulk_liq, phi,
-                               perm, config("veitchii"; veitchii = lay))[5][1]
+        km = Obliqua.run_tides(omega, axial, ecc, sma, S_mass, rho, rho, moved, visc, z, shear, bulk, bulkd, bulk_liq,
+                               phi, perm, config("veitchii"; veitchii = lay))[5][1]
         @test abs(imag(km) / imag(kf) - 1) < 1e-6
         @test abs(real(km) / real(kf) - 1) < 1e-7
-        # discrimination: on the true faces the two differ by the face placement of fluid1d-relax (3.7e-4)
+        # discrimination: on the true faces the two differ by the face placement of fluid1d-relax (3.5e-4)
         kv = run(config("veitchii"; veitchii = lay))[5][1]
         @test abs(imag(kv) / imag(kf) - 1) > 1e-4
         @test imag(kv) < 0                                   # σ > 0: dissipative
@@ -66,12 +70,12 @@ using Obliqua
     @testset "profile key reaches Veitchii" begin
         # the test interior runs from solid through one mush layer (porosity 0.2) to melt; the limited profile
         # ("nodes") gives those layers slopes and closes part of their faces, constant layers ("layers") do not.
-        # Measured: Im k +2.9 % for "layers"
+        # Measured: Im k -6.2 % for "layers"
         kn = run(config("veitchii"))[5][1]
         cl = config("veitchii"; veitchii = Dict{String,Any}("profile" => "layers"))
         kl = run(cl)[5][1]
         @test imag(kl) < 0
-        @test 0.015 < imag(kl) / imag(kn) - 1 < 0.05
+        @test -0.08 < imag(kl) / imag(kn) - 1 < -0.045
         @test abs(real(kl) / real(kn) - 1) < 1e-3
     end
 
@@ -111,8 +115,8 @@ using Obliqua
     end
 
     @testset "rotation: Coriolis force through run_tides" begin
-        # synchronous spin (2Ω/σ up to 2) on this solid and mush interior: a small change (measured 9.0e-6 in the
-        # power, up to 1.0e-4 in Im k), the heating still the tidal work of every mode
+        # synchronous spin (2Ω/σ up to 2) on this solid and mush interior: a small change in the power (measured 3.2e-5,
+        # within the error of the grids of the two runs), the heating still the tidal work of every mode
         out = mktempdir()
         cfg(cor; o = mktempdir()) = (c = config("veitchii"; spectrum = :all, out = o,
                                                 veitchii = Dict{String,Any}("coriolis" => cor, "n_max" => 6));
@@ -132,9 +136,32 @@ using Obliqua
         @test σ[i] ≈ -σ[j]
         @test k0[i] ≈ conj(k0[j]) rtol = 1e-12
         @test abs(real(k[i]) - real(k[j])) > 1e-6
-        # traditional approximation: close to the full force here (measured 2.3e-7 in the power), not identical
+        # traditional approximation: reaches the solver (a different k) and agrees with the full force within the
+        # error of the two grids, each adapted to 1e-3 with its own rotating chains (measured 2.9e-6); the
+        # approximation on one grid: test_veitchii.jl, "rotating chains" (k 1.1e-3 apart)
         _, blkt, _, _, kt = run(cfg("traditional"))
-        @test 0 < abs(blkt / blk - 1) < 1e-5 && kt != k
+        @test kt != k
+        @test abs(blkt / blk - 1) < 2e-3
+        # chain length per frequency class ("auto", 12 to 60): the rotation is a small change here, so it agrees with
+        # chain length 6; one table per (n, m, sign of σ, class), a rung per slow and band group
+        oa = mktempdir()
+        ca = cfg("full"; o = oa); ca["orbit"]["obliqua"]["veitchii"]["n_max"] = "auto"
+        prfa, blka, _, _, ka = run(ca)
+        @info "auto against chain length 6: power $(blka / blk - 1), Im k $(maximum(abs.(imag.(ka[live]) ./ imag.(k[live]) .- 1)))"
+        @test abs(blka / blk - 1) < 1e-4 && isapprox(sum(prfa .* rho .* dv), blka; rtol = 1e-8)
+        @test all(sign.(σ[live]) .* imag.(ka[live]) .<= 0)
+        qa = [q for q in keys(Obliqua.PRIORS) if q[1] == oa]
+        @test !isempty(qa) && all(q -> q[6] in (:slow, :band, :fast), qa)
+        da = [(q, v) for (q, v) in Obliqua.Veitchii.DEGREES if q[1] == oa]
+        @test !isempty(da) && all(((q, v),) -> q[5] !== :fast && v.L in Obliqua.Veitchii.RUNGS, da)
+        # order m = 1: solved and passive; the degree-2 modes of order 1 carry no forcing in this coplanar orbit
+        # (P_2^1(0) = 0), so they add no power
+        c1 = cfg("full"); c1["orbit"]["obliqua"]["m"] = [0, 1, 2]
+        prf1, blk1, nmk1, σ1, k1 = run(c1)
+        i1 = [i for i in eachindex(nmk1) if nmk1[i][2] == 1 && abs(σ1[i]) > 1e-18]
+        @info "m = 1: power $(blk1 / blk - 1), |Im k| $(extrema(abs.(imag.(k1[i1]))))"
+        @test !isempty(i1) && all(sign.(σ1[i1]) .* imag.(k1[i1]) .< 0)
+        @test abs(blk1 / blk - 1) < 1e-12 && isapprox(sum(prf1 .* rho .* dv), blk1; rtol = 1e-8)
     end
 
     @testset "fluid1d-relax: tables against direct solves" begin

@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the stellar heating lines (src/thermal.jl): Legendre coefficients of the day-side heating, the weights per
 # degree, the heating field rebuilt from its lines on a circular and an eccentric orbit, the flux Hansen coefficients,
 # and the power and torque of a line.

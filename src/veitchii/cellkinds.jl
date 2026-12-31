@@ -19,14 +19,15 @@ struct PlainCell <: GapCell end
 "Trapezoidal cell on the full state (`cell_rule = :trapezoid`)."
 struct TrapezoidCell <: GapCell end
 
-"Inviscid cell, condensed in the buoyancy frame (inviscid.jl)."
+"Inviscid cell, condensed in the variables (U, Phi, D, Psi~) with the cell's density slope (inviscid.jl)."
 struct InviscidCell <: GapCell end
 
 """
     SlavedCell
 
-Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow`), with the slaving maps (`Ha`, `Hm`,
-`Hb`) and reduced matrices (`Ba`, `Bm`, `Bb`) of the cell at a, m and b, class `cls` and non-dimensional size `h`.
+Cell between two slaved nodes: Hermite-Simpson on the reduced state (slots `slow` of the cell variables), with the
+slaving maps (`Ha`, `Hm`, `Hb`) and reduced matrices (`Ba`, `Bm`, `Bb`) of the cell at a, m and b, class `cls`,
+non-dimensional size `h` and the change of variables at a, m and b (`vars`, `PointVars`).
 """
 struct SlavedCell <: GapCell
     cls::Symbol
@@ -39,13 +40,15 @@ struct SlavedCell <: GapCell
     Ba::Matrix{ComplexF64}
     Bm::Matrix{ComplexF64}
     Bb::Matrix{ComplexF64}
+    vars::NTuple{3,PointVars}
 end
 
 """
     EndCell
 
 Cell between a slaved node and a full one (`decoupled_cell`): the slaved cell's data, the reduced matrices at a, m and
-b (`Ba`, `Bm`, `Bb`) and the end layer of each full node (`ea`, `eb`; `nothing` at a slaved node, `end_layer`).
+b (`Ba`, `Bm`, `Bb`), the end layer of each full node (`ea`, `eb`; `nothing` at a slaved node, `end_layer`) and the
+change of variables at a, m and b (`vars`).
 """
 struct EndCell{EA,EB} <: GapCell
     cls::Symbol
@@ -60,6 +63,7 @@ struct EndCell{EA,EB} <: GapCell
     Bb::Matrix{ComplexF64}
     ea::EA
     eb::EB
+    vars::NTuple{3,PointVars}
 end
 
 """
@@ -72,15 +76,16 @@ end layers at the two nodes. The other rules leave it as it is.
 cell_heating(::PlainCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     fs.pieces[fs.grid.piece[i+1]].cls === :fluid ? fluid_cell_heating(fs, sol, i, ch, ω; T = T) :
     simpson_cell_heating(fs, sol, i, ch, ω; T = T)
-function cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing)
-    fs.pieces[fs.grid.piece[i+1]].cls === :inviscid && return inviscid_cell_heating(fs, sol, i, ch, ω)
-    return midpoint_cell_heating(fs, sol, i, ch, ω)
-end
+cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    fs.pieces[fs.grid.piece[i+1]].cls === :inviscid ? inviscid_cell_heating(fs, sol, i, ch, ω) :
+    midpoint_cell_heating(fs, sol, i, ch, ω)
 cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     inviscid_cell_heating(fs, sol, i, ch, ω)
 cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    c.cls === :inviscid ? inviscid_slaved_heating(fs, sol, i, c, as_chain(ch), ω) :
     slaved_cell_heating(fs, sol, i, c, ch, ω; T = T)
 cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    c.cls === :inviscid ? inviscid_end_heating(fs, sol, i, c, as_chain(ch), ω) :
     decoupled_cell_heating(fs, sol, i, c, ch, ω; T = T)
 
 """
@@ -88,10 +93,11 @@ cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12,
 
 Value of the solution of gap i at its midpoint by the rule of its kind (the prolongation of the error estimate).
 """
-cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch) = simpson_stage(fs, sol, i, ch)
-cell_stage(::InviscidCell, fs, sol, i::Int, ch) = inviscid_frame_stage(fs, sol, i, ch)
-cell_stage(c::SlavedCell, fs, sol, i::Int, ch) = slaved_stage(sol, i, c)
-cell_stage(c::EndCell, fs, sol, i::Int, ch) = decoupled_stage(sol, i, c)
+cell_stage(::Union{PlainCell,TrapezoidCell}, fs, sol, i::Int, ch; scratch = nothing) =
+    simpson_stage(fs, sol, i, ch; scratch = scratch)
+cell_stage(::InviscidCell, fs, sol, i::Int, ch; scratch = nothing) = inviscid_stage(fs, sol, i, ch; scratch = scratch)
+cell_stage(c::SlavedCell, fs, sol, i::Int, ch; scratch = nothing) = slaved_stage(sol, i, c)
+cell_stage(c::EndCell, fs, sol, i::Int, ch; scratch = nothing) = decoupled_stage(sol, i, c)
 
 """
     cell_cost(c, fitted_cost) -> Float64

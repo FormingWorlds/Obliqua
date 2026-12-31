@@ -1,3 +1,5 @@
+const TIER = :unit
+
 # Tests of the configuration key registry (src/config.jl): the example configurations against the registry,
 # defaults, the keys each configuration needs, and the error contract of config_value and check_config.
 
@@ -180,24 +182,55 @@ using Obliqua
         @test c.veitchii.coriolis === :none && c.veitchii.n_max == 0
         o["veitchii"]["coriolis"] = "traditional"; o["veitchii"]["n_max"] = 6
         c = Obliqua.read_config(cfg)
-        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6
-        for bad in (1, 6.5, "6")
+        @test c.veitchii.coriolis === :traditional && c.veitchii.n_max === 6 && !c.veitchii.auto_length
+        for bad in (1, 6.5, "6", "Auto")
             o["veitchii"]["n_max"] = bad
             @test_throws ArgumentError Obliqua.read_config(cfg)
         end
-        o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
-        @test_throws ArgumentError Obliqua.read_config(cfg)
-        # fluid classes: viscous surface fluid and no buried fluid by default
+        # "auto": chain length per frequency class, n_max the longest rung; unused without the Coriolis force
+        o["veitchii"]["n_max"] = "auto"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.auto_length && c.veitchii.n_max == 60 == last(Obliqua.Veitchii.RUNGS)
         o["veitchii"]["coriolis"] = "none"
         c = Obliqua.read_config(cfg)
-        @test c.veitchii.fluid_class === :fluid && c.veitchii.buried_class === :off
+        @test !c.veitchii.auto_length && c.veitchii.n_max == 0
+        o["veitchii"]["coriolis"] = "traditional"
+        o["veitchii"]["n_max"] = 6; o["veitchii"]["coriolis"] = "radial"
+        @test_throws ArgumentError Obliqua.read_config(cfg)
+        # fluid classes: the surface fluid's form chosen per piece and no buried fluid by default
+        o["veitchii"]["coriolis"] = "none"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.fluid_class === :auto && c.veitchii.buried_class === :off
         o["veitchii"]["fluid_class"] = "inviscid"; o["veitchii"]["buried_class"] = "inviscid"
         c = Obliqua.read_config(cfg)
         @test c.veitchii.fluid_class === :inviscid && c.veitchii.buried_class === :inviscid
+        o["veitchii"]["fluid_class"] = "fluid"; o["veitchii"]["buried_class"] = "auto"
+        c = Obliqua.read_config(cfg)
+        @test c.veitchii.fluid_class === :fluid && c.veitchii.buried_class === :auto
         for (key, bad) in (("fluid_class", "off"), ("fluid_class", "mush"), ("buried_class", "solid"))
             o["veitchii"][key] = bad
             @test_throws ArgumentError Obliqua.read_config(cfg)
             o["veitchii"][key] = "inviscid"
         end
+        # Veitchii needs `core` with core_props = "core", not with "mantle" (the seed sphere), which solid1d still needs
+        core, props = pop!(o["solid"], "core"), o["solid"]["core_props"]
+        nocore() = (e = try Obliqua.read_config(cfg); nothing catch x; x end;
+                    e isa ArgumentError && occursin("orbit.obliqua.solid.core`", e.msg))
+        o["solid"]["core_props"] = "core"
+        @test nocore()
+        o["solid"]["core_props"] = "mantle"
+        @test Obliqua.read_config(cfg).core === nothing
+        o["module_solid"] = "solid1d"
+        @test nocore()
+        o["module_solid"] = "veitchii"; o["solid"]["core"] = core; o["solid"]["core_props"] = props
+        # Coriolis per region: region labels, none by default
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == Symbol[]
+        o["veitchii"]["coriolis_off"] = ["buried_fluid", "solid", "buried_fluid"]
+        @test Obliqua.read_config(cfg).veitchii.coriolis_off == [:buried_fluid, :solid]
+        for bad in (["core"], ["fluid"], [[1.221e6, 3.48e6]], "buried_fluid", [1])
+            o["veitchii"]["coriolis_off"] = bad
+            @test_throws ArgumentError Obliqua.read_config(cfg)
+        end
+        delete!(o["veitchii"], "coriolis_off")
     end
 end

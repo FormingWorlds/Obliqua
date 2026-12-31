@@ -20,7 +20,7 @@ module fluid1d_relax
     export interface_conditions, interface_step, core_rows, left_null_rows, node_slots, boundary_layer_resolution
 
     """
-        column_spec(ω, r, ρ, η, μc, κc, κdc, αB, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
+        column_spec(ω, r, ρ, ρl, η, μc, κc, κdc, αB, κl, ηl, ϕ, k, m_core, ρ_core, μ_core, κ_core; kwargs...)
 
     Frequency-dependent column of the whole interior (core to surface) on Obliqua's exponential grid, as a NamedTuple
     for `column_solve` and `column_heating`. Nodes sit at the cell centres; every node carries its own material.
@@ -33,12 +33,13 @@ module fluid1d_relax
 
     # Arguments (per input layer unless noted; r has N_l + 1 boundaries)
     - `ω`                    : Forcing frequency [rad s^-1], nonzero; the moduli are those at ω (conjugate for ω < 0).
-    - `r, ρ, η`              : Layer boundaries [m], density [kg m^-3], shear viscosity [Pa s].
+    - `r, ρ, η`              : Layer boundaries [m], bulk density [kg m^-3], shear viscosity [Pa s].
+    - `ρl`                   : Intrinsic melt density [kg m^-3] per layer.
     - `μc, κc, κdc, αB`      : Complex shear, grain bulk and drained bulk moduli [Pa] at ω, and the Biot coefficient (the
                                nodes take 1 - κd / κs of their own moduli, which is αB for consistent input).
     - `κl`                   : Melt bulk modulus [Pa] per layer.
     - `ηl`                   : Melt viscosity [Pa s] (scalar), used in the Darcy terms of the mush.
-    - `ϕ, k`                 : Porosity [-] and permeability [m^2].
+    - `ϕ, k`                 : Porosity (melt volume fraction) [-] and Darcy permeability [m^2].
     - `m_core, ρ_core`       : Core mass [kg] and density [kg m^-3].
     - `μ_core, κ_core`       : Core moduli [Pa] (only used by solid/inertial core solutions).
 
@@ -56,13 +57,14 @@ module fluid1d_relax
     - `n_sub=1`              : Interpolated sub-layers per input layer (`refine_layers`). The material is constant per
                                (sub-)layer, so every porosity change is a step with its own pressure-diffusion layer.
 
-    A node below the porosity threshold is solved as non-porous with the undrained (Gassmann) bulk modulus of its
+    A node with zero permeability or porosity below the threshold uses the undrained (Gassmann) bulk modulus of its
     melt-bearing frame, K_u = K_d + alpha^2 / S (common.gassmann), as both its grain and drained modulus. A poorly
     connected mush with little melt is undrained at tidal frequencies, so the bulk stiffness is continuous where a
     node crosses the threshold; without melt K_u = K_s.
     """
-    function column_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, η::AbstractVector, μc::AbstractVector,
-                         κc::AbstractVector, κdc::AbstractVector, αB::AbstractVector, κl::AbstractVector, ηl::Real,
+    function column_spec(ω::Real, r::AbstractVector, ρ::AbstractVector, ρl::AbstractVector, η::AbstractVector,
+                         μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, αB::AbstractVector,
+                         κl::AbstractVector, ηl::Real,
                          ϕ::AbstractVector, k::AbstractVector, m_core::Real, ρ_core::Real, μ_core::Number,
                          κ_core::Number; σ_R::Real = 1e-4, dr_min::Integer = 300, dr_max::Integer = 3000,
                          core::String = "liquid", inertial_terms::Bool = true,
@@ -70,6 +72,8 @@ module fluid1d_relax
                          visc_fluid::Real = 1e8, n_sub::Integer = 1,
                          fluid_criterion::Symbol = :viscosity)
         fn = "column_spec"
+        ρl = common.melt_densities(ρ, ϕ, ρl)
+        common.check_permeability(k, length(ρ))
         Nl = length(ρ)
         check_arg(ω != 0, "$fn: ω must be nonzero (a zero-frequency mode is the equilibrium tide)")
         check_arg(visc_fluid > 0, "$fn: visc_fluid = $visc_fluid must be > 0")
@@ -87,13 +91,14 @@ module fluid1d_relax
         lay = [clamp(searchsortedfirst(r, x) - 1, 1, Nl) for x in r_c]
 
         # material at the nodes: constant per (sub-)layer
-        src = n_sub > 1 ? refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k) :
-                          (r = r, ρ = ρ, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k)
+        src = n_sub > 1 ? refine_layers(n_sub, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k) :
+                          (r = r, ρ = ρ, ρl = ρl, η = η, μc = μc, κc = κc, κdc = κdc, κl = κl, ϕ = ϕ, k = k)
         j = [clamp(searchsortedfirst(src.r, x) - 1, 1, length(src.ρ)) for x in r_c]   # (sub-)layer of each node
-        m = (ρ = src.ρ[j], η = src.η[j], μc = src.μc[j], κc = src.κc[j], κdc = src.κdc[j], κl = src.κl[j],
-             ϕ = src.ϕ[j], k = src.k[j])
+        m = (ρ = src.ρ[j], ρl = src.ρl[j], η = src.η[j], μc = src.μc[j], κc = src.κc[j], κdc = src.κdc[j],
+             κl = src.κl[j], ϕ = src.ϕ[j], k = src.k[j])
         ρn = Vector{prec}(m.ρ); ηn = Vector{prec}(m.η); μn = Vector{precc}(m.μc); κln = Vector{prec}(m.κl)
         κs = Vector{precc}(m.κc); κd = Vector{precc}(m.κdc); ϕn = Vector{prec}(m.ϕ); kn = Vector{prec}(m.k)
+        ρln = common.melt_densities(ρn, ϕn, m.ρl)     # the interpolated phases must still give a positive grain density
         α = 1 .- κd ./ κs
 
         # fluid nodes: connected to the surface and selected by fluid_criterion (viscosity cutoff or failed frame);
@@ -105,18 +110,13 @@ module fluid1d_relax
         # the fluid heating takes displacement differences between nodes, so one fluid node cannot resolve it
         check_arg(count(fluid) != 1, "$fn: the fluid layer has a single solver node; lower dr_min to resolve it")
 
-        # below the porosity threshold: non-porous, the complex Gassmann modulus as the only bulk modulus 
-        # (K_u = K_s without melt), alpha = 0
-        nopore = ϕn .< porosity_thresh
-        for i in findall(nopore)
-            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
+        # Immobile melt and fluid nodes have no Darcy flow. At pure melt the modulus is that of the liquid.
+        for i in findall(fluid .| (ϕn .< porosity_thresh) .| iszero.(ϕn) .| iszero.(kn))
+            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i])
+            α[i] = 0
+            ϕn[i] = 0
         end
-        ϕn[nopore] .= 0
-        # fluid nodes: the complex Gassmann modulus (kappa_l at phi = 1) as grain and drained modulus, no porosity
-        for i in findall(fluid)
-            κs[i] = κd[i] = gassmann(κd[i], κs[i], κln[i], ϕn[i]); α[i] = 0
-            ϕn[i] = 0; kn[i] = 0
-        end
+        kn[fluid] .= 0
 
         # gravity at the outer cell faces from the enclosed mass
         g_grid, M_tot = get_g(r_grid, ρn, prec(m_core))
@@ -125,7 +125,7 @@ module fluid1d_relax
         types = [fluid[q] ? :fluid : (ϕn[q] > 0 && kn[q] > 0) ? :mush : :solid for q in eachindex(r_c)]
 
         return (σ = Float64(ω), r_grid = r_grid, r_c = r_c, ρ = ρn, g = g_grid, μ = μn, κs = κs, κl = κln, κd = κd,
-                α = α, ηl = fill(prec(ηl), length(r_c)), ϕ = ϕn, k = kn, ρl = ρn .* ϕn, scales = [r[end], M_tot, G],
+                α = α, ηl = fill(prec(ηl), length(r_c)), ϕ = ϕn, k = kn, ρl = ρln, scales = [r[end], M_tot, G],
                 M_tot = M_tot, ρ_core = Float64(ρ_core), μ_core = ComplexF64(μ_core), κ_core = ComplexF64(κ_core),
                 core = core, inertial_terms = inertial_terms, fluid = fluid, σR = σR, types = types, lay = lay,
                 slip = slip, pores = pores)

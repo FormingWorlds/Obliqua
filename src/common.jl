@@ -17,7 +17,7 @@ module common
     using LinearAlgebra
     using Optim
 
-    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, dfact_pow, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
@@ -127,7 +127,7 @@ module common
 
 
     """
-        resample_profiles(radius, rho, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max)
+        resample_profiles(radius, rho, rho_l, visc, shear, bulk_s, bulk_l, bulk_d, alpha, visc_l, phi, k, m_core, dr_min, dr_max)
 
     Resample the input profiles onto a new grid with `ncalc` points. The new grid is generated using a 
     stretched and refined scheme, which allows for better resolution in regions of interest (e.g., near 
@@ -137,7 +137,8 @@ module common
 
     # Arguments
     - `radius::Vector{prec}`              : Original radius profile (layer boundaries).
-    - `rho::Vector{prec}`                 : Original density profile (defined at layer centers).
+    - `rho::Vector{prec}`                 : Original bulk density profile (defined at layer centers).
+    - `rho_l::Vector{prec}`               : Original intrinsic melt density profile (defined at layer centers).
     - `visc::Vector{prec}`                : Original viscosity profile (defined at layer centers).
     - `shear::Vector{precc}`              : Original shear modulus profile (defined at layer centers).
     - `bulk_s::Vector{precc}`             : Original solid bulk modulus profile (defined at layer centers).
@@ -153,7 +154,8 @@ module common
     # Returns
     Tuple of resampled profiles on the new grid:
     - `r_new_b::Vector{prec}`             : New radius profile at layer boundaries.
-    - `ρ_new::Vector{prec}`               : New density profile at layer centers.
+    - `ρ_new::Vector{prec}`               : New bulk density profile at layer centers.
+    - `ρl_new::Vector{prec}`              : New melt density profile at layer centers.
     - `η_new::Vector{prec}`               : New viscosity profile at layer centers.
     - `μ_new::Vector{precc}`              : New shear modulus profile at layer centers.
     - `κs_new::Vector{precc}`             : New solid bulk modulus profile at layer centers.
@@ -166,7 +168,7 @@ module common
     - `g_new::Vector{prec}`               : New gravity profile at layer centers.
     - `M_tot::prec`                       : Total mass of the body, used for non-dimensionalization.
     """ 
-    function resample_profiles(radius::Vector{prec}, rho::Vector{prec}, visc::Vector{prec}, shear::Vector{precc}, bulk_s::Vector{precc}, bulk_l::Vector{prec}, bulk_d::Vector{precc}, alpha::Vector{precc}, visc_l::Vector{prec}, phi::Vector{prec}, k::Vector{prec}, m_core::prec, dr_min::Int64, dr_max::Int64)
+    function resample_profiles(radius::Vector{prec}, rho::Vector{prec}, rho_l::Vector{prec}, visc::Vector{prec}, shear::Vector{precc}, bulk_s::Vector{precc}, bulk_l::Vector{prec}, bulk_d::Vector{precc}, alpha::Vector{precc}, visc_l::Vector{prec}, phi::Vector{prec}, k::Vector{prec}, m_core::prec, dr_min::Int64, dr_max::Int64)
         # setup grids
         α = log(dr_max / dr_min)
 
@@ -192,6 +194,7 @@ module common
 
         # obtain new profiles (Constant per original layer)
         ρ_new = similar(rho, N-1)
+        ρl_new = similar(rho_l, N-1)
         η_new = similar(visc, N-1)
         μ_new = similar(shear, N-1)
         κs_new = similar(bulk_s, N-1)
@@ -208,6 +211,7 @@ module common
             idx = clamp(idx, 1, length(rho)) # Safety clamp
 
             ρ_new[i] = rho[idx]
+            ρl_new[i] = rho_l[idx]
             η_new[i] = visc[idx]
             μ_new[i] = shear[idx]
             κs_new[i] = bulk_s[idx]
@@ -221,35 +225,37 @@ module common
 
         g_new, M_tot = get_g(r_new_b, ρ_new, m_core) 
 
-        return r_new_b, ρ_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot
+        return r_new_b, ρ_new, ρl_new, η_new, μ_new, κs_new, κl_new, κd_new, α_new, ηl_new, φ_new, k_new, g_new, M_tot
     end
 
 
     """
-        refine_layers(n_sub, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
+        refine_layers(n_sub, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Split every input layer into `n_sub` equal radial sub-layers and interpolate the layer values linearly in radius
     between the layer centres (flat beyond the first and last centre). The fluid class (`fluid_measure`) is evaluated
     on the sub-layers, so an interface moves with the layer values instead of jumping by a whole layer when one layer
     changes class.
 
-    Interpolation: density and porosity linearly; viscosity, melt bulk modulus and permeability in log (linearly where
+    Interpolation: bulk density and porosity linearly; viscosity, melt bulk modulus and permeability in log (linearly where
     an end value is zero); the real and imaginary parts of the complex moduli separately, in log of the magnitude where
     both end values share a sign and linearly otherwise, so passive moduli stay passive and moduli at -ω stay the
     conjugates of those at ω. The Biot coefficient is recomputed from the interpolated moduli by the caller.
+    The melt density ρl [kg/m³] follows from the melt mass per unit bulk volume, ϕρl, interpolated linearly and
+    divided by the interpolated porosity, so the phase masses stay consistent; a dry layer adds no melt mass.
 
     # Returns
-    NamedTuple (r, ρ, η, μc, κc, κdc, κl, ϕ, k, parent) on the sub-layers; `parent` is the input layer of each.
+    NamedTuple (r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k, parent) on the sub-layers. `parent` is the input layer of each.
     """
-    function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
-                           μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                           ϕ::AbstractVector, k::AbstractVector)
+    function refine_layers(n_sub::Integer, r::AbstractVector, ρ::AbstractVector, ρl::AbstractVector,
+                           η::AbstractVector, μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector,
+                           κl::AbstractVector, ϕ::AbstractVector, k::AbstractVector)
         check_arg(n_sub >= 1, "refine_layers: n_sub = $n_sub must be >= 1")
 
         # sub-layer boundaries: every input layer split into n_sub equal parts
         Nl = length(ρ)
         rs = vcat([collect(range(r[i], r[i+1]; length = n_sub + 1))[1:end-1] for i in 1:Nl]..., [r[end]])
-        return interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k)
+        return interpolate_layers(rs, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k)
     end
 
     """
@@ -268,16 +274,16 @@ module common
     end
 
     """
-        interpolate_layers(rs, r, ρ, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
+        interpolate_layers(rs, r, ρ, ρl, η, μc, κc, κdc, κl, ϕ, k) -> NamedTuple
 
     Values of the input layers (boundaries `r`) on new layers with boundaries `rs` (same span), evaluated at the centres
     of the new layers with the interpolation of `refine_layers`. With `rs` the cell faces of the solver grid every
     cell gets the value of the interpolated profile at its centre (node), so the profile has no steps inside an input
     layer.
     """
-    function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, η::AbstractVector,
-                                μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector, κl::AbstractVector,
-                                ϕ::AbstractVector, k::AbstractVector)
+    function interpolate_layers(rs::AbstractVector, r::AbstractVector, ρ::AbstractVector, ρl::AbstractVector,
+                                η::AbstractVector, μc::AbstractVector, κc::AbstractVector, κdc::AbstractVector,
+                                κl::AbstractVector, ϕ::AbstractVector, k::AbstractVector)
         Nl = length(ρ)
         rc0 = 0.5 .* (r[1:end-1] .+ r[2:end])
         rcs = 0.5 .* (rs[1:end-1] .+ rs[2:end])
@@ -308,8 +314,49 @@ module common
         lgs(x, y, t) = (x < 0 && y < 0) ? -lg(-x, -y, t) : lg(x, y, t)
         lgc(v) = [complex(lgs(real(v[a[s]]), real(v[b[s]]), w[s]), lgs(imag(v[a[s]]), imag(v[b[s]]), w[s]))
                   for s in eachindex(rcs)]
-        return (r = rs, ρ = lin(ρ), η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl), ϕ = lin(ϕ),
-                k = lgv(k), parent = parent)
+        por = lin(ϕ)
+        mass = lin(ϕ .* ρl)     # melt mass per unit bulk volume
+        melt = [iszero(por[s]) ? ρl[parent[s]] : mass[s] / por[s] for s in eachindex(por)]
+        return (r = rs, ρ = lin(ρ), ρl = melt, η = lgv(η), μc = lgc(μc), κc = lgc(κc), κdc = lgc(κdc), κl = lgv(κl),
+                ϕ = por, k = lgv(k), parent = parent)
+    end
+
+
+    """Check that each of the `N` layers has a finite, nonnegative Darcy permeability in m²."""
+    function check_permeability(k, N::Integer)
+        length(k) == N && all(x -> x isa Real && !(x isa Bool) && isfinite(prec(x)) && x >= 0, k) ||
+            throw(ArgumentError("perm requires one finite nonnegative permeability in m² per layer"))
+    end
+
+
+    """
+        melt_densities(ρ, ϕ, ρl) -> Vector
+
+    Validate the intrinsic melt density ρl (kg/m³) in each layer against the bulk density ρ (kg/m³), which includes
+    both phases, and the porosity (melt volume fraction) ϕ. Each layer with grains must imply a positive grain
+    density (ρ - ϕρl)/(1 - ϕ). At ϕ = 1 only liquid remains, and the two densities must agree to a relative
+    difference of 1e-8; the result is then ρ. Returns ρl in solver precision.
+    """
+    function melt_densities(ρ, ϕ, ρl)
+        ρl isa AbstractVector && length(ρl) == length(ρ) == length(ϕ) ||
+            throw(ArgumentError("rho_liq requires one melt density in kg/m³ per layer"))
+        out = Vector{prec}(undef, length(ρ))
+        for (i, (ρb, ϕi, ρli)) in enumerate(zip(ρ, ϕ, ρl))
+            ρli isa Real && !(ρli isa Bool) && isfinite(prec(ρli)) && prec(ρli) > 0 ||
+                throw(ArgumentError("rho_liq[$i] must be finite and positive in kg/m³"))
+            out[i] = ρli
+            isfinite(ρb) && ρb > 0 && 0 <= ϕi <= 1 ||
+                throw(ArgumentError("invalid bulk density or porosity (melt volume fraction) in layer $i"))
+            if 1 - ϕi < 1e-9     # no grains, up to rounding
+                isapprox(ρb, out[i]; rtol=1e-8) || throw(ArgumentError("rho_liq[$i] must equal bulk density in pure melt"))
+                out[i] = ρb
+            else
+                grain = (ρb - ϕi * out[i]) / (1 - ϕi)
+                isfinite(grain) && grain > 0 ||
+                    throw(ArgumentError("rho_liq[$i] gives a nonpositive or nonfinite grain density"))
+            end
+        end
+        return out
     end
 
 
@@ -543,7 +590,7 @@ module common
 
     Compute the radial gravity structure associated with a density profile `r` at intervals given by `r`.
 
-    Note: exclusively used with relaxation method discretization.
+    The relaxation solvers use it on their grid; the shooting solvers take only the total mass from it.
     # Arguments
     - `r::Array{prec,1}`               : 1D array of layer boundaries. 
     - `ρ::Array{prec,1}`               : 1D array of layer densities. The length of `ρ` must be equal to the number of columns in `r`.
@@ -642,31 +689,34 @@ module common
 
 
     """
-        optimize_scales(r::Vector{prec}, ρs::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})
+        optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec}; inertial_terms=false)
 
     Optimize the scaling parameters (R0, M0, G0) to minimize the condition number of the system matrix A across the radial profile for a mushy mantle model. This ensures numerical stability in solving the ODEs.
 
     # Arguments
     - `r::Vector{prec}`                  : Radial positions (m).
-    - `ρs::Vector{prec}`                 : Solid density profile (kg/m^3).
+    - `ρ::Vector{prec}`                  : Bulk density profile (kg/m^3).
     - `ρl::Vector{prec}`                 : Liquid density profile (kg/m^3).
     - `g::Vector{prec}`                  : Gravity profile (m/s^2).
     - `μ::Vector{precc}`                 : Shear modulus profile (Pa).
     - `Ks::Vector{precc}`                : Solid bulk modulus profile (Pa).
     - `Kl::Vector{prec}`                 : Liquid bulk modulus profile (Pa).
     - `Kd::Vector{precc}`                : Drained bulk modulus profile (Pa).
-    - `α::Vector{precc}`                 : Biot modulus profile (dimensionless).
+    - `α::Vector{precc}`                 : Biot coefficient profile (dimensionless).
     - `ηl::Vector{prec}`                 : Liquid viscosity profile (Pa·s).
     - `ϕ::Vector{prec}`                  : Porosity profile (dimensionless).
     - `k::Vector{prec}`                  : Permeability profile (m^2).
-    - `ω::prec`                          : Forcing frequency (Hz).
+    - `ω::prec`                          : Angular frequency (rad/s).
     - `n::Int`                           : Tidal degree.
     - `p0::Vector{prec}`                 : Initial guess for scales [R0, M0, G0].
+
+    # Keyword Arguments
+    - `inertial_terms`                   : Include inertia in the matrices as in the tidal solver.
 
     # Returns
     - `best_params::Vector{prec}`        : Optimized scales [R0, M0, G0].
     """
-    function optimize_scales(r::Vector{prec}, ρs::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec})::Vector{prec}
+    function optimize_scales(r::Vector{prec}, ρ::Vector{prec}, ρl::Vector{prec}, g::Vector{prec}, μ::Vector{precc}, Ks::Vector{precc}, Kl::Vector{prec}, Kd::Vector{precc}, α::Vector{precc}, ηl::Vector{prec}, ϕ::Vector{prec}, k::Vector{prec}, ω::prec, n::Int, p0::Vector{prec}; inertial_terms=false)::Vector{prec}
 
         function objective_cond(scales)
             R0, M0, G0 = scales
@@ -676,45 +726,26 @@ module common
                 return Inf
             end
             
-            # Recalculate derived scales matching `solid1d_relax.get_scales` internals
-            ρ0 = M0 / (R0^3)
-            g0 = G0 * M0 / (R0^2)
-            ω0 = sqrt(G0 * ρ0)
-            μ0 = g0 * ρ0 * R0  # Assuming standard reference stress scale
-            
-            # Scale profiles to dimensionless forms using current trial scales
-            rs = r ./ R0
-            ρs = ρs ./ ρ0
-            gs = g ./ g0
-            μs = μ ./ μ0
-            Kss = Ks ./ μ0
-            ωs = ω / ω0 
-            ρls = ρl./ρ0
-            Kls = Kl./μ0
-            Kds = Kd./μ0
-            ηls = ηl./(μ0/ω0)
-            ks = k./R0^2
-            
-            ntotal = length(rs)
-            max_log_cond = -Inf
-            
-            tmp_A = zeros(precc, 8, 8)
-            
-            # Find worst condition number across the radial slice
-            for i in 1:ntotal
-                get_A!(tmp_A, ωs, rs[i], ρs[i], gs[i], μs[i], Kss[i], ρls[i], Kls[i], Kds[i], α[i], ηls[i], ϕ[i], ks[i], n; G0=G0)
-                c_num = log10(cond(tmp_A))
-                if c_num > max_log_cond
-                    max_log_cond = c_num
+            _, _, ω0, ρ0, _, g0, μ0, _, _ = get_scales(R0, M0, G0)
+            A6 = zeros(precc, 6, 6)
+            A8 = zeros(precc, 8, 8)
+            worst = -Inf
+            for i in eachindex(r, ρ, ρl, g, μ, Ks, Kl, Kd, α, ηl, ϕ, k)
+                args = (ω/ω0, r[i]/R0, ρ[i]/ρ0, g[i]/g0, μ[i]/μ0)
+                if iszero(ϕ[i]) || iszero(k[i])
+                    Ku = gassmann(Kd[i], Ks[i], Kl[i], ϕ[i])
+                    get_A!(A6, args..., Ku/μ0, n; G0, inertial_terms)
+                    A = A6
+                else
+                    get_A!(A8, args..., Ks[i]/μ0, ρl[i]/ρ0, Kl[i]/μ0, Kd[i]/μ0, α[i],
+                           ηl[i]/(μ0/ω0), ϕ[i], k[i]/R0^2, n; G0, inertial_terms)
+                    A = A8
                 end
+                worst = max(worst, log10(cond(A)))
             end
-            
-            return max_log_cond
+            return worst
         end
 
-        @info "Optimizing scales to minimize condition number of A..."
-
-        # Run Nelder-Mead optimization
         res = optimize(objective_cond, p0, NelderMead(), Optim.Options(iterations=500))
         
         best_params = res.minimizer
@@ -918,9 +949,25 @@ module common
 
         result = one(n)
         for k in n:-2:1
-            result *= k
+            result = Base.checked_mul(result, k)   # OverflowError from 35!! on, instead of wrapping
         end
         return result
+    end
+
+
+    """
+        dfact_pow(n, x) -> (2n + 1)!! / x^n
+
+    The leading term of 1 / j_n(x): the integer (2n + 1)!! over x^n while it fits Int64 (n <= 16), from n = 17 on a
+    product of (2j + 1) / x in the type of x.
+    """
+    function dfact_pow(n::Int, x::T) where T <: Number
+        2n + 1 <= 33 && return doublefactorial(2n + 1) / x^n
+        p = one(T)
+        for j in 1:n
+            p *= (2j + 1) / x
+        end
+        return p
     end
 
     
@@ -1043,6 +1090,9 @@ module common
             Ic[Y[6],1] = -2(n-1)*r^(n-1)
             Ic[Y[6],3] = -4π * G_norm * ρ
         elseif type == "inertial"
+            # entries in Complex{BigFloat}, normalised per column before the cast: at high degree a Bessel column
+            # underflows Float64 as a whole (from degree 49 at 1e-9 rad/s in a test stack), its direction well defined
+            Ib = zeros(Complex{BigFloat}, M, N)
             # General finite-mu, finite-K, inertial (omega != 0) solid core solution,
             # after Kervazo et al. (2021, A&A) Appendix B, Eqs. B.22-B.34, with the
             # index convention Y[2]<->Y[3] swapped relative to Kervazo's own y2(radial
@@ -1085,12 +1135,12 @@ module common
 
             # 3. Third Elementary Solution (Takeuchi & Saito 1972, Eq. 100 -- the
             # k^2->0 degenerate/regular solution). 
-            Ic[Y[1],1] = n * r^(n-1)
-            Ic[Y[2],1] = r^(n-1)
-            Ic[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
-            Ic[Y[4],1] = 2μ * (n-1) * r^(n-2)
-            Ic[Y[5],1] = (n*γ - ω^2) * r^n
-            Ic[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
+            Ib[Y[1],1] = n * r^(n-1)
+            Ib[Y[2],1] = r^(n-1)
+            Ib[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
+            Ib[Y[4],1] = 2μ * (n-1) * r^(n-2)
+            Ib[Y[5],1] = (n*γ - ω^2) * r^n
+            Ib[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
 
             # 4. Second Elementary Solution (Kervazo B.23-B.28, general finite-mu,K)
             # Scaled Analytical Solution: divided by j_n(x) to prevent numerical
@@ -1100,21 +1150,21 @@ module common
             @info("Using full inertial solution for core boundary conditions.")
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
-            Ic[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
-            Ic[Y[3],2] = (-(λ + 2μ) * r^n * f * ϕl_scaled
+            Ib[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
+            Ib[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
+            Ib[Y[3],2] = (-(λ + 2μ) * r^n * f * ϕl_scaled
                           + μ * r^n / (2n+3) * (-n*(n-1)*h*ψl_scaled + 2*(2*f + n*(n+1))*ϕlp1_scaled))
-            Ic[Y[4],2] = μ * r^n * (ϕl_scaled - 1/(2n+3) * ((n-1)*h*ψl_scaled + 2*(f+1)*ϕlp1_scaled))
+            Ib[Y[4],2] = μ * r^n * (ϕl_scaled - 1/(2n+3) * ((n-1)*h*ψl_scaled + 2*(f+1)*ϕlp1_scaled))
             # Takeuchi & Saito (1972) Eq. 102's y5 has a bare (non-Bessel) term
             # -(n+1)*(shear speed)^2/r^2 in addition to (compressional speed)^2*f/r^2
-            Ic[Y[5],2] = r^(n+2) * (((β^2*f - (n+1)*α^2) / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
-            Ic[Y[6],2] = r^(n+1) * ((((2n+1)*(β^2*f - (n+1)*α^2)) / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[5],2] = r^(n+2) * (((β^2*f - (n+1)*α^2) / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[6],2] = r^(n+1) * ((((2n+1)*(β^2*f - (n+1)*α^2)) / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
 
             # 5. Third Elementary Solution (Kervazo B.23-B.28, "-" root of B.30).
             # A genuinely solid (elastic, finite mu) core has no fluid-solid
@@ -1124,34 +1174,36 @@ module common
             # this second, independent Bessel elementary solution. 
             inv_jnm, rat_nm = sbessel_inv_ratio(n, xm)
 
-            ϕl_scaled_m = doublefactorial(2n+1) / xm^n
+            ϕl_scaled_m = dfact_pow(n, xm)
             ψl_scaled_m = 2*(2n+3)/xm^2 * (inv_jnm - ϕl_scaled_m)
-            ϕlp1_scaled_m = (doublefactorial(2n+3) / xm^(n+1)) * rat_nm
+            ϕlp1_scaled_m = dfact_pow(n + 1, xm) * rat_nm
 
             pref_m = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],3] = pref_m * (0.5 * n * hm * ψl_scaled_m + fm * ϕlp1_scaled_m)
-            Ic[Y[2],3] = pref_m * (0.5 * hm * ψl_scaled_m - ϕlp1_scaled_m)
-            Ic[Y[3],3] = (-(λ + 2μ) * r^n * fm * ϕl_scaled_m
+            Ib[Y[1],3] = pref_m * (0.5 * n * hm * ψl_scaled_m + fm * ϕlp1_scaled_m)
+            Ib[Y[2],3] = pref_m * (0.5 * hm * ψl_scaled_m - ϕlp1_scaled_m)
+            Ib[Y[3],3] = (-(λ + 2μ) * r^n * fm * ϕl_scaled_m
                           + μ * r^n / (2n+3) * (-n*(n-1)*hm*ψl_scaled_m + 2*(2*fm + n*(n+1))*ϕlp1_scaled_m))
-            Ic[Y[4],3] = μ * r^n * (ϕl_scaled_m - 1/(2n+3) * ((n-1)*hm*ψl_scaled_m + 2*(fm+1)*ϕlp1_scaled_m))
-            Ic[Y[5],3] = r^(n+2) * (((β^2*fm - (n+1)*α^2) / r^2) * inv_jnm - (3γ*fm / (2*(2n+3))) * ψl_scaled_m)
-            Ic[Y[6],3] = r^(n+1) * ((((2n+1)*(β^2*fm - (n+1)*α^2)) / r^2) * inv_jnm - (3γ*((2n+1)*fm - n*hm) / (2*(2n+3))) * ψl_scaled_m)
+            Ib[Y[4],3] = μ * r^n * (ϕl_scaled_m - 1/(2n+3) * ((n-1)*hm*ψl_scaled_m + 2*(fm+1)*ϕlp1_scaled_m))
+            Ib[Y[5],3] = r^(n+2) * (((β^2*fm - (n+1)*α^2) / r^2) * inv_jnm - (3γ*fm / (2*(2n+3))) * ψl_scaled_m)
+            Ib[Y[6],3] = r^(n+1) * ((((2n+1)*(β^2*fm - (n+1)*α^2)) / r^2) * inv_jnm - (3γ*((2n+1)*fm - n*hm) / (2*(2n+3))) * ψl_scaled_m)
 
             # 6. Column-wise Normalization (Brings vectors to unit length)
             # Uses LinearAlgebra's norm. 
             for col in 1:3
-                col_norm = norm(view(Ic, :, col))
+                col_norm = norm(view(Ib, :, col))
                 if col_norm > 0.0
-                    Ic[:, col] ./= col_norm
+                    Ib[:, col] ./= col_norm
                 end
             end
+            Ic .= Ib
 
             # print rank for debugging
             @debug("Rank of Ic for inertial core: ", rank(Ic))
             @debug("Condition number of Ic for inertial core: ", cond(Ic))
 
         elseif type == "inertial-liquid"
+            Ib = zeros(Complex{BigFloat}, M, N)     # as for "inertial": normalised before the cast
             # Fluid-core (mu=0) inertial (omega != 0) solid core solution, after
             # Korenaga (2025, Icarus) Appendix B, Eqs. B.4-B.12 (the oscillating
             # homogeneous fluid sphere solution of Love 1911 / Takeuchi & Saito
@@ -1175,12 +1227,12 @@ module common
             # k^2->0 degenerate/regular solution). Y[3],Y[4] vanish here because
             # mu=0 identically in this branch (Korenaga B.4 is the mu=0 special
             # case of the same formula; verified exactly against get_A!).
-            Ic[Y[1],1] = n * r^(n-1)
-            Ic[Y[2],1] = r^(n-1)
-            Ic[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
-            Ic[Y[4],1] = 2μ * (n-1) * r^(n-2)
-            Ic[Y[5],1] = (n*γ - ω^2) * r^n
-            Ic[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
+            Ib[Y[1],1] = n * r^(n-1)
+            Ib[Y[2],1] = r^(n-1)
+            Ib[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
+            Ib[Y[4],1] = 2μ * (n-1) * r^(n-2)
+            Ib[Y[5],1] = (n*γ - ω^2) * r^n
+            Ib[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
 
             # 4. Second Elementary Solution (Korenaga B.5, fluid mu=0)
             # Scaled Analytical Solution: divided by j_n(x) to prevent numerical
@@ -1188,30 +1240,31 @@ module common
             @info("Using full inertial-liquid solution for core boundary conditions.")
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
-            Ic[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
-            Ic[Y[3],2] = -K * r^n * f * ϕl_scaled
-            Ic[Y[4],2] = 0.0
-            Ic[Y[5],2] = r^(n+2) * ((α^2 * f / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
-            Ic[Y[6],2] = r^(n+1) * (((2n+1)*α^2*f / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
+            Ib[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
+            Ib[Y[3],2] = -K * r^n * f * ϕl_scaled
+            Ib[Y[4],2] = 0.0
+            Ib[Y[5],2] = r^(n+2) * ((α^2 * f / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[6],2] = r^(n+1) * (((2n+1)*α^2*f / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
 
             # 5. Boundary Condition Column
-            Ic[:,3] .= 0.0
-            Ic[Y[2],3] = 1.0 # tangential slip at CMB
+            Ib[:,3] .= 0.0
+            Ib[Y[2],3] = 1.0 # tangential slip at CMB
 
             # 6. Column-wise Normalization (Brings vectors to unit length)
             for col in 1:3
-                col_norm = norm(view(Ic, :, col))
+                col_norm = norm(view(Ib, :, col))
                 if col_norm > 0.0
-                    Ic[:, col] ./= col_norm
+                    Ib[:, col] ./= col_norm
                 end
             end
+            Ic .= Ib
 
             @debug("Rank of Ic for inertial-liquid core: ", rank(Ic))
             @debug("Condition number of Ic for inertial-liquid core: ", cond(Ic))

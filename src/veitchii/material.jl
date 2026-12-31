@@ -29,12 +29,13 @@ struct LayerProfile
     ϕ::Vector{Float64}      # porosity [-]
     k::Vector{Float64}      # permeability [m^2]
     κl::Vector{Float64}     # melt bulk modulus [Pa]
+    ρl::Vector{Float64}     # intrinsic melt density [kg m^-3]
     step::Vector{Bool}      # (N_l - 1) step at the face between centres j and j + 1 instead of interpolation
     m_core::Float64         # core mass [kg]
     knots::Vector{Float64}  # r_C, layer centres, step faces (every face with lim), R (strictly increasing)
     Mk::Vector{Float64}     # enclosed mass at the knots [kg]
     lim::Bool               # limited profile (common.limited_faces) instead of interpolation
-    F::NTuple{5,NTuple{2,Vector{Float64}}}  # face values (L, R) of ρ, η, ϕ, k, κl with lim
+    F::NTuple{6,NTuple{2,Vector{Float64}}}  # face values (L, R) of ρ, η, ϕ, k, κl, ρl with lim
     θ::Vector{Float64}      # (N_l - 1) closure fraction of every face with lim (common.face_closure), also for the moduli
 end
 
@@ -42,19 +43,20 @@ const GL3_X = (-sqrt(3 / 5), 0.0, sqrt(3 / 5))
 const GL3_W = (5 / 9, 8 / 9, 5 / 9)
 
 """
-    layer_profile(r, ρ, η, ϕ, k, κl, m_core; step=nothing, lim=false) -> LayerProfile
+    layer_profile(r, ρ, η, ϕ, k, κl, m_core; step=nothing, lim=false, ρl=ρ) -> LayerProfile
 
 Profile of the interior layers with boundaries `r` (N_l + 1) and values per layer; `step`
 (N_l - 1) marks the faces where the interpolated profile steps (none by default); `lim`: the limited profile
-(`common.limited_faces`) instead, with every face a knot.
+(`common.limited_faces`) instead, with every face a knot. `ρl`: the intrinsic melt density per layer [kg m^-3]
+(equal phase densities by default), interpolated as ρ.
 """
 function layer_profile(r::AbstractVector, ρ::AbstractVector, η::AbstractVector, ϕ::AbstractVector,
                        k::AbstractVector, κl::AbstractVector, m_core::Real; step = nothing,
-                       lim::Bool = false)
+                       lim::Bool = false, ρl::AbstractVector = ρ)
     Nl = length(ρ)
     check_arg(length(r) == Nl + 1, "layer_profile: r needs length(ρ) + 1 boundaries")
     check_arg(all(diff(r) .> 0), "layer_profile: layer boundaries must increase")
-    for (name, v) in (("η", η), ("ϕ", ϕ), ("k", k), ("κl", κl))
+    for (name, v) in (("η", η), ("ϕ", ϕ), ("k", k), ("κl", κl), ("ρl", ρl))
         check_arg(length(v) == Nl, "layer_profile: $name needs one value per layer")
     end
     st = step === nothing ? fill(false, max(Nl - 1, 0)) : Vector{Bool}(step)
@@ -62,9 +64,9 @@ function layer_profile(r::AbstractVector, ρ::AbstractVector, η::AbstractVector
     rb = Vector{Float64}(r); rc = 0.5 .* (rb[1:end-1] .+ rb[2:end])
     # step faces are knots (exact mass); with lim every face
     knots = sort(vcat(rb[1], rc, rb[2:end-1][lim ? fill(true, length(st)) : st], rb[end]))
-    vals = (Float64.(ρ), Float64.(η), Float64.(ϕ), Float64.(k), Float64.(κl))
+    vals = (Float64.(ρ), Float64.(η), Float64.(ϕ), Float64.(k), Float64.(κl), Float64.(ρl))
     nf = max(Nl - 1, 0)
-    lgs = (false, true, false, true, true)
+    lgs = (false, true, false, true, true, false)
     θ = lim ? face_closure(rc, vals, lgs) : zeros(nf)
     F = Tuple(lim ? limited_faces(rc, rb, v, lg, θ) : (zeros(nf), zeros(nf)) for (v, lg) in zip(vals, lgs))
     p0 = LayerProfile(rb, rc, vals..., st, Float64(m_core), knots, zeros(length(knots)), lim, F, θ)
@@ -174,6 +176,7 @@ struct PointValues
     ϕ::Float64
     k::Float64
     κl::Float64
+    ρl::Float64
     μc::ComplexF64
     κc::ComplexF64
     κdc::ComplexF64
@@ -198,13 +201,13 @@ function values_at(m::ColumnMaterial, x::Real; below::Bool = false)
         atc(F) = complex(limited_at(F[1], F[2], F[3], true, p.rc, p.rb, j, x),
                          limited_at(F[4], F[5], F[6], true, p.rc, p.rb, j, x))
         return PointValues(at(p.ρ, p.F[1], false), at(p.η, p.F[2], true), at(p.ϕ, p.F[3], false),
-                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true), atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]),
-                           at(m.σt, m.Fd[1], true), at(m.σr, m.Fd[2], true))
+                           at(p.k, p.F[4], true), at(p.κl, p.F[5], true), at(p.ρl, p.F[6], false),
+                           atc(m.Fc[1]), atc(m.Fc[2]), atc(m.Fc[3]), at(m.σt, m.Fd[1], true), at(m.σr, m.Fd[2], true))
     end
     a, b, w = bracket_at(p, x; below = below)
     return PointValues(interp_lin(p.ρ[a], p.ρ[b], w), interp_log(p.η[a], p.η[b], w), interp_lin(p.ϕ[a], p.ϕ[b], w),
                        interp_log(p.k[a], p.k[b], w), interp_log(p.κl[a], p.κl[b], w),
-                       interp_cplx(m.μc[a], m.μc[b], w),
+                       interp_lin(p.ρl[a], p.ρl[b], w), interp_cplx(m.μc[a], m.μc[b], w),
                        interp_cplx(m.κc[a], m.κc[b], w), interp_cplx(m.κdc[a], m.κdc[b], w),
                        interp_rate(m.σt[a], m.σt[b], w), interp_rate(m.σr[a], m.σr[b], w))
 end
@@ -279,7 +282,8 @@ end
 
 Material of one point after the class treatment of `column_spec`, dimensional: density, gravity, complex shear,
 grain, drained moduli, Biot coefficient, melt modulus, porosity, permeability, melt density (rho phi, Obliqua's
-convention), melt viscosity, tangential and radial drag rates.
+convention), melt viscosity, tangential and radial drag rates, and whether the Coriolis force of a rotating chain acts
+here (`cor`, from the piece).
 """
 struct MaterialAt
     ρ::Float64
@@ -295,7 +299,13 @@ struct MaterialAt
     ηl::Float64
     σR::Float64
     σRr::Float64
+    cor::Bool
 end
+# without the flag: the Coriolis force acts (pieces rotate unless `coriolis_off` names their region)
+MaterialAt(ρ, g, μ, Ks, Kd, α, Kl, ϕ, k, ρl, ηl, σR, σRr) =
+    MaterialAt(ρ, g, μ, Ks, Kd, α, Kl, ϕ, k, ρl, ηl, σR, σRr, true)
+# the same material without the Coriolis force
+no_coriolis(a::MaterialAt) = MaterialAt(a.ρ, a.g, a.μ, a.Ks, a.Kd, a.α, a.Kl, a.ϕ, a.k, a.ρl, a.ηl, a.σR, a.σRr, false)
 
 """
     material_at(m, x, P::ColumnPiece; inward=0.0) -> MaterialAt
@@ -307,11 +317,17 @@ not re-evaluated at the point, so a node on a class boundary takes the limit fro
 - solid below the porosity threshold (`P.undrained`): the same undrained modulus, no porosity; a solid with ϕ above the
   threshold but no permeability keeps its grain modulus (as `column_spec`);
 - mush: the interpolated moduli, Biot coefficient 1 - κd / κs.
-`P.dragged` adds the drag rates of the point on the tangential (`σR`) and the radial (`σRr`) motion. A mush point
-with zero permeability (only at a layer centre with k = 0, the end of its piece) takes the permeability a distance
-`inward` into the piece, so that the motion matrix stays finite.
+`P.dragged` adds the drag rates of the point on the tangential (`σR`) and the radial (`σRr`) motion, and `P.cor`
+whether the Coriolis force acts. A mush point with zero permeability (only at a layer centre with k = 0, the end of
+its piece) takes the permeability a distance `inward` into the piece, so that the motion matrix stays finite.
 """
 function material_at(m::ColumnMaterial, x::Real, P; inward::Real = 0.0)
+    mt = piece_material(m, x, P, inward)
+    return P.cor ? mt : no_coriolis(mt)
+end
+
+# class, drag and bulk treatment of material_at (the Coriolis flag set there)
+function piece_material(m::ColumnMaterial, x::Real, P, inward::Real)
     check_option("material_at", "class", P.cls, (:fluid, :inviscid, :solid, :mush))
     v = values_at(m, x; below = x == P.hi)          # a node on a step face takes its own piece's side
     undrained() = ComplexF64(gassmann(v.κdc, v.κc, v.κl, v.ϕ))
@@ -326,14 +342,14 @@ function material_at(m::ColumnMaterial, x::Real, P; inward::Real = 0.0)
         Ku = undrained()
         return MaterialAt(v.ρ, g, v.μc, Ku, Ku, 0.0im, v.κl, 0.0, 0.0, 0.0, m.ηl, σR, σRr)
     elseif cls === :solid
-        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρ * v.ϕ, m.ηl, σR, σRr)
+        return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, v.k, v.ρl, m.ηl, σR, σRr)
     end
     # mush (the class is checked above)
     kk = v.k
     kk > 0 || (kk = values_at(m, x + inward).k)
     # plain throw, not check_arg: the interpolated message would be built on every call of this hot path
     (kk > 0 && v.ϕ > 0) || throw(ArgumentError("material_at: mush point at r = $x without porosity or permeability"))
-    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρ * v.ϕ, m.ηl, σR, σRr)
+    return MaterialAt(v.ρ, g, v.μc, v.κc, v.κdc, 1 - v.κdc / v.κc, v.κl, v.ϕ, kk, v.ρl, m.ηl, σR, σRr)
 end
 
 """
@@ -341,7 +357,8 @@ end
 
 Radial interval between two breakpoints with one material class, drag status and, for a solid, the bulk treatment
 (`undrained`: porosity below the threshold, solved with the undrained modulus); `step`: the profile steps at `lo`;
-`buried`: a fluid-like region below a solid (liquid core, basal ocean) solved as a fluid class.
+`buried`: a fluid-like region below a solid (liquid core, basal ocean) solved as a fluid class; `cor`: the Coriolis
+force of a rotating chain acts in the piece (false where `coriolis_off` of `column_pieces` names its region).
 """
 struct ColumnPiece
     lo::Float64
@@ -351,16 +368,40 @@ struct ColumnPiece
     undrained::Bool
     step::Bool
     buried::Bool
+    cor::Bool
 end
-ColumnPiece(lo, hi, cls, dragged, undrained, step) = ColumnPiece(lo, hi, cls, dragged, undrained, step, false)
+ColumnPiece(lo, hi, cls, dragged, undrained, step) = ColumnPiece(lo, hi, cls, dragged, undrained, step, false, true)
+ColumnPiece(lo, hi, cls, dragged, undrained, step, buried) =
+    ColumnPiece(lo, hi, cls, dragged, undrained, step, buried, true)
 
 """Pore condition of the link between pieces P (below) and Q: closed at the faces of a buried fluid (the liquid does
 not enter the pores of the solid next to it), `pores` otherwise."""
 link_pores(P::ColumnPiece, Q::ColumnPiece, pores::Symbol) = (P.buried || Q.buried) ? :closed : pores
 
-"""Pieces P (below) and Q with the same treatment and no profile step between them share their breakpoint node."""
+"""Pieces P (below) and Q with the same treatment (class, drag, bulk, Coriolis) and no profile step between them share
+their breakpoint node."""
 same_treatment(P::ColumnPiece, Q::ColumnPiece) =
-    P.cls === Q.cls && P.dragged == Q.dragged && P.undrained == Q.undrained && !Q.step
+    P.cls === Q.cls && P.dragged == Q.dragged && P.undrained == Q.undrained && P.cor == Q.cor && !Q.step
+
+"""Region labels of `coriolis_off`: the surface-connected fluid, a fluid below a solid (`buried_class`), mush, solid."""
+const REGIONS = (:surface_fluid, :buried_fluid, :mush, :solid)
+
+"""Region label of piece P (`REGIONS`)."""
+region_label(P::ColumnPiece) = P.buried ? :buried_fluid : P.cls in (:fluid, :inviscid) ? :surface_fluid : P.cls
+
+"""
+    coriolis_regions(x) -> Vector{Symbol}
+
+Region labels without the Coriolis force, from any collection of names in `REGIONS` (`coriolis_off`), checked.
+"""
+function coriolis_regions(x)
+    out = Symbol[]
+    for a in x
+        check_option("coriolis_off", "region", Symbol(a), REGIONS)
+        push!(out, Symbol(a))
+    end
+    return unique(out)
+end
 
 # the values on the two sides of a radius differ (a step of the profile); the drag rates count with `rates`
 function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9, rates::Bool = true)
@@ -370,25 +411,31 @@ function stepped(a::PointValues, b::PointValues; rtol::Real = 1e-9, rates::Bool 
 end
 
 """
-    column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off) -> (pieces, info)
+    column_pieces(m; tol=1e-9, fluid_class=:fluid, buried_class=:off, coriolis_off=(), viscous=()) -> (pieces, info)
 
 Breakpoints of the column (the faces where the profile steps, the base of the fluid, the base of the drag and the
 porosity threshold crossings, also where a solid without permeability crosses the threshold) and the pieces between
 them, with the class of each piece at its midpoint. The other knots of the profile are kinks inside a piece; the
-adapted grid resolves them as far as its tolerance asks. Classes:
-- fluid: above the base of the surface-connected fluid-like region (`fluid_like`), class `fluid_class` (`:fluid`, or
-  `:inviscid` without shear stress);
-- buried fluid: a fluid-like region below a solid (liquid core, basal ocean). With `buried_class = :off` it is classed
-  as mush or solid below; with `:fluid` or `:inviscid` it is a fluid piece of that class, dragged, with closed pores at
-  its faces (`link_pores`), and its faces are breakpoints;
+adapted grid resolves them as far as its tolerance asks. Classes from the statements at the midpoint (`fluid_like`,
+`porous_at`, the porosity threshold):
+- fluid: above the base of the surface-connected fluid-like region, class `fluid_class` (`:fluid`, `:inviscid`
+  without shear stress, or `:auto`: inviscid, or fluid where `viscous` holds a radius of the piece, `formchoice.jl`);
+- buried fluid: a fluid-like region not connected to the surface (under a lid, between solids, on the core). With
+  `buried_class = :off` it is classed as mush or solid below; with `:fluid`, `:inviscid` or `:auto` it is a fluid piece
+  of that class, dragged, with closed pores at its faces (`link_pores`), its faces are breakpoints and porosity
+  crossings inside it are not;
 - dragged: above the base of the drag (the fluid, and with the skeleton criterion also the surface-connected
-  loss-dominated region below it);
+  loss-dominated region below it), and every buried fluid piece;
 - mush: porous (`porous_at`) outside the fluid; solid otherwise.
-Breakpoints closer than tol * R are merged. `info` holds the class boundaries.
+`coriolis_off`: region labels (`REGIONS`) where the Coriolis force of a rotating chain is off (`cor = false` in
+those pieces); they follow the class boundaries, so they add no breakpoints. Breakpoints closer than tol * R are merged.
+`info` holds the class boundaries and `auto`, the indices of the auto pieces.
 """
-function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol = :fluid, buried_class::Symbol = :off)
-    check_option("column_pieces", "fluid_class", fluid_class, (:fluid, :inviscid))
-    check_option("column_pieces", "buried_class", buried_class, (:off, :fluid, :inviscid))
+function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol = :fluid, buried_class::Symbol = :off,
+                       coriolis_off = (), viscous = ())
+    check_option("column_pieces", "fluid_class", fluid_class, (:fluid, :inviscid, :auto))
+    check_option("column_pieces", "buried_class", buried_class, (:off, :fluid, :inviscid, :auto))
+    cor_off = coriolis_regions(coriolis_off)
     p = m.p
     rC, R = p.knots[1], p.knots[end]
     # base of the fluid (contiguous from the surface)
@@ -401,15 +448,17 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         r_loss = top_region(loss_dominated, m, transitions(loss_dominated, m))
         r_drag = min(r_fluid, r_loss)
     end
-    # porosity threshold crossings below the fluid
+    # buried fluid: fluid-like below the surface-connected fluid, with buried_class on
+    bfl(v) = buried_class !== :off && ffl(v)
+    # porosity threshold crossings below the fluid, outside a buried fluid (no change of treatment inside it)
     fpo(v) = porous_at(m, v)
     fth(v) = v.ϕ >= m.porosity_thresh
-    r_pore = filter(x -> x < r_fluid, sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
+    r_pore = filter(x -> x < r_fluid && !bfl(values_at(m, x)),
+                    sort(unique(vcat(transitions(fpo, m), transitions(fth, m)))))
 
     # faces of buried fluid regions
     r_bur = buried_class === :off ? Float64[] : filter(x -> x < r_fluid, tf)
     # faces where the profile steps; a step of the drag rates counts where a side of the face is dragged
-    bfl(v) = buried_class !== :off && ffl(v)
     function steps(x)
         lo, hi = values_at(m, x; below = true), values_at(m, x)
         return stepped(lo, hi; rates = x >= r_drag || bfl(lo) || bfl(hi))
@@ -424,18 +473,21 @@ function column_pieces(m::ColumnMaterial; tol::Real = 1e-9, fluid_class::Symbol 
         x - keep[end] > tol * R && push!(keep, x)
     end
     keep[end] = R
-    pieces = ColumnPiece[]
+    pieces = ColumnPiece[]; auto = Int[]
     for j in 1:length(keep)-1
         lo, hi = keep[j], keep[j+1]
-        # class, drag and bulk treatment of the piece from its midpoint
+        # class, drag, bulk treatment and Coriolis force of the piece from its midpoint
         xm = 0.5 * (lo + hi)
         v = values_at(m, xm)
         bur = buried_class !== :off && xm < r_fluid && ffl(v)
         cls = xm > r_fluid ? fluid_class : bur ? buried_class : porous_at(m, v) ? :mush : :solid
+        # an auto piece is inviscid unless `viscous` holds a radius in it
+        cls === :auto && (push!(auto, j); cls = any(x -> lo <= x <= hi, viscous) ? :fluid : :inviscid)
         # a step of the drag rates counts where a piece next to it is dragged
         dragged = xm > r_drag || bur
         st = j > 1 && stepped(values_at(m, lo; below = true), values_at(m, lo); rates = dragged || pieces[end].dragged)
-        push!(pieces, ColumnPiece(lo, hi, cls, dragged, cls === :solid && v.ϕ < m.porosity_thresh, st, bur))
+        P = ColumnPiece(lo, hi, cls, dragged, cls === :solid && v.ϕ < m.porosity_thresh, st, bur)
+        push!(pieces, region_label(P) in cor_off ? ColumnPiece(lo, hi, cls, dragged, P.undrained, st, bur, false) : P)
     end
-    return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore)
+    return pieces, (r_fluid = r_fluid, r_drag = r_drag, r_pore = r_pore, auto = auto)
 end

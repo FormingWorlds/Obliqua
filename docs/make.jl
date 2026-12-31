@@ -82,8 +82,10 @@ makedocs(
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
         ],
+        "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
             "Overview" => "reference/index.md",
+            "Bibliography" => "reference/bibliography.md",
             "0 - Configuring Model" => "reference/configuration-file.md",
             "1 - Forcing Frequency" => "reference/forcing-frequency.md",
             "2 - Rheology" => "reference/rheology.md",
@@ -97,11 +99,11 @@ makedocs(
                 "Solid1d-equil-relax" => "reference/solid/solid1d_equil_relax.md",
                 "Fluid1d-relax" => "reference/solid/fluid1d_relax.md",
             ],
-            "Whole column - Veitchii" => "reference/veitchii.md",
             "4 - Mush layer" => "reference/mush-layer.md",
             "5 - Liquid-phase" => "reference/liquid-phase.md",
             "6 - Surface Loading" => "reference/surface-loading.md",
             "7 - Tidal potential" => "reference/tidal-potentials.md",
+            "8 - Veitchii" => "reference/veitchii.md",
         ],
         "Explanation" => [
             "Overview" => "explanation/index.md",

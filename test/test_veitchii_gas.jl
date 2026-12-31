@@ -1,3 +1,5 @@
+const TIER = :integration
+
 using Test
 using LinearAlgebra
 using Obliqua
@@ -106,21 +108,41 @@ reldiff(a, b) = abs(a - b) / abs(b)
         # passivity: Im K >= 0 for σ > 0 at every cooling rate (the gas absorbs work)
         @test all(imag(GF.gas_law(b, σ, s * σ, law)[1]) >= 0
                   for s in (1e-3, 0.1, 1.0, 10.0), law in (:fixed_p, :eulerian))
-        # σ_C = 0 and no centrifugal term: the node matrix of the inviscid class with K = Γ1 p0 and g = a
+        # σ_C = 0 and no centrifugal term: the node matrix of the inviscid class with K = Γ1 p0 and g = a, which works
+        # on (U, Phi, D, Psi~), D = a U - ρ Phi - X, Psi~ = Psi + 4πGρ U: A_y = T^-1 (A_D + slope - T') T, with the
+        # density slope ρ' (any value) and a' = ρ' g + ρ g' of a self-gravitating background, g' = 4πGρ - 2g/r
         fs = gas_column(gp, σ, σL)
         gc0 = GF.GasColumn(gp, x -> 0.0, 0.05σL, 0.0, :fixed_p, 15.0)
         sc = fs.scales; r = b.r; ωs = σ / sc.ω0
         mt = GF.gas_at(gc0, r, σ)
         ref = GF.MaterialAt(b.ρ, b.a, 0.0im, Γp, Γp, 0.0im, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05σL, 0.0)
-        Ag = GF.node_matrix(mt, r, :inviscid, ωs, 2, sc; inertial_terms = true)
-        Ai = GF.node_matrix(ref, r, :inviscid, ωs, 2, sc; inertial_terms = true)
-        @test Ag ≈ Ai rtol = 1e-13
+        function from_dvars(ch, ρp, gp_)
+            ρ, a, c = GF.inviscid_coeffs(ref, sc); g = a / ρ; G4 = 4π * (G / sc.G0); M = 4GF.nblocks(ch)
+            AD = GF.add_density_slope!(copy(GF.inviscid_parts(ref, r, ωs, ch, sc; inertial_terms = true).A), ρp, ref,
+                                       ch, sc)
+            T = Matrix{ComplexF64}(I, M, M); Tp = zeros(ComplexF64, M, M)
+            for o in 0:4:M-4
+                T[o+3, o+1:o+3] .= (a, -ρ, -1); T[o+4, o+1] = c
+                Tp[o+3, o+1:o+2] .= (ρp * g + ρ * gp_, -ρp); Tp[o+4, o+1] = G4 * ρp
+            end
+            return T \ ((AD - Tp) * T)
+        end
+        entrywise(X, Y) = maximum(abs(X[i] - Y[i]) / abs(Y[i]) for i in eachindex(Y) if !iszero(Y[i]))
+        gpo = 4π * (G / sc.G0) * b.ρ / sc.ρ0 - 2 * (b.a / sc.g0) / (r / sc.R0)
+        for (ch, ρp) in ((GF.Chain(2), 0.0), (GF.Chain(2), -3.7b.ρ / sc.ρ0),
+                         (GF.rotating_chain(2, 2, 6; Ω = 0.4σ, full = true), -3.7b.ρ / sc.ρ0))
+            Ag = GF.node_matrix(mt, r, :inviscid, ωs, ch, sc; inertial_terms = true)
+            Ad = from_dvars(ch, ρp, gpo)
+            @test entrywise(Ad, Ag) < 1e-13 && all(iszero, Ad[iszero.(Ag)])          # measured 4e-16
+            # without the mass of the gas in g' (its own background, -2g/r) the X row is off by 5e-8
+            @test entrywise(from_dvars(ch, ρp, -2 * (b.a / sc.g0) / (r / sc.R0)), Ag) > 1e-9
+        end
         # the centrifugal term adds ρ δ U to the X row only (δ = -3c), here 0.1 % of that entry
         gpc, _ = gas_case(:smooth; cent = 1.9e-7)
         gcc = GF.GasColumn(gpc, x -> 0.0, 0.05σL, 0.0, :fixed_p, 15.0)
         mc = GF.gas_at(gcc, r, σ)
         Ac = GF.node_matrix(mc, r, :inviscid, ωs, 2, sc; inertial_terms = true)
-        Ar = GF.node_matrix(mc.base, r, :inviscid, ωs, 2, sc; inertial_terms = true)
+        Ar = GF.gas_parts(mc.base, r, ωs, GF.Chain(2), sc; inertial_terms = true).A
         D = Ac .- Ar
         @test D[3, 1] ≈ sc.R0 * mc.ρ * (-3 * 1.9e-7) * sc.Sd[1] / sc.Sd[3] rtol = 1e-12
         @test count(!iszero, D) == 1
@@ -160,9 +182,13 @@ reldiff(a, b) = abs(a - b) / abs(b)
         c0 = gas_column(gs, 1.5σs, σs; σ_Rr = 0.0)
         @test reldiff(GF.gas_surface(c0, GF.face_solve(c0, 2; cell_rule = :simpson)).ratio,
                       -0.597967850038113 - 0.03780712611334538im) > 3e-6
-        # the production rule (slaved) builds the same gas cells
+        # the production rule (slaved, the default) builds the same cells: k agrees to the rounding of k = Phi - 1,
+        # relative to the unit forcing (measured 3.4e-15; the two rules order the solid cells' arithmetic apart)
         c = gas_column(gs, 1.5σs, σs)
-        @test GF.face_solve(c, 2; cell_rule = :slaved).k ≈ GF.face_solve(c, 2; cell_rule = :simpson).k rtol = 1e-12
+        ks_, kp_ = GF.face_solve(c, 2).k, GF.face_solve(c, 2; cell_rule = :simpson).k
+        @test abs(ks_ - kp_) < 1e-13
+        @test [typeof(x) for x in GF.face_solve(c, 2).cellinfo] ==
+              [typeof(x) for x in GF.face_solve(c, 2; cell_rule = :simpson).cellinfo]
     end
 
     @testset "convergence, energy, symmetry and the static limit" begin
@@ -218,48 +244,54 @@ reldiff(a, b) = abs(a - b) / abs(b)
     end
 
     @testset "sweep with gap right-hand sides" begin
-        # a well-conditioned system with the block shapes of a column (six 6-state nodes, then six 4-state nodes):
-        # each node's own rows near the identity (lower rows of the gap below on its first half, upper rows of the
-        # gap above on its second half), deterministic perturbations; both eliminations against a dense solve
+        # systems with the block shapes of a column (six 6-state nodes, then six 4-state nodes): each node's own rows
+        # near the identity (lower rows of the gap below on its first half, upper rows of the gap above on its second
+        # half), deterministic perturbations, and the lower rows of each gap on the node below scaled by s; at s = 3
+        # they outgrow the node's own rows in some columns, so the elimination swaps rows (condition number 36; without
+        # the swap of the right-hand side the states are off by 2). The pivoted sweep against a dense solve.
         M = [fill(6, 6); fill(4, 6)]; N = length(M)
         k = Ref(0); e() = (k[] += 1; complex(sin(1.7k[] + 0.3), cos(2.3k[] - 0.7)))
         blk(m, n) = [0.2e() for _ in 1:m, _ in 1:n]
         lo(m) = [Matrix(I, m ÷ 2, m ÷ 2) zeros(m ÷ 2, m ÷ 2)]
         hi(m) = [zeros(m ÷ 2, m ÷ 2) Matrix(I, m ÷ 2, m ÷ 2)]
-        B1 = lo(6) + blk(3, 6); Bt = hi(4) + blk(2, 4); bt = [e(), e()]
-        Cu = [hi(M[i]) + blk(M[i] ÷ 2, M[i]) for i in 1:N-1]; Du = [blk(M[i] ÷ 2, M[i+1]) for i in 1:N-1]
-        Cl = [blk(M[i+1] ÷ 2, M[i]) for i in 1:N-1]; Dl = [lo(M[i+1]) + blk(M[i+1] ÷ 2, M[i+1]) for i in 1:N-1]
-        su = [[e() for _ in 1:M[i]÷2] for i in 1:N-1]; sl = [[e() for _ in 1:M[i+1]÷2] for i in 1:N-1]
-        o = cumsum([0; M]); Ad = zeros(ComplexF64, o[end], o[end]); bd = zeros(ComplexF64, o[end]); row = Ref(0)
-        function addrow!(blocks, v)
-            row[] += 1; bd[row[]] = v
-            foreach(((j, c),) -> Ad[row[], o[j]+1:o[j+1]] .= c, blocks)
+        function system(s)
+            B1 = lo(6) + blk(3, 6); Bt = hi(4) + blk(2, 4); bt = [e(), e()]
+            Cu = [hi(M[i]) + blk(M[i] ÷ 2, M[i]) for i in 1:N-1]; Du = [blk(M[i] ÷ 2, M[i+1]) for i in 1:N-1]
+            Cl = [s .* blk(M[i+1] ÷ 2, M[i]) for i in 1:N-1]
+            Dl = [lo(M[i+1]) + blk(M[i+1] ÷ 2, M[i+1]) for i in 1:N-1]
+            su = [[e() for _ in 1:M[i]÷2] for i in 1:N-1]; sl = [[e() for _ in 1:M[i+1]÷2] for i in 1:N-1]
+            o = cumsum([0; M]); Ad = zeros(ComplexF64, o[end], o[end]); bd = zeros(ComplexF64, o[end]); row = Ref(0)
+            function addrow!(blocks, v)
+                row[] += 1; bd[row[]] = v
+                foreach(((j, c),) -> Ad[row[], o[j]+1:o[j+1]] .= c, blocks)
+            end
+            foreach(a -> addrow!([(1, B1[a, :])], 0), axes(B1, 1))
+            for i in 1:N-1
+                foreach(a -> addrow!([(i, Cu[i][a, :]), (i + 1, Du[i][a, :])], su[i][a]), axes(Cu[i], 1))
+                foreach(a -> addrow!([(i, Cl[i][a, :]), (i + 1, Dl[i][a, :])], sl[i][a]), axes(Cl[i], 1))
+            end
+            foreach(a -> addrow!([(N, Bt[a, :])], bt[a]), axes(Bt, 1))
+            zd = Ad \ bd
+            return (B1, Cu, Du, Cl, Dl, Bt, bt), su, sl, [zd[o[i]+1:o[i+1]] for i in 1:N], row[] == o[end], cond(Ad)
         end
-        foreach(a -> addrow!([(1, B1[a, :])], 0), axes(B1, 1))
-        for i in 1:N-1
-            foreach(a -> addrow!([(i, Cu[i][a, :]), (i + 1, Du[i][a, :])], su[i][a]), axes(Cu[i], 1))
-            foreach(a -> addrow!([(i, Cl[i][a, :]), (i + 1, Dl[i][a, :])], sl[i][a]), axes(Cl[i], 1))
+        pw = GF.PivotWork(6)
+        for s in (1.0, 3.0)
+            rows, su, sl, zd, square, κ = system(s)
+            @test square && κ < 1e6                                # a meaningful reference
+            zp = GF.henyey_pivot!(pw, rows...; su = su, sl = sl)
+            @test maximum(norm.(zp .- zd)) < 1e-12 * maximum(norm.(zd))
+            # the gap right-hand sides matter (discrimination), and zero ones leave the homogeneous sweep bit-identical
+            zn = GF.henyey_pivot!(pw, rows...)
+            @test maximum(norm.(zn .- zd)) > 0.1 * maximum(norm.(zd))
+            @test GF.henyey_pivot!(pw, rows...; su = [zero(v) for v in su], sl = [zero(v) for v in sl]) == zn
+            # a reused workspace gives the same states (its packed factors are rewritten)
+            @test GF.henyey_pivot!(pw, rows...; su = su, sl = sl) == zp
         end
-        foreach(a -> addrow!([(N, Bt[a, :])], bt[a]), axes(Bt, 1))
-        @test row[] == o[end] && cond(Ad) < 1e6                  # square and well conditioned: a meaningful reference
-        zd = Ad \ bd; zd = [zd[o[i]+1:o[i+1]] for i in 1:N]
-        zh = GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
-        zp = GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
-        @test maximum(norm.(zh .- zd)) < 1e-12 * maximum(norm.(zd))
-        @test maximum(norm.(zp .- zd)) < 1e-12 * maximum(norm.(zd))
-        # the gap right-hand sides matter (discrimination), and zero ones leave the homogeneous sweep bit-identical
-        zn = GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
-        @test maximum(norm.(zn .- zd)) > 0.1 * maximum(norm.(zd))
-        Z = [zero(v) for v in su]; Zl = [zero(v) for v in sl]
-        @test GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = Z, sl = Zl) == zn
-        @test GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = Z, sl = Zl) ==
-              GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt)
         # both or neither, one entry per row
-        @test_throws DimensionMismatch GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su)
-        @test_throws DimensionMismatch GF.henyey_pivot!(GF.PivotWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su[2:end],
-                                                        sl = sl[2:end])
-        @test_throws DimensionMismatch GF.henyey_solve!(GF.HenyeyWork(N, 6), B1, Cu, Du, Cl, Dl, Bt, bt; su = su,
-                                                        sl = [v[1:end-1] for v in sl])
+        rows, su, sl = system(1.0)
+        @test_throws DimensionMismatch GF.henyey_pivot!(pw, rows...; su = su)
+        @test_throws DimensionMismatch GF.henyey_pivot!(pw, rows...; su = su[2:end], sl = sl[2:end])
+        @test_throws DimensionMismatch GF.henyey_pivot!(pw, rows...; su = su, sl = [v[1:end-1] for v in sl])
     end
 
     # heating J_s exp(-b_J x) [W kg^-1] that carries an absorbed flux of 1 W m^-2: J_s = g (1 + b_J) / p_s
@@ -315,7 +347,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         A = GF.face_node_matrices(c, ch); Cu, Du, Cl, Dl, _, _ = GF.face_gap_rows(c, A, ch; cell_rule = :simpson)
         B1, _, Bt, bt = GF.face_boundary_rows(c, ch; heat = heat); su, sl = GF.gas_rhs(c, ch, heat, Cu, Du, Cl, Dl)
         bt[1] = 0
-        z0 = GF.henyey_solve!(GF.HenyeyWork(length(c.grid.r), 8), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
+        z0 = GF.henyey_pivot!(GF.PivotWork(8), B1, Cu, Du, Cl, Dl, Bt, bt; su = su, sl = sl)
         @test reldiff(-c.scales.Sd[3] * z0[s.i_ground][3], dp) > 0.01
         # the ground flux lifts the gas by (Γ1 - 1) Q_s / (Γ1 p0 (iσ + σ_C)) above the ground
         sq = heat_solve(c, (Q_s = 2.0 - 1.0im,)); ig = GF.gas_surface(c, sq).i_ground
@@ -338,7 +370,8 @@ reldiff(a, b) = abs(a - b) / abs(b)
         end
         @test maximum(abs.(s1.y[3, ig:end])) > 0.1 * maximum(abs.(s2.y[3, ig:end]))    # both parts count
         @test GF.face_solve(c, 2; heating = Dict(2 => hz), cell_rule = :simpson).y == s3.y
-        @test reldiff(GF.face_solve(c, 2; heating = hz, cell_rule = :slaved).k, s3.k) < 1e-11
+        # the slaved rule: k to the rounding of k = Phi - 1, relative to the unit forcing (measured 1.8e-14)
+        @test abs(GF.face_solve(c, 2; heating = hz, cell_rule = :slaved).k - s3.k) < 1e-13
         # energy: tidal work + work of the heating = dissipation + energy through the top, with the radiative damping
         # (bulk channel, the heating's work added back) against its own quadrature (ω/2) Im K |∇·u|^2 r^2
         for (f, forced, hh) in ((0.5, [2], hz), (1.5, [2], hz), (0.5, Int[], (J = jexp(-0.5, 1e5),)))
@@ -401,7 +434,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         nf = GF.face_solve(c, 2; cell_rule = :simpson, chain = ch, forced = Int[])
         @test all(iszero, nf.ks) && all(iszero, nf.z[end])
         k24, k4 = (GF.face_solve(c, 2; cell_rule = :simpson, chain = ch, forced = f).ks for f in ([2, 4], [4]))
-        # to the rounding of k = Phi - 1, about 1e-11 of the unit forcing (two eliminations differ as much)
+        # to the rounding of k = Phi - 1, about 1e-11 of the unit forcing
         @test maximum(abs, k24 .- (sol.ks .+ k4)) < 1e-9                               # measured 1.1e-11
         @test maximum(abs, k4 .- sol.ks) > 0.1 * maximum(abs, sol.ks)                 # the tide did move
         # the m = 2 line of a circular orbit heats degrees 2 to 10 (thermal_line, J_a = J(x) μ0): the solve is the sum
