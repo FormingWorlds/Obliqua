@@ -13,7 +13,7 @@
     face_spec_at(ω, p, o; nodes=nothing, viscous=())
 
 Face-node specification of the interior `p` at frequency ω > 0 on the node radii `nodes`, or on the grid spacing of
-`o.kw` (dr_min, dr_max) without them; `viscous`: radii of the auto fluid pieces solved as viscous fluid
+`o.kw` (`dr_min`, `dr_max`) without them; `viscous`: radii of the auto fluid pieces solved as viscous fluid
 (`column_pieces`). The melt density is `p.ρl` where `p` has one, else that of equal phase densities.
 """
 function face_spec_at(ω::Float64, p, o; nodes = nothing, viscous = ())
@@ -184,7 +184,7 @@ end
     grid_chains(axial, n_max; full=true) -> tuple
 
 Chains of degrees the grid is adapted for: degree 2 without rotation (`nothing`), and in a body rotating at `axial`
-[rad/s] also the degree-2 chains of m = 2 (both signs of the spin) and m = 0 up to degree min(n_max, GRID_NMAX).
+[rad/s] also the degree-2 chains of m = 2 (both signs of the spin) and m = 0 up to degree min(`n_max`, `GRID_NMAX`).
 """
 function grid_chains(axial::Real, n_max::Int; full::Bool = true)
     (axial == 0 || n_max < 2) && return (nothing,)
@@ -220,7 +220,7 @@ inviscid pieces are always nodes, and so are the zeros of N² inside them (`sing
 first call of an output folder runs three passes from a coarse grid (`coarse_start`), the first two without rotation;
 later calls one pass from the previous grid (the interior changes little between steps). The grid of the last pass is
 estimated again and refined while its error is above the tolerance, at most `GRID_CHECKS` times; the log gives the
-estimated error of the returned grid. The kink test of test_veitchii at `grid_tol` 1e-5 and the 22 single goals of
+estimated error of the returned grid. The kink test of `test_veitchii` at `grid_tol` 1e-5 and the 22 single goals of
 the mush test state from 1e-2 to 3e-12 rad/s need at most one. The bound keeps a grid whose estimate does not fall
 from growing without end: with the bulk modulus of its melt-rich layers set to 47 to 94 Pa (a compression scale
 K/(ρg) of 1 to 2 mm), the mush state at 1e-10 rad/s and `grid_tol` 1e-5 estimates 1.1e-5 to 5.3e-5 over 12 checks
