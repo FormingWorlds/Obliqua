@@ -62,6 +62,9 @@ gas_column(gp, σ, σL; law = :fixed_p, per_H = 20, x_top = 15.0, σ_Rr = 0.05σ
 
 reldiff(a, b) = abs(a - b) / abs(b)
 
+"""Physical state (U, Phi, X, Psi per degree) of the stored state z (U, Phi, D, Psi) at gas radius r of column c."""
+gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r, c.σ), ch, c.scales), z)
+
 @testset "veitchii gas" begin
 
     @testset "background: interpolant and hydrostatic radius" begin
@@ -131,7 +134,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         gpo = 4π * (G / sc.G0) * b.ρ / sc.ρ0 - 2 * (b.a / sc.g0) / (r / sc.R0)
         for (ch, ρp) in ((GF.Chain(2), 0.0), (GF.Chain(2), -3.7b.ρ / sc.ρ0),
                          (GF.rotating_chain(2, 2, 6; Ω = 0.4σ, full = true), -3.7b.ρ / sc.ρ0))
-            Ag = GF.node_matrix(mt, r, :inviscid, ωs, ch, sc; inertial_terms = true)
+            Ag = GF.gas_phys_parts(mt, r, ωs, ch, sc; inertial_terms = true).A
             Ad = from_dvars(ch, ρp, gpo)
             @test entrywise(Ad, Ag) < 1e-13 && all(iszero, Ad[iszero.(Ag)])          # measured 4e-16
             # without the mass of the gas in g' (its own background, -2g/r) the X row is off by 5e-8
@@ -141,7 +144,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         gpc, _ = gas_case(:smooth; cent = 1.9e-7)
         gcc = GF.GasColumn(gpc, x -> 0.0, 0.05σL, 0.0, :fixed_p, 15.0)
         mc = GF.gas_at(gcc, r, σ)
-        Ac = GF.node_matrix(mc, r, :inviscid, ωs, 2, sc; inertial_terms = true)
+        Ac = GF.gas_phys_parts(mc, r, ωs, GF.Chain(2), sc; inertial_terms = true).A
         Ar = GF.gas_parts(mc.base, r, ωs, GF.Chain(2), sc; inertial_terms = true).A
         D = Ac .- Ar
         @test D[3, 1] ≈ sc.R0 * mc.ρ * (-3 * 1.9e-7) * sc.Sd[1] / sc.Sd[3] rtol = 1e-12
@@ -195,7 +198,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         # difference within one level gap) and a' = ρ' a + ρ (-2GM / r^3 - c); both laws, one degree and a rotating
         # chain with the full Coriolis force (measured 1.3e-12, the error of the difference)
         function dvars_ref(mt, b, σ, ch, sc; poisson = false)
-            A = GF.node_matrix(mt, b.r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
+            A = GF.gas_phys_parts(mt, b.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
             f(t) = GF.gas_background(gp, t).ρ; δ = 2e-4; xx = b.x
             ρp = (-f(xx + 2δ) + 8f(xx + δ) - 8f(xx - δ) + f(xx - 2δ)) / (12δ) / b.H
             gpr = poisson ? 4π * G * b.ρ - 2 * b.a / b.r + b.δ : -2 * gp.GM / b.r^3 - gp.cent
@@ -226,10 +229,34 @@ reldiff(a, b) = abs(a - b) / abs(b)
             fs = GF.with_gas(stiff_interior(σ), gpe; σ_C = 0.1σLe, σ_R = 0.05σLe, σ_Rr = 0.05σLe, per_H = 5)
             sc = fs.scales; be = GF.gas_background(gpe, 2.0); mt = GF.gas_at_x(fs.gas, 2.0, σ)
             Ad = GF.gas_dparts(mt, be.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
-            Ay = GF.node_matrix(mt, be.r, :inviscid, σ / sc.ω0, ch, sc; inertial_terms = true)
+            Ay = GF.gas_phys_parts(mt, be.r, σ / sc.ω0, ch, sc; inertial_terms = true).A
             notD = [mod1(j, 4) != 3 for j in axes(Ad, 2)]
             @test maximum(abs, Ad) > 1e17 && maximum(abs, Ad[:, notD]) < 1e3
             @test maximum(abs, Ay[:, notD]) > 1e13
+        end
+    end
+
+    @testset "gas cells at low frequency" begin
+        # Earth-like gas under the heating J(x), σ_C = 0.1 σ_L: k_J at 20 nodes per H against 320, and its change when
+        # the gas nodes move by 1e-12 r. The buoyancy frame on (U, Phi, X, Psi) with the slope of each cell's quadratic
+        # was off by 4.2e-2 (1.2e-9 rad/s) and 0.97 (1e-12 rad/s), and moved by 9.2e-2 at 1e-12 rad/s; measured 7.4e-6
+        # and 2.0e-6 off, 2e-10 and 1.7e-9 moved.
+        gp, σL = gas_case(:earth)
+        J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        kJ(c) = GF.face_solve(c, 2; degrees = [2], forced = Int[], heating = (J = J,)).ks[1]
+        function moved(c)
+            fg = c.grid; N = length(fg.r); ig = findfirst(i -> c.pieces[fg.piece[i]].cls === :gas, 1:N)
+            xs = collect(range(0.0, 15.0, length = N - ig + 1)); r = copy(fg.r); mat = copy(c.mat)
+            for j in 2:length(xs)-1
+                b = GF.gas_background(gp, xs[j]); x = xs[j] + sin(1.7j + 2.3) * cos(0.9j - 1.1) * 1e-12 * b.r / b.H
+                r[ig+j-1] = GF.gas_radius(gp, x); mat[ig+j-1] = GF.gas_at_x(c.gas, x, c.σ)
+            end
+            return merge(c, (grid = GF.FaceGrid(r, fg.piece, fg.types, fg.link), mat = mat))
+        end
+        for σ in (1.2185e-9, 1e-12)
+            c20 = gas_column(gp, σ, σL; per_H = 20); k20 = kJ(c20)
+            @test reldiff(k20, kJ(gas_column(gp, σ, σL; per_H = 320))) < 1e-4
+            @test reldiff(kJ(moved(c20)), k20) < 1e-7
         end
     end
 
@@ -237,6 +264,8 @@ reldiff(a, b) = abs(a - b) / abs(b)
         # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g). The prototype's radius comes from
         # a trapezoidal sum over the levels; on the smooth column its k_g moves by 1.8e-4 between 2001 and 8001 levels
         # (a 5 cm shift of the top), so k_g is compared there at the remaining 3e-5. The ratio does not feel it (4e-9).
+        # The smooth profile is a C1 interpolant with knots 0.005 apart: the kinks of its density slope cost the cells
+        # up to 1.6e-7 of the ratio at 20 nodes per H (7e-10 with knots 0.0005 apart), so it is compared at 40 (2e-9).
         refs = ((:earth, 0.5, :fixed_p, 1.1214998693725384 - 0.39498202824630174im,
                  0.00017087429127737863 - 6.000159409514807e-5im, 1e-6),
                 (:earth, 1.5, :fixed_p, -0.5426937386106429 - 0.03804070457563437im,
@@ -251,7 +280,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
                  -6.293022959569239e-5 - 3.92611109953528e-6im, 3e-5))
         for (name, f, law, ratio, kg, tk) in refs
             gp, σL = gas_case(name)
-            c = gas_column(gp, f * σL, σL; law = law)
+            c = gas_column(gp, f * σL, σL; law = law, per_H = name === :smooth ? 40 : 20)
             s = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson))
             @test reldiff(s.ratio, ratio) < 1e-7
             @test reldiff(s.k_g, kg) < tk
@@ -292,7 +321,8 @@ reldiff(a, b) = abs(a - b) / abs(b)
             d(mt, X, r) = 0.5ω * imag(mt.Ks) * abs2(X / mt.Ks) * r^2
             function rad_cell(i)
                 rm = 0.5(fg.r[i] + fg.r[i+1])
-                Xm = Sd[3] * GF.cell_stage(GF.GasCell(), c, col.sol, i, col.sol.chain)[3]
+                ch = col.sol.chain
+                Xm = Sd[3] * gas_phys(c, rm, GF.cell_stage(GF.GasCell(), c, col.sol, i, ch), ch)[3]
                 return (fg.r[i+1] - fg.r[i]) / 6 * (d(c.mat[i], col.sol.y[3, i], fg.r[i]) +
                                                     4d(GF.gas_at(c.gas, rm, ω), Xm, rm) +
                                                     d(c.mat[i+1], col.sol.y[3, i+1], fg.r[i+1]))
@@ -468,7 +498,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
             sol = col.sol; fg = cf.grid; ω = cf.σ; Sd = cf.scales.Sd; ig = s.i_ground
             function d(r, z)
                 x = GF.gas_x(gp, r); mt = GF.gas_at_x(cf.gas, x, ω); sj = mt.SJ * hh.J(x)
-                return 0.5ω * imag(mt.Ks) * abs2((Sd[3] * z[3] + sj) / mt.Ks) * r^2
+                return 0.5ω * imag(mt.Ks) * abs2((Sd[3] * gas_phys(cf, r, z, sol.chain)[3] + sj) / mt.Ks) * r^2
             end
             quad = sum((fg.r[i+1] - fg.r[i]) / 6 * (d(fg.r[i], sol.z[i]) + d(fg.r[i+1], sol.z[i+1]) +
                        4d(0.5(fg.r[i] + fg.r[i+1]), GF.cell_stage(GF.GasCell(), cf, sol, i, sol.chain)))
@@ -582,7 +612,7 @@ reldiff(a, b) = abs(a - b) / abs(b)
         # radiative damping against its quadrature Σ_l (σ/2) Im K |χ_l|^2 r^2 over the degrees of the chain
         sol = col.sol; fg = c.grid; Sd = c.scales.Sd; ig = GF.gas_surface(c, sol).i_ground
         function damp(r, z)
-            x = GF.gas_x(gp, r); mt = GF.gas_at_x(c.gas, x, σ); d = 0.0
+            x = GF.gas_x(gp, r); mt = GF.gas_at_x(c.gas, x, σ); d = 0.0; z = gas_phys(c, r, z, sol.chain)
             for (k, h) in enumerate(sol.heating)
                 o = 4(k - 1); sj = h === nothing ? 0.0 : mt.SJ * h.J(x)
                 d += abs2((Sd[3] * z[o+3] + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks)

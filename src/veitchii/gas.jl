@@ -4,9 +4,10 @@
 # The gas is the inviscid class with the gas law of radiative relaxation (Newtonian cooling at rate σ_C):
 #     δp = -K_eff ∇·u - S_U U,   K_eff = Γ1 p0 (iσ + σ_C) / (iσ + D σ_C),
 # with D = Γ1 (1 - ∇) and S_U = 0 when the temperature relaxes at fixed pressure (`law = :fixed_p`), and D = Γ1,
-# S_U = Γ1 p0 σ_C (dlnT/dr) / (iσ + Γ1 σ_C) when the Eulerian temperature relaxes (`:eulerian`). Its nodes keep
-# (U, Phi, X, Psi) per degree, nodes of type :inviscid in a piece of class :gas; unlike the inviscid class they store X
-# itself, not the dynamic pressure, and their cells use the buoyancy frame (below), not the inviscid slaving.
+# S_U = Γ1 p0 σ_C (dlnT/dr) / (iσ + Γ1 σ_C) when the Eulerian temperature relaxes (`:eulerian`). Its nodes are nodes
+# of type :inviscid in a piece of class :gas and store (U, Phi, D, Psi) per degree, as the inviscid class does; their
+# matrix (`gas_dparts`) carries the density slope of the profile and its buoyancy without cancellation. The cells are
+# Hermite-Simpson cells in (U, Phi, D, Psi~) for every cell rule, not the inviscid slaving.
 # The background is the gas's own hydrostatic profile in x = ln(p_s / p) (`GasProfile`), under the net gravity
 # a(r) = GM / r^2 - c r of the mass below the gas and a mean centrifugal term (AGNI's net acceleration). The gas's
 # own mass enters only through the perturbed potential. With c > 0 the radial momentum row gains ρ δ U, δ = a' + 2a/r.
@@ -252,12 +253,13 @@ end
 gas_at(gc::GasColumn, r::Real, σ::Real) = gas_at_x(gc, gas_x(gc.profile, r), σ)
 
 """
-    inviscid_parts(mt::GasAt, r, ωs, ch, sc; inertial_terms) -> (A, E)
+    gas_phys_parts(mt::GasAt, r, ωs, ch, sc; inertial_terms) -> (A, E)
 
-`inviscid_parts` of the inviscid material with K_eff, plus S_U / K_eff in the U row and ρ δ in the X row of every
-spheroidal block (the tangential map E is that of the inviscid material).
+Motion matrix of a gas point on its physical state (U, Phi, X, Psi) per spheroidal degree: `gas_parts` of the inviscid
+material with K_eff, plus S_U / K_eff in the U row and ρ δ in the X row of every spheroidal block (the tangential map
+E is that of the inviscid material). The top rows use it (`gas_local_block`, `gas_local_chain`).
 """
-function inviscid_parts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
+function gas_phys_parts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
     P = gas_parts(mt.base, r, ωs, ch, sc; inertial_terms = inertial_terms)
     Sd = sc.Sd
     for b in 1:nblocks(ch)
@@ -266,19 +268,6 @@ function inviscid_parts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; in
         P.A[o+3, o+1] += sc.R0 * mt.ρ * mt.δ * Sd[1] / Sd[3]
     end
     return P
-end
-
-node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc::Scales; inertial_terms::Bool) =
-    inviscid_parts(mt, r, ωs, Chain(n), sc; inertial_terms = inertial_terms).A
-node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool, work = nothing,
-            scratch = nothing) =
-    inviscid_parts(mt, r, ωs, ch, sc; inertial_terms = inertial_terms).A
-function node_matrix!(X::AbstractMatrix, mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales;
-                      inertial_terms::Bool, scratch = nothing)
-    A = node_matrix(mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms)
-    M = size(A, 1)
-    X[1:M, 1:M] .= A
-    return X
 end
 
 """
@@ -290,8 +279,8 @@ Motion matrix A of a gas point in the cell variables of the inviscid class, (U, 
 from (U, Phi, D, Psi) to the tangential motion. It is `inviscid_parts!` of the inviscid material with K_eff, with
 S_U / K_eff in the U row and the buoyancy written from Q_b (`gas_buoyancy`), so that no entry is a difference of
 large terms: Q_b (g U - Phi) + ρ S_U / K_eff Phi in the D row, 4πG Q_b U in the Psi~ row. The D row also takes
--4πGρ² U: the node matrix on (U, Phi, X, Psi) assumes g' = 4πGρ - 2g/r + δ, while a(r) leaves out the mass of
-the gas. `gas_dparts!` writes into the scratch `S` (`InviscidScratch`).
+-4πGρ² U: the matrix on (U, Phi, X, Psi) (`gas_phys_parts`) assumes g' = 4πGρ - 2g/r + δ, while a(r) leaves out
+the mass of the gas. `gas_dparts!` writes into the scratch `S` (`InviscidScratch`).
 """
 gas_dparts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool) =
     gas_dparts!(InviscidScratch(ch; cells = false), mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
@@ -312,10 +301,27 @@ function gas_dparts!(S::InviscidScratch, mt::GasAt, r::Real, ωs::Real, ch::Chai
     return P
 end
 
-# the inviscid scratch is not used for a gas node; it stores its physical state (no change of variables, `vars.jl`)
+# a gas point as an inviscid node: its matrix and tangential map in the D variables (`gas_dparts`), the coefficients
+# of its change of variables (`vars.jl`), and no added slope (its matrix carries the profile's)
+inviscid_parts(mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool) =
+    gas_dparts(mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
 inviscid_parts!(S::InviscidScratch, mt::GasAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool) =
-    inviscid_parts(mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
-point_vars(cls::Symbol, mt::GasAt, ch, sc) = NOVARS
+    gas_dparts!(S, mt, r, ωs, ch, sc; inertial_terms = inertial_terms)
+inviscid_coeffs(mt::GasAt, sc::Scales) = inviscid_coeffs(mt.base, sc)
+add_density_slope!(A::AbstractMatrix, ρp::Real, mt::GasAt, ch::Chain, sc::Scales) = A
+node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, n::Int, sc::Scales; inertial_terms::Bool) =
+    gas_dparts(mt, r, ωs, Chain(n), sc; inertial_terms = inertial_terms).A
+node_matrix(mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool, work = nothing,
+            scratch = nothing) =
+    scratch === nothing ? gas_dparts(mt, r, ωs, ch, sc; inertial_terms = inertial_terms).A :
+    copy(gas_dparts!(scratch, mt, r, ωs, ch, sc; inertial_terms = inertial_terms).A)
+function node_matrix!(X::AbstractMatrix, mt::GasAt, r::Real, cls::Symbol, ωs::Real, ch::Chain, sc::Scales;
+                      inertial_terms::Bool, scratch = nothing)
+    A = node_matrix(mt, r, cls, ωs, ch, sc; inertial_terms = inertial_terms, scratch = scratch)
+    M = size(A, 1)
+    X[1:M, 1:M] .= A
+    return X
+end
 
 # node i in a gas piece (excluded from the inviscid slaving and its runs)
 gas_node(fs, i::Int) = has_gas(fs) && fs.pieces[fs.grid.piece[i]].cls === :gas
@@ -325,7 +331,7 @@ gas_node(fs, i::Int) = has_gas(fs) && fs.pieces[fs.grid.piece[i]].cls === :gas
 
 Motion matrix A (4K x 4K) of an inviscid node on its physical state (U, Phi, X, Psi) per spheroidal degree, and the map
 E from that state to the tangential motion: the Schur complement of the fluid chain matrix at μ = 0 on its algebraic
-rows (the V and W rows of that matrix hold 1/μ and are not used). The gas builds on it (`inviscid_parts(::GasAt)`).
+rows (the V and W rows of that matrix hold 1/μ and are not used). The gas builds on it (`gas_phys_parts`).
 """
 function gas_parts(mt::MaterialAt, r::Real, ωs::Real, ch::Chain, sc::Scales; inertial_terms::Bool)
     (inertial_terms || mt.σR > 0) ||
@@ -348,77 +354,6 @@ function gas_parts(mt::MaterialAt, r::Real, ωs::Real, ch::Chain, sc::Scales; in
     return (A = A, E = E)
 end
 
-# energy flux into the sphere through gas node i (W per |U_T|^2, as `inviscid_flux`):
-# (σ/2) r^2 Σ Im[X conj(U) + conj(Φ) Ψ / (4πG)] over the spheroidal degrees
-function gas_flux(fs, sol, i::Int, ch::Chain)
-    Sd = fs.scales.Sd; z = sol.z[i]; F = 0.0
-    for b in 1:nblocks(ch)
-        o = 4(b - 1)
-        U, Φ, X, Ψ = Sd[1] * z[o+1], Sd[5] * z[o+2], Sd[3] * z[o+3], Sd[6] * z[o+4]
-        F += imag(X * conj(U) + conj(Φ) * Ψ / (4π * G))
-    end
-    return 0.5 * fs.σ * fs.grid.r[i]^2 * F
-end
-
-# ---- buoyancy frame of the gas cells
-#
-# At low frequency the eliminated V is of order 1 / (σ (σ + i σ_R)) and enters the U, X and Psi rows with the
-# coefficients n(n+1)/r (1, ρg, -4πGρ) (non-dimensional), a large, nearly nilpotent part of the node matrix that plain
-# Hermite-Simpson cells would have to resolve. The cells are written in the frame
-#     X~ = X - a U,   Psi~ = Psi - c U,   a = ρ g,   c = -4πGρ   (y = T z, z = (U, Phi, X~, Psi~) per degree)
-# where A_t = T^-1 A T - T' holds the large part in the U row alone; an exact change of variables for any density
-# profile, the density gradient entering through T'. Node states stay (U, Phi, X, Psi).
-
-# frame (a, c, a', c') at the nodes and the midpoint of the cell ra -> rb: profile values (`frame_values`), and the
-# derivatives (in x = r / R0) of the quadratic through them
-function cell_frames(m, P, ra::Real, rb::Real, sc::Scales)
-    h = (rb - ra) / sc.R0
-    va, vm, vb = frame_values(m, P, ra, sc), frame_values(m, P, 0.5 * (ra + rb), sc), frame_values(m, P, rb, sc)
-    da = cell_derivs(va[1], vm[1], vb[1], h); dc = cell_derivs(va[2], vm[2], vb[2], h)
-    return (va..., da[1], dc[1]), (vm..., da[2], dc[2]), (vb..., da[3], dc[3])
-end
-
-# slot indices (U, X, Psi) of every block of an inviscid node of chain ch
-frame_slots(ch::Chain) = [(o + 1, o + 3, o + 4) for o in block_layout(:inviscid, ch).offs]
-
-# A_t = T^-1 A T - T' in place (A: node matrix at the point of the frame f = (a, c, a', c'))
-function frame_matrix!(A::AbstractMatrix, f, ch::Chain)
-    a, c, ap, cp = f
-    for (u, x, p) in frame_slots(ch)
-        @views A[:, u] .+= a .* A[:, x] .+ c .* A[:, p]          # A T
-    end
-    for (u, x, p) in frame_slots(ch)
-        @views A[x, :] .-= a .* A[u, :]                         # T^-1 (A T)
-        @views A[p, :] .-= c .* A[u, :]
-        A[x, u] -= ap; A[p, u] -= cp                            # - T' (T^-1 T' = T')
-    end
-    return A
-end
-
-# rows R acting on frame states z = T^-1 y, rewritten to act on node states y: R T^-1 in place
-function frame_rows!(R::AbstractMatrix, f, ch::Chain)
-    a, c = f[1], f[2]
-    for (u, x, p) in frame_slots(ch)
-        @views R[:, u] .-= a .* R[:, x] .+ c .* R[:, p]
-    end
-    return R
-end
-
-# node state y from the frame state z (y = T z), and back (z = T^-1 y)
-function frame_to_node(z::AbstractVector, f, ch::Chain)
-    y = copy(z)
-    for (u, x, p) in frame_slots(ch)
-        y[x] += f[1] * z[u]; y[p] += f[2] * z[u]
-    end
-    return y
-end
-function node_to_frame(y::AbstractVector, f, ch::Chain)
-    z = copy(y)
-    for (u, x, p) in frame_slots(ch)
-        z[x] -= f[1] * y[u]; z[p] -= f[2] * y[u]
-    end
-    return z
-end
 
 # ---- the gas piece of a column
 
@@ -430,7 +365,7 @@ has_gas(fs) = haskey(fs, :gas)
 The column `fs` (face_spec) with a gas piece on top: profile `gp` (its ground radius is the top of `fs`), cooling
 rate σ_C [s^-1] (a number or a function of x), drag rates on the tangential (σ_R) and the radial (σ_Rr) motion
 [s^-1], relaxation `law`, top at x_top scale heights and `per_H` nodes per unit x. The gas cells are
-Hermite-Simpson cells in the buoyancy frame for every cell rule.
+Hermite-Simpson cells in (U, Phi, D, Psi~) for every cell rule.
 """
 function with_gas(fs, gp::GasProfile; σ_C = 0.0, σ_R::Real = 0.0, σ_Rr::Real = 0.0, law::Symbol = :fixed_p,
                   x_top::Real = 15.0, per_H::Real = 20)
@@ -459,36 +394,30 @@ top_forcing(fs, l::Int) = has_gas(fs) ? (fs.grid.r[end] / fs.gas.profile.R)^l : 
 love_scale(fs, l::Int) = has_gas(fs) ? (fs.grid.r[end] / fs.gas.profile.R)^(l + 1) : 1
 love_radius(fs) = has_gas(fs) ? fs.gas.profile.R : fs.grid.r[end]
 
-# buoyancy frame coefficients of the gas (inviscid.jl), with the net gravity
-function frame_values(gc::GasColumn, P, r::Real, sc::Scales)
-    b = gas_background(gc.profile, gas_x(gc.profile, r))
-    return b.ρ * b.a / (sc.ρ0 * sc.g0), -4π * (G / sc.G0) * b.ρ / sc.ρ0
-end
-
-# frames of the nodes and the midpoint of gas cell i, its midpoint matrix in the frame and its width h (in r / R0)
+# material and D-form matrix of the midpoint of gas cell i, and its width h (in r / R0)
 function gas_cell_mid(fs, i::Int, ch::Chain)
-    fg = fs.grid; sc = fs.scales; gc = fs.gas
-    ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb)
-    fa, fm, fb = cell_frames(gc, fs.pieces[fg.piece[i+1]], ra, rb, sc)
-    Am = frame_matrix!(node_matrix(gas_at(gc, rm, fs.σ), rm, :inviscid, fs.σ / sc.ω0, ch, sc;
-                                   inertial_terms = fs.inertial_terms), fm, ch)
-    return fa, fm, fb, Am, (rb - ra) / sc.R0
+    fg = fs.grid; sc = fs.scales
+    rm = 0.5 * (fg.r[i] + fg.r[i+1]); mtm = gas_at(fs.gas, rm, fs.σ)
+    Am = gas_dparts(mtm, rm, fs.σ / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).A
+    return mtm, Am, (fg.r[i+1] - fg.r[i]) / sc.R0
 end
 
 """
     gas_cell_rows(fs, A, i, ch) -> (Cu, Du, Cl, Dl)
 
-Hermite-Simpson rows of gas cell i -> i+1, condensed in the buoyancy frame of the gas (as `inviscid_cell_rows`).
+Hermite-Simpson rows of gas cell i -> i+1 on the stored node states (U, Phi, D, Psi): condensed (`simpson_rows`) from
+the D-form matrices of the two nodes (A[i], A[i+1]) and the midpoint, which carry the slope of the profile, and mapped
+from the cell variables (U, Phi, D, Psi~) to the stored states (as `inviscid_cell_rows`).
 """
 function gas_cell_rows(fs, A::Vector, i::Int, ch::Chain)
-    fa, fm, fb, Am, h = gas_cell_mid(fs, i, ch)
-    Aa = frame_matrix!(Matrix(A[i]), fa, ch); Ab = frame_matrix!(Matrix(A[i+1]), fb, ch)
-    Cu, Du, Cl, Dl = simpson_rows(Aa, Am, Ab, h, block_layout(:inviscid, ch).upper, similar(Aa), similar(Aa))
-    frame_rows!(Cu, fa, ch); frame_rows!(Cl, fa, ch); frame_rows!(Du, fb, ch); frame_rows!(Dl, fb, ch)
+    _, Am, h = gas_cell_mid(fs, i, ch)
+    Cu, Du, Cl, Dl = simpson_rows(A[i], Am, A[i+1], h, block_layout(:inviscid, ch).upper, similar(Am), similar(Am))
+    va, vb = point_vars(:inviscid, fs.mat[i], ch, fs.scales), point_vars(:inviscid, fs.mat[i+1], ch, fs.scales)
+    cell_rows!(va, Cu); cell_rows!(va, Cl); cell_rows!(vb, Du); cell_rows!(vb, Dl)
     return Cu, Du, Cl, Dl
 end
 
-"Gas cell: Hermite-Simpson in the buoyancy frame of the gas (gas.jl)."
+"Gas cell: Hermite-Simpson in the cell variables (U, Phi, D, Psi~) of the gas (gas.jl)."
 struct GasCell <: GapCell end
 
 cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
@@ -497,14 +426,14 @@ cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, 
 """
     gas_cell_heating(fs, sol, i, n, ω) -> 4-vector
 
-Dissipation of gas cell i: the energy flux through its faces (`gas_flux`), split into drag (Simpson's rule on
+Dissipation of gas cell i: the energy flux through its faces (`inviscid_flux`), split into drag (Simpson's rule on
 the tangential and radial motion, the midpoint from the cell's stage value) and the rest, radiative damping, in the
 bulk channel; under thermal forcing the work of the heating on the motion (`gas_cell_work`) is added back to it.
 """
 function gas_cell_heating(fs, sol, i::Int, n, ω::Real)
     ch = as_chain(n); K = nblocks(ch); sc = fs.scales; Sd = sc.Sd
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
-    total = gas_flux(fs, sol, i + 1, ch) - gas_flux(fs, sol, i, ch)
+    total = inviscid_flux(fs, sol, i + 1, ch) - inviscid_flux(fs, sol, i, ch)
     heat = get(sol, :heating, nothing)
     drag_on = fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0
     zm = (heat !== nothing || drag_on) ? cell_stage(GasCell(), fs, sol, i, ch) : nothing
@@ -523,24 +452,24 @@ function gas_cell_heating(fs, sol, i::Int, n, ω::Real)
     return [0.0, total - drag, 0.0, drag]
 end
 
-# Hermite-Simpson stage value of gas cell i, formed in the buoyancy frame, as a node state (non-dimensional); with the
-# heating sources of the solution `sol.heating`
-function cell_stage(::GasCell, fs, sol, i::Int, ch)
-    fg = fs.grid; sc = fs.scales; gc = fs.gas
-    P = fs.pieces[fg.piece[i+1]]
+# Hermite-Simpson stage value of gas cell i, formed in the cell variables, as a stored state (U, Phi, D, Psi,
+# non-dimensional); with the heating sources of the solution `sol.heating`
+function cell_stage(::GasCell, fs, sol, i::Int, ch; scratch = nothing)
+    fg = fs.grid; sc = fs.scales
     ωs = fs.σ / sc.ω0; kw = (inertial_terms = fs.inertial_terms,)
     ra, rb = fg.r[i], fg.r[i+1]; h = (rb - ra) / sc.R0
-    fa, fm, fb = cell_frames(gc, P, ra, rb, sc)
-    Aa = frame_matrix!(node_matrix(fs.mat[i], ra, :inviscid, ωs, ch, sc; kw...), fa, ch)
-    Ab = frame_matrix!(node_matrix(fs.mat[i+1], rb, :inviscid, ωs, ch, sc; kw...), fb, ch)
-    za = node_to_frame(sol.z[i], fa, ch); zb = node_to_frame(sol.z[i+1], fb, ch)
-    zm = 0.5 .* (za .+ zb) .+ (h / 8) .* (Aa * za .- Ab * zb)
+    mtm = gas_at(fs.gas, 0.5 * (ra + rb), fs.σ)
+    Aa = node_matrix(fs.mat[i], ra, :inviscid, ωs, ch, sc; kw...)
+    Ab = node_matrix(fs.mat[i+1], rb, :inviscid, ωs, ch, sc; kw...)
+    wa = tocell(point_vars(:inviscid, fs.mat[i], ch, sc), sol.z[i])
+    wb = tocell(point_vars(:inviscid, fs.mat[i+1], ch, sc), sol.z[i+1])
+    wm = 0.5 .* (wa .+ wb) .+ (h / 8) .* (Aa * wa .- Ab * wb)
     heat = get(sol, :heating, nothing)
     if heat !== nothing
-        M = length(zm)
-        zm .+= (h / 8) .* (gas_frame_source(fs, heat, ra, fa, ch, M) .- gas_frame_source(fs, heat, rb, fb, ch, M))
+        M = length(wm)
+        wm .+= (h / 8) .* (gas_cell_source(fs, heat, ra, ch, M) .- gas_cell_source(fs, heat, rb, ch, M))
     end
-    return frame_to_node(zm, fm, ch)
+    return tostored(point_vars(:inviscid, mtm, ch, sc), wm)
 end
 
 # ---- thermal forcing
@@ -566,16 +495,17 @@ function gas_heating(heating, ch::Chain, n::Int)
 end
 
 # heating source of every spheroidal block at gas radius r: S_J J / K in the U row (d/d(r / R0), non-dimensional),
-# taken to the frame f (the X and Psi rows of T^-1 f); a vector of M entries
-function gas_frame_source(fs, heat, r::Real, f, ch::Chain, M::Int)
+# in the cell variables, where D = a U - ρ Phi - X and Psi~ = Psi + c U take a and c times it; M entries
+function gas_cell_source(fs, heat, r::Real, ch::Chain, M::Int)
     gc = fs.gas; sc = fs.scales
     x = gas_x(gc.profile, r); mt = gas_at_x(gc, x, fs.σ)
+    _, a, c = inviscid_coeffs(mt, sc)
     s = zeros(ComplexF64, M)
-    for (b, (u, xs, p)) in enumerate(frame_slots(ch))
+    for b in 1:nblocks(ch)
         h = heat[b]
         (h === nothing || h.J === nothing) && continue
         v = sc.R0 * mt.SJ * h.J(x) / (mt.Ks * sc.Sd[1])
-        s[u] = v; s[xs] = -f[1] * v; s[p] = -f[2] * v
+        s[4b-3] = v; s[4b-1] = a * v; s[4b] = c * v
     end
     return s
 end
@@ -584,8 +514,8 @@ end
     gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl) -> (su, sl)
 
 Gap right-hand sides of the sweep under thermal forcing `heat` (`gas_heating`), zero outside the gas: in a gas cell
-the Hermite-Simpson sum of the heating source, -(h/6 (s_a + s_b) + 2h/3 s_m + h^2/12 A_m (s_a - s_b)) in the cell's
-frame (rows C z_a + D z_b = -s); on the ground link the lift of the gas [U] by the absorbed flux Q_s.
+the Hermite-Simpson sum of the heating source, -(h/6 (s_a + s_b) + 2h/3 s_m + h^2/12 A_m (s_a - s_b)) in the cell
+variables (rows C w_a + D w_b = -s); on the ground link the lift of the gas [U] by the absorbed flux Q_s.
 """
 function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl)
     fg = fs.grid; N = length(fg.r)
@@ -597,10 +527,10 @@ function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl)
             gas_jump_rhs!(su[i], sl[i], fs, ch, heat, i, Cu[i], Du[i], Cl[i], Dl[i])
             continue
         end
-        fa, fm, fb, Am, h = gas_cell_mid(fs, i, ch)
+        _, Am, h = gas_cell_mid(fs, i, ch)
         M = size(Am, 1); ra, rb = fg.r[i], fg.r[i+1]
-        sa = gas_frame_source(fs, heat, ra, fa, ch, M); sb = gas_frame_source(fs, heat, rb, fb, ch, M)
-        sm = gas_frame_source(fs, heat, 0.5 * (ra + rb), fm, ch, M)
+        sa = gas_cell_source(fs, heat, ra, ch, M); sb = gas_cell_source(fs, heat, rb, ch, M)
+        sm = gas_cell_source(fs, heat, 0.5 * (ra + rb), ch, M)
         s = (h / 6) .* (sa .+ sb) .+ (2h / 3) .* sm .+ (h^2 / 12) .* (Am * (sa .- sb))
         isup = falses(M); isup[up] .= true
         su[i] .= .-s[isup]; sl[i] .= .-s[.!isup]
@@ -628,15 +558,17 @@ function gas_jump_rhs!(su, sl, fs, ch::Chain, heat, i::Int, Cu, Du, Cl, Dl)
     return nothing
 end
 
-# work of the heating on the motion per unit radius at gas radius r, state z: (σ/2) r^2 Σ Im[S_J J conj(∇·u)]
+# work of the heating on the motion per unit radius at gas radius r, stored state z (X = a U - ρ Phi - D):
+# (σ/2) r^2 Σ Im[S_J J conj(∇·u)]
 function gas_work_density(fs, heat, r::Real, z)
     gc = fs.gas; Sd = fs.scales.Sd
     x = gas_x(gc.profile, r); mt = gas_at_x(gc, x, fs.σ)
+    ρ, a, _ = inviscid_coeffs(mt, fs.scales)
     w = 0.0
     for (b, h) in enumerate(heat)
         (h === nothing || h.J === nothing) && continue
         o = 4(b - 1); sj = mt.SJ * h.J(x)
-        χ = (Sd[3] * z[o+3] + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks
+        χ = (Sd[3] * (a * z[o+1] - ρ * z[o+2] - z[o+3]) + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks
         w += imag(sj * conj(χ))
     end
     return 0.5 * fs.σ * r^2 * w
@@ -678,7 +610,7 @@ end
 function gas_matrix_phys(gc::GasColumn, r::Real, σ::Real, l::Int, sc::Scales, inertial_terms::Bool;
                          extra_cooling::Real = 0.0)
     mt = gas_at_x(gc, gas_x(gc.profile, r), σ; extra_cooling = extra_cooling)
-    A = node_matrix(mt, r, :inviscid, σ / sc.ω0, l, sc; inertial_terms = inertial_terms)
+    A = gas_phys_parts(mt, r, σ / sc.ω0, Chain(l), sc; inertial_terms = inertial_terms).A
     S = sc.Sd[[1, 5, 3, 6]]
     return A .* S ./ transpose(S) ./ sc.R0
 end
@@ -740,7 +672,7 @@ function gas_local_chain(gc::GasColumn, r::Real, σ::Real, ch::Chain, sc::Scales
     b = gas_background(gc.profile, gas_x(gc.profile, r))
     mt = gas_at_x(gc, b.x, σ; extra_cooling = extra_cooling)
     K = nblocks(ch); S = repeat(sc.Sd[[1, 5, 3, 6]], K)
-    A = inviscid_parts(mt, r, σ / sc.ω0, ch, sc; inertial_terms = inertial_terms).A .* S ./ transpose(S) ./ sc.R0
+    A = gas_phys_parts(mt, r, σ / sc.ω0, ch, sc; inertial_terms = inertial_terms).A .* S ./ transpose(S) ./ sc.R0
     iU, iΦ, iX, iΨ = 1:4:4K, 2:4:4K, 3:4:4K, 4:4:4K
     u, ξ = 1:2:2K, 2:2:2K
     H, p0 = b.H, b.p0

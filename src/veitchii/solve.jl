@@ -270,7 +270,7 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto, heat = nothing)
         Btop, btop = gas_top_rows_chain(fs, ch, heat)
         check_arg(size(Btop, 2) == MN * nblocks(ch), "face_boundary_rows: gas top node is not inviscid")
     end
-    # rows on the stored states of the end nodes (an inviscid node stores D in the slot of X; a gas node its own state)
+    # rows on the stored states of the end nodes (an inviscid node, gas nodes included, stores D in the slot of X)
     v1, vN = point_vars(t[1], fs.mat[1], ch, sc), point_vars(t[N], fs.mat[N], ch, sc)
     v1.nb > 0 && (B1 = stored_rows!(v1, copy(B1)))
     vN.nb > 0 && (Btop = stored_rows!(vN, copy(Btop)))
