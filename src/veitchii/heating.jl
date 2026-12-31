@@ -236,8 +236,8 @@ material a seed continues): exact where one modulus is lossy, as in the solid se
 """
 function sphere_heating(fs, sol, ch, ω::Real, E1)
     out = zeros(4)
+    lossy_sphere(fs) || return out
     lμ, lκ = !iszero(imag(fs.μ_core)), !iszero(imag(fs.κ_core))
-    (fs.core == "liquid" || !(lμ || lκ)) && return out
     F = 0.0
     for (b, l) in enumerate(ch.degrees)
         y = view(sol.ys[b], :, 1)
@@ -251,6 +251,10 @@ function sphere_heating(fs, sol, ch, ω::Real, E1)
     s > 0 ? (out .= F .* w ./ s) : (out[lμ ? 1 : 2] = F)
     return out
 end
+
+# whether the sphere below the first node dissipates (`sphere_heating` counts it; the first cell then starts at the
+# flux into it)
+lossy_sphere(fs) = fs.core != "liquid" && (!iszero(imag(fs.μ_core)) || !iszero(imag(fs.κ_core)))
 
 """
     midpoint_cell_heating(fs, sol, i, ch, ω) -> 4 channels
@@ -305,7 +309,8 @@ end
     face_solve_column(fs; n=2, cell_rule=:slaved, kwargs...) -> NamedTuple
 
 One frequency of the face-node column: `face_solve` (keyword arguments passed on, `degrees` and `forced` included),
-heating and energy closure (P_total over the tidal work of every forced degree).
+heating and energy closure (P_total over the tidal work of every forced degree). A column without dissipation
+(`lossless`: Im k zero to rounding) has closure 1 and is passive.
 """
 function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :slaved, core_route::Symbol = :auto,
                            layer_tol::Real = 1e-12, kwargs...)
@@ -313,8 +318,9 @@ function face_solve_column(fs; n::Int = 2, cell_rule::Symbol = :slaved, core_rou
     h = face_heating(fs, sol, sol.chain; layer_tol = layer_tol)
     ch = sol.chain
     P_tide = sum(tidal_work(sol.ks[b], l, sol.r_top, fs.σ) for (b, l) in enumerate(ch.degrees) if l in ch.forced)
-    return (k = sol.k, h = sol.h, sol = sol, heating = h, P_tide = P_tide, closure = h.P_total / P_tide,
-            passive = sign(fs.σ) * imag(sol.k) <= 0)
+    nl = lossless(sol)
+    return (k = sol.k, h = sol.h, sol = sol, heating = h, P_tide = P_tide, closure = nl ? 1.0 : h.P_total / P_tide,
+            passive = nl || sign(fs.σ) * imag(sol.k) <= 0)
 end
 
 """

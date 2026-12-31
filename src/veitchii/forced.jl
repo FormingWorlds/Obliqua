@@ -65,7 +65,7 @@ chain) where `relaxes_static(o)`, else the face solve at `STATIC_SIGMA` (1e-18 r
 that k is continuous there.
 """
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
-    static = σ < STATIC_SIGMA
+    static = abs(σ) < STATIC_SIGMA
     ω = static ? STATIC_SIGMA : σ
     # auto fluid pieces: the form of the nearest goal frequency of the grid, checked below where it is algebraic
     vis0 = static ? Float64[] : response_form(String(o.outpath), ω)

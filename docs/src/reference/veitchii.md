@@ -376,7 +376,8 @@ On four snapshots of the Earth-Moon run of van Dijk et al. (2026) (fluid, thin o
 3.8 to 4.0 s per call. The run itself used `n_sub = 10`, a staircase interpolated between the layers, which changes Im
 k2 by up to 1.7e-2 against `n_sub = 1`.
 
-The first call in a Julia session includes about 45 s of compilation.
+The first call in a Julia session compiles the solver: the first `run_tides` call of a fresh process took about 150 s
+here, against milliseconds to about a second per solve afterwards.
 
 ### Stability devices
 
@@ -463,7 +464,8 @@ from 1e-9 rad/s down (60 to 2000 times closer), where the flux of a slaved node 
   With rotation, the m = 0 chain of the molten state closes its energy within 5.3e-5 from 1e-14 to 8e-12 rad/s on
   these grids.
 - The equilibrium tide needs a column without shear modulus at σ = 0 over a liquid core or a seed (see Static response).
-- A seed sphere leaves out the Coriolis force and the dissipation inside it (see [Seed sphere](@ref)).
+- A seed sphere leaves out the Coriolis force inside it; its dissipation is the work through r0
+  (see [Seed sphere](@ref)).
 - By default only the mush and inviscid runs are slaved. Fluid and solid runs can be slaved as well (`slave_classes`,
   see `slaved_gap_rows`), on stretches that split where a node or cell does not converge. From the coarse start of
   `column_grid` the mush test state at 1e-16 rad/s takes 525 nodes at `grid_tol` 1e-3 either way (Im k within 9.3e-5 of

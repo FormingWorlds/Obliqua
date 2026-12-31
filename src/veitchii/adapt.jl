@@ -268,6 +268,10 @@ function nodes_grid(pieces::Vector{ColumnPiece}, radii::AbstractVector{<:Real}; 
     return grid_from_nodes(pieces, xs)
 end
 
+# Im k below this share of |k| is rounding: the column has no dissipation, so no Im k or heating to adapt to
+const LOSSLESS = 1e-13
+lossless(e) = abs(imag(e.k)) <= LOSSLESS * abs(e.k)
+
 """
     target_sizes(est; tol, p=4, hmin=10.0, hmax=Inf, goal=(:k, :imk, :heat)) -> Vector{NTuple{3,Float64}}
 
@@ -277,7 +281,8 @@ is replaced by n_c cells of equal size, n_c = (Λ η_c / w_c)^(1/(p+1)), with Λ
 equals `tol` (equal error per unit cost, cells of order p); each goal meets `tol` on its own and a cell
 takes the smallest size of the goals, bounded by `hmin` and `hmax`. Goal `:layers` (needs the interior layer edges
 `edges`, which should be nodes) holds the heating of every interior layer to `layer_tol` of its own value (of
-`layer_floor` times the total for weaker layers), the cells of a layer sharing that tolerance.
+`layer_floor` times the total for weaker layers), the cells of a layer sharing that tolerance. A column without
+dissipation (`lossless`) has no Im k or heating to hold: only `:k` sets its sizes.
 """
 function target_sizes(est; tol::Real, p::Real = 4, hmin::Real = 10.0, hmax::Real = Inf, goal = (:k, :imk, :heat),
                       edges = nothing, layer_floor::Real = 1e-3, layer_tol::Real = tol)
@@ -302,6 +307,7 @@ function target_sizes(est; tol::Real, p::Real = 4, hmin::Real = 10.0, hmax::Real
         end
     end
     for gl in goals
+        gl !== :k && lossless(est) && continue
         if gl === :layers
             # every interior layer to `layer_tol` of its own heating (layers below `layer_floor` of the total: of
             # layer_floor times the total), the cells of a layer sharing its tolerance
@@ -357,12 +363,14 @@ end
 
 Largest estimated relative error of the goals over the estimates `ests` (`face_error_estimate` on one grid): the
 signed difference to the halved grid, |Im(k - k2)| / |Im k| for `:imk`, |k - k2| / |k| for `:k`, |P - P2| / |P| for
-`:heat`, and for `:layers` the heating of each interior layer against max(|its heating|, `layer_floor` |P|).
+`:heat`, and for `:layers` the heating of each interior layer against max(|its heating|, `layer_floor` |P|). Only `:k`
+counts for a column without dissipation (`lossless`).
 """
 function grid_error(ests; goal = (:k, :imk, :heat), edges = nothing, layer_floor::Real = 1e-3)
     goals = goal isa Symbol ? (goal,) : Tuple(goal)
     err = 0.0
     for e in ests, gl in goals
+        gl !== :k && lossless(e) && continue
         if gl === :layers
             Pl = layer_heating(e.H, edges)
             mids = [0.5 * (e.sol.r[i] + e.sol.r[i+1]) for i in eachindex(e.hshare)]
