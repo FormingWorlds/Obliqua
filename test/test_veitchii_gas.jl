@@ -141,6 +141,31 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         @test reldiff(kJ(gd), kJ(gf)) < 1.5e-3
     end
 
+    @testset "gas nodes on the profile levels" begin
+        # uneven levels: every level below x_top is a node, each gap is cut evenly into the fewest cells no wider than
+        # 1 / per_H (1 + 2 + 1 + 5 + 4), and the level 1e-12 below x_top adds no cell; at least two cells in all
+        xl = [0.0, 0.13, 0.5, 0.52, 1.7, 2.6 - 1e-12, 3.0, 4.0]
+        gl = GF.gas_profile(1e5 .* exp.(-xl), 250 .+ 10 .* xl; Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        xs = GF.gas_nodes(gl, 2.6, 4)
+        @test xs[1] == 0 && xs[end] == 2.6 && length(xs) == 14
+        @test all(minimum(abs.(xs .- l)) < 1e-14 for l in gl.x[1:5])
+        @test maximum(diff(xs)) <= 1 / 4 + 1e-14
+        @test length(GF.gas_nodes(gl, 0.1, 4)) == 3
+        c = GF.with_gas(stiff_interior(1e-4), gl; x_top = 2.6, per_H = 4)
+        ig = findfirst(i -> c.pieces[c.grid.piece[i]].cls === :gas, eachindex(c.grid.r))
+        @test c.grid.r[ig:end] ≈ [GF.gas_radius(gl, x) for x in xs] rtol = 1e-15
+        # levels 0.1 apart at 20 per unit x: two cells per gap, not three from the rounding of 0.1 * 20
+        @test length(GF.gas_nodes(gas_case(:earth)[1], 15.0, 20)) == 301
+        # tidal ratio at 0.5 σ_L of T = 200 + 100 exp(-x/2) K on 31 levels (0.67 apart) at 20 nodes per unit x against
+        # 160 (measured 4.1e-10; evenly spaced nodes, with the kinks of the interpolants inside cells, 1.6e-8)
+        x = collect(range(0, 20, length = 31)); T = 200 .+ 100 .* exp.(-x ./ 2)
+        gd = GF.gas_profile(1e5 .* exp.(-x), T; Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        σL = sqrt(1.4 * 287.0 * 300.0 * 6) / R_G
+        ratio(p) = (cp = gas_column(gd, 0.5σL, σL; per_H = p);
+                    GF.gas_surface(cp, GF.face_solve(cp, 2; cell_rule = :simpson)).ratio)
+        @test reldiff(ratio(20), ratio(160)) < 2e-9
+    end
+
     @testset "gas law and node matrix" begin
         gp, σL = gas_case(:smooth)
         b = GF.gas_background(gp, 1.0); σ = σL
@@ -297,6 +322,7 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         function moved(c, s)
             fg = c.grid; N = length(fg.r); ig = findfirst(i -> c.pieces[fg.piece[i]].cls === :gas, 1:N)
             xs = collect(range(0.0, 15.0, length = N - ig + 1)); r = copy(fg.r); mat = copy(c.mat)
+            @assert isapprox(r[ig:N], GF.gas_radius.(Ref(gp), xs); rtol = 1e-12) "moved: needs even nodes in x"
             for j in 2:length(xs)-1
                 b = GF.gas_background(gp, xs[j]); x = xs[j] + sin(1.7j + 2.3s) * cos(0.9j - 1.1s) * 1e-12 * b.r / b.H
                 r[ig+j-1] = GF.gas_radius(gp, x); mat[ig+j-1] = GF.gas_at_x(c.gas, x, c.σ)
@@ -312,10 +338,8 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
     end
 
     @testset "gas column against the prototype" begin
-        # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g); measured at most 3e-9 on the
-        # ratio and 9e-8 on k_g. The smooth profile is a C1 interpolant with knots 0.005 apart: the kinks of its density
-        # slope cost the cells up to 1.6e-7 of the ratio at 20 nodes per H (7e-10 with knots 0.0005 apart), so it is
-        # compared at 40 (2e-9).
+        # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g); measured at most 3.2e-9 on the
+        # ratio (1.4e-10 on the smooth profile, whose 8001 levels are all nodes) and 9e-8 on k_g.
         refs = ((:earth, 0.5, :fixed_p, 1.1214997576613446 - 0.3949818201045614im,
                  0.00017087417388128578 - 6.000157447440889e-5im, 1e-6),
                 (:earth, 1.5, :fixed_p, -0.5426937521670678 - 0.038040707581695955im,
@@ -330,9 +354,9 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
                  -6.2930969702224e-5 - 3.926109548290738e-6im, 1e-6))
         for (name, f, law, ratio, kg, tk) in refs
             gp, σL = gas_case(name)
-            c = gas_column(gp, f * σL, σL; law = law, per_H = name === :smooth ? 40 : 20)
+            c = gas_column(gp, f * σL, σL; law = law)
             s = GF.gas_surface(c, GF.face_solve(c, 2; cell_rule = :simpson))
-            @test reldiff(s.ratio, ratio) < 1e-7
+            @test reldiff(s.ratio, ratio) < 1e-8
             @test reldiff(s.k_g, kg) < tk
         end
         # discrimination: the two laws differ by 5 % on the smooth column; drag on the tangential motion only (σ_Rr = 0)
@@ -465,6 +489,7 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
     function green_phi(c, sol, gp, x_top; l = 2)
         ig = GF.gas_surface(c, sol).i_ground; N = length(c.grid.r)
         xs = range(0, x_top, length = N - ig + 1); bs = [GF.gas_background(gp, x) for x in xs]
+        @assert isapprox(c.grid.r[ig:N], [b.r for b in bs]; rtol = 1e-12) "green_phi: needs even nodes in x"
         r = [b.r for b in bs]; ρ = [b.ρ for b in bs]; U = sol.y[1, ig:N]; V = sol.y[2, ig:N]
         f = @. (-(1 + l) * ρ * U + ρ * l * (l + 1) * V) * r^(-l) * [b.H for b in bs]
         w = [i == 1 || i == length(f) ? 1 : (iseven(i) ? 4 : 2) for i in eachindex(f)]

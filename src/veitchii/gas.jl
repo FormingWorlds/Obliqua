@@ -364,8 +364,9 @@ has_gas(fs) = haskey(fs, :gas)
 
 The column `fs` (face_spec) with a gas piece on top: profile `gp` (its ground radius is the top of `fs`), cooling
 rate σ_C [s^-1] (a number or a function of x), drag rates on the tangential (σ_R) and the radial (σ_Rr) motion
-[s^-1], relaxation `law`, top at x_top scale heights and `per_H` nodes per unit x. The gas cells are
-Hermite-Simpson cells in (U, Phi, D, Psi~) for every cell rule.
+[s^-1], relaxation `law` and top at x_top scale heights. The gas nodes (`gas_nodes`) are the profile levels below x_top
+and x_top, each level gap cut evenly into cells no wider than 1 / per_H in x. The gas cells are Hermite-Simpson cells
+in (U, Phi, D, Psi~) for every cell rule.
 """
 function with_gas(fs, gp::GasProfile; σ_C = 0.0, σ_R::Real = 0.0, σ_Rr::Real = 0.0, law::Symbol = :fixed_p,
                   x_top::Real = 15.0, per_H::Real = 20)
@@ -377,8 +378,7 @@ function with_gas(fs, gp::GasProfile; σ_C = 0.0, σ_R::Real = 0.0, σ_Rr::Real 
     R = fs.grid.r[end]
     check_arg(abs(gp.R - R) <= 1e-9 * R, "with_gas: the profile starts at r = $(gp.R), the column ends at $R")
     gc = GasColumn(gp, σ_C isa Function ? σ_C : (x -> Float64(σ_C)), Float64(σ_R), Float64(σ_Rr), law, Float64(x_top))
-    nc = max(2, ceil(Int, x_top * per_H))
-    xs = collect(range(0.0, Float64(x_top), length = nc + 1))
+    xs = gas_nodes(gp, x_top, per_H); nc = length(xs) - 1
     rg = [gas_radius(gp, x) for x in xs]; rg[1] = R
     fg = fs.grid; Np = length(fs.pieces)
     grid = FaceGrid(vcat(fg.r, rg), vcat(fg.piece, fill(Np + 1, nc + 1)), vcat(fg.types, fill(:inviscid, nc + 1)),
@@ -386,6 +386,25 @@ function with_gas(fs, gp::GasProfile; σ_C = 0.0, σ_R::Real = 0.0, σ_Rr::Real 
     mat = Vector{Union{MaterialAt,GasAt}}(vcat(fs.mat, [gas_at_x(gc, x, fs.σ) for x in xs]))
     P = ColumnPiece(R, rg[end], :gas, σ_R > 0 || σ_Rr > 0, false, false, false)
     return merge(fs, (pieces = vcat(fs.pieces, P), grid = grid, mat = mat, gas = gc))
+end
+
+"""
+    gas_nodes(gp, x_top, per_H) -> Vector{Float64}
+
+Gas nodes in x from 0 to x_top: every level of the profile below x_top (a level within 1e-9 of x_top is dropped) and
+x_top, with each gap cut evenly into the fewest cells no wider than 1 / per_H (two cells at least). The interpolants
+of the profile are cubic between levels and their second derivatives jump at each level, so no cell holds a level.
+"""
+function gas_nodes(gp::GasProfile, x_top::Real, per_H::Real)
+    lv = [filter(<(x_top - 1e-9), gp.x); Float64(x_top)]
+    xs = [lv[1]]
+    for j in 1:length(lv)-1
+        m = max(1, ceil(Int, (lv[j+1] - lv[j]) * per_H - 1e-9))
+        append!(xs, lv[j] .+ (lv[j+1] - lv[j]) .* (1:m) ./ m)
+    end
+    length(xs) == 2 && (xs = [xs[1], (xs[1] + xs[2]) / 2, xs[2]])
+    xs[end] = x_top
+    return xs
 end
 
 # forcing potential at the top node for a unit potential at the ground radius, the factor of the Love number at R and
