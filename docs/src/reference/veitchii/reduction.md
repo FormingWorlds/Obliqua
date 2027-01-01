@@ -16,7 +16,7 @@ Each fast pair is two states whose local rates ±λ are large compared with thos
 | :--- | :--- | :--- | :--- |
 | compaction (P, W) | mush | melt flow relaxes the pore pressure | the compaction length |
 | shear (V, Y), and (W, T) with rotation | viscous fluid, soft solid | viscous stress against inertia, drag and the Coriolis force | about (\|μ\| / \|c\_t\|)^(1/2), c\_t = ρ(iσσ\_R − σ²) |
-| buoyancy (U, D) | inviscid fluid | a stratified fluid displaced radially | 1 / \|λ\|, λ² ∝ n(n+1) N² / (r² σ(σ − iσ\_R)) |
+| buoyancy (U, D) | inviscid fluid, gas | a stratified fluid displaced radially | 1 / \|λ\|, λ² ∝ n(n+1) N² / (r² σ(σ − iσ\_R)) |
 
 Far from the ends of a layer the pair follows the slow states in a quasi-static balance (the undrained mush, the
 hydrostatic fluid). At an end that balance does not fit the conditions, and a **boundary layer** forms: a mode that
@@ -108,7 +108,39 @@ makes each cell an exact change of variables, also across a kink of the profile.
 N² jumps at a profile knot, and with it the derivative of the solution, so the knots inside an inviscid piece stay
 nodes of the adapted grid. The node profiles of the output are in the usual states (U, V, X, Y, Φ, Ψ).
 
-## Where the separation breaks down
+## Slaving under a heating source
+
+In a heated gas piece ([Gas-Phase](@ref)) the rows carry a source s, split into its slow and fast parts s\_s and
+s\_f. The fast states then follow the slow ones with a particular part g:
+
+```
+z = H x + g
+g' = (A22 − H A12) g + s_f − H s_s
+x' = B x + f,    f = A12 g + s_s
+```
+
+H is the map of the unheated piece, so the heating does not change which nodes are slaved. g obeys the fast operator
+of the boundary layer, but it is driven by the source along the whole range and is not a layer. Its leading term is
+the quasi-static balance −(A22 − H A12)⁻¹ (s\_f − H s\_s). Veitchii takes the discrete form of g′ = (A22 − H A12) g + q
+on the points of a slaved range, the limit that the slaving iteration g ← (A22 − H A12)⁻¹ (g′ − q) converges to, and
+solves it with one sparse solve per range (`range_source`, `source_maps`), on rows scaled by powers of 2 as in
+[L4](@ref "Veitchii L4: elimination"). A cell of the range (`HeatedCell`) integrates x′ = B x + f, and its end cell
+carries the layer z̃ = z − H x − g. A zero of N² that is bridged inside a heated range is refused with an error: the
+bridge interpolates B, not g.
+
+!!! details "Evidence: the particular part in a weakly cooled atmosphere"
+    **Scenario.** An isothermal test atmosphere (250 K) over a stiff interior, with a cooling rate of 10⁻³ of the
+    degree-2 Lamb frequency σ\_L and heated at 10⁻⁹ and 10⁻¹³ rad/s.
+
+    **Difficulty.** With weak cooling the buoyancy pair is fast at these frequencies (|λ| H about 200), so on cells
+    of a quarter to an eighth of a scale height its layers are far thinner than a cell. Left full, the gas needs of
+    order a thousand cells per scale height: at 20 the full rule was 1.9 % off in Re k\_J.
+
+    **Resolution.** With the particular part, 4 cells per scale height put k\_J within 1.3e-5 (Re) and 6.0e-6 (Im)
+    of the full rule on 1280 to 5120 cells per scale height at 10⁻⁹ rad/s, and within 1.5e-5 and 8.9e-6 at
+    10⁻¹³ rad/s. On 8 cells per scale height the error at 10⁻⁹ rad/s is 2.9e-6 and 9.4e-7. Without f in the slow
+    rows k\_J is 8e-3 off, and without the shift g in the embedding of the slaved nodes (`AffineEmbedding`)
+    0.26.
 
 The reduction needs a gap between fast and slow rates. It closes in two places, and each has a closed form.
 
@@ -198,14 +230,15 @@ layer added at most 1.3e-6 of the total heating.
 | One map per node of a slaved range | L1 | cancellation | `stretch_maps` | change of B at most `stop` |
 | End layer of a slaved run | L1 | breakdown | `end_layer` | decay across the cell at least `end_decay` = 15 |
 | Bridge at a zero of N² | L1 | breakdown | `turning.jl` | `kappa` inner widths; nodes within `band` half widths slaved |
+| Particular part of a heated slaved range | L1 | fast scales | `HeatedCell`, `range_source` | a heating source in a slaved gas range |
 | Equilibrium tide of the static modes | L1 | fast scales | `static.jl` | σ = 0 |
 | Inertial liquid core, static core where the Bessel argument is out of range | L1, L5 | magnitude | `face_core_rows` | `AmosException` only |
 
 ## Functions
 
-The functions of this level (slave maps, end cells and bridges), from `slaved.jl`, `invslaved.jl`, `turning.jl` in `src/veitchii/`.
+The functions of this level (slave maps, end cells, bridges and the particular part under heating), from `slaved.jl`, `invslaved.jl`, `turning.jl`, `gasheat.jl` in `src/veitchii/`.
 
 ```@autodocs
 Modules = [Obliqua.Veitchii]
-Pages = ["veitchii/slaved.jl", "veitchii/invslaved.jl", "veitchii/turning.jl"]
+Pages = ["veitchii/slaved.jl", "veitchii/invslaved.jl", "veitchii/turning.jl", "veitchii/gasheat.jl"]
 ```

@@ -56,6 +56,9 @@ Im k: 3e-4 at 10⁻¹⁴ rad/s. A step whose rounding is a multiple of that sets
 - **Chain length.** With `n_max = "auto"`, a chain that is not converged at 60 stops with a warning.
 - **`cap_LN`, `enforce_ec` and the passivity clamp** change the Love numbers only with a warning that states the
   factor.
+- **Energy budget of a gas column.** `gas_budget` closes the tidal work and the work of the heating against the
+  dissipation and the energy through the top ([Gas-Phase](@ref)). The gas piece is not part of `run_tides`, so the
+  caller checks this closure.
 
 ## Accuracy and cost
 
@@ -77,6 +80,25 @@ On four snapshots of the Earth-Moon run of [van Dijk et al. (2026)](../bibliogra
 `layers` and fluid1d-relax with `n_sub = 1` agree to 1.1e-4 in Im k2 and in the tidal power, at 0.08 to 1.1 s against
 3.8 to 4.0 s per call. The run itself used `n_sub = 10`, a staircase interpolated between the layers, which changes Im
 k2 by up to 1.7e-2 against `n_sub = 1`.
+
+### Accuracy of the gas piece
+
+The checks are in `test/test_veitchii_gas.jl`. Measured on an isothermal Earth-like atmosphere (250 K, R\_s = 287
+J kg⁻¹ K⁻¹, Γ₁ = 1.4), a steam-like one (1500 K, 260 bar) and a smooth non-isothermal one, over a stiff interior. σ\_L
+is the Lamb frequency of degree 2 at the ground.
+
+| Check | Measured |
+| :--- | :--- |
+| ground pressure and k\_g against a separate Python solver (shooting from the top, rtol 1e-11), σ = 0.5 and 1.5 σ\_L | 3.2e-9 and 9e-8 |
+| thermal forcing (heating and ground flux) against the same solver | at most 8e-8 at 20 cells per scale height |
+| the potential of the thermal tide against Poisson's equation with the column's own motion | within 1e-6 (the check's own quadrature error is 2.6e-7) |
+| rotating chain (traditional approximation, degrees 2 to 10) against a Python solver with a top per Hough mode | 5e-9 |
+| static limit k / k\_g − 1 = (2n + 1) H / R | coefficient 1.010 (Earth-like) and 1.113 (steam-like, ten times H / R) |
+| order of the gas cells | 16.1 for halved cells (fourth order) |
+| energy budget (tidal work + heating work = dissipation + F\_top) | at most 1.3e-12 |
+| slaved gas against the full rule on 1280 cells per scale height, no cooling, drag 0.05 σ\_L, 10⁻⁸ rad/s, 4 cells per scale height | 1.6e-5 in Im k, 1.3e-6 in Re k |
+| heated slaved gas against the full rule on 1280 or 5120 cells per scale height, cooling 10⁻³ σ\_L, 4 cells per scale height | k\_J within 1.3e-5 (Re) and 6e-6 (Im) at 10⁻⁹ rad/s, 1.5e-5 and 8.9e-6 at 10⁻¹³ rad/s |
+| Im k\_J at 10⁻¹³ rad/s against the law Im k\_J ∝ σ from 10⁻⁹ rad/s | 1.2e-3 (cooling 0.1 σ\_L) and 2e-5 (10⁻³ σ\_L) |
 
 The first call in a Julia session compiles the solver: the first `run_tides` call of a fresh process took about 150 s
 here, against milliseconds to about a second per solve afterwards.
@@ -145,6 +167,18 @@ here, against milliseconds to about a second per solve afterwards.
   origin has not been identified.
 - A buried fluid of the viscous class directly on a solid or inertial core is welded to it in the spheroidal blocks
   (free slip in the toroidal ones), while the inviscid class meets such a core free slip.
+- The gas piece is used through the Julia interface only, and its grid is not adapted: its cells are set by the
+  profile levels and `per_H`, and every level is a node, so a densely sampled profile makes it expensive.
+- A slaved gas stretch needs end cells in which its layer decays by exp(−15), |λ| h ≥ 15. On finer cells the gas is
+  left full, and the full cells are accurate only once they resolve the layer (|λ| h well below one). Between the two
+  neither form is accurate: in the weakly cooled atmosphere of the evidence in
+  [L2](@ref "Veitchii L2: where a reduction is used"), 12 to 40 cells per scale height put k\_J 0.16 to 3 % off,
+  against 2.4e-5 on 8 cells (slaved) and 1.3e-5 on 160 (full). Check every atmosphere on two values of `per_H`.
+- A heated slaved gas range that contains a bridged zero of N² is refused with an error.
+- In a heated slaved gas, Im k\_J at 10⁻¹³ rad/s approaches the full rule only to about 3e-6 as the cells shrink. The
+  cause of this floor has not been established. The heating work of the ground end cell is 4.7e-5 of the total low, of
+  the order of 1/(|λ| H) of the layer's own work, from the coefficients frozen across the layer, and the drag of the
+  end cells is 2.7e-3 high.
 - A fluid layer of constant density and finite bulk modulus is unstably stratified (N² = −g²ρ/K). Near σ = 0 its
   response then depends on the face conditions: under a 5e10 Pa lid, a welded ocean (`buried_class = "off"`) and a
   free-slip one differ by up to 9e-5 in Re k at K = 5e10 Pa, and by 1e-9 at K = 1e16 Pa.

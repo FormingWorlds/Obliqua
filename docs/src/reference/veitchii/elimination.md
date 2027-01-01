@@ -38,6 +38,17 @@ the Love number of each degree is Φ at the surface minus its unit forcing.
 
     **Resolution.** Pivoting over every row that involves the node, and back substitution with the stored Uᵢ.
 
+## Row scaling in a column with gas
+
+Partial pivoting compares the candidate rows of a node by the size of their entries. The rows of a gas piece hold
+entries of order 1/(σσ\_R) next to entries of order one, so at low frequency that comparison is made on scales that
+differ by many decades. In a column with a gas piece every row of the sweep is therefore scaled by a power of 2 first
+(`equilibrate_rows`), so that its largest entry lies in [1, 2). The scaling is exact and leaves the sweep unchanged.
+
+!!! details "Evidence: the thermal tide at 10⁻¹³ rad/s"
+    In the heated isothermal test atmosphere at 10⁻¹³ rad/s, the sweep of the unscaled rows put Im k\_J up to 2e-7 of
+    |k\_J| off a 256-bit solve of the same rows. With the scaling the two agree within 4e-14 from 10⁻⁹ to 10⁻¹⁴ rad/s.
+
 ## Why not a general band solver
 
 The same rows can be written as one band matrix and solved with LAPACK (`gbtrf`, `gbtrs`). On the molten column the
@@ -68,6 +79,7 @@ has no transposed solve.
 | Pivoted block elimination | L4 | magnitude | `henyey_pivot!` | a zero pivot raises `SingularPivot` |
 | Core columns in BigFloat, normalised before the cast | L4 | magnitude | `get_Ic` | exact |
 | Balancing before the Schur form of an end layer | L4 | magnitude | `end_layer` | exact |
+| Row scaling by powers of 2 in a column with gas | L4 | magnitude | `equilibrate_rows` | a gas piece in the column |
 
 ## Functions
 

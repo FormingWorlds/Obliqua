@@ -67,6 +67,24 @@ functions (in the test stack below about 1e-11 rad/s from degree 20 on and at 1e
 its columns have lost rank. The columns are normalised before their cast to Float64: cast first, the Bessel column
 underflowed to zero from degree 49 on at 1e-9 rad/s.
 
+## Gas piece
+
+`with_gas` adds a piece of class gas above the surface of the interior column: the atmosphere of
+[Gas-Phase](@ref), from the ground up to `x_top` scale heights. Its nodes are inviscid nodes. Per spheroidal degree
+they carry U, Φ, the dynamic pressure D = ρaU − ρΦ − X (with the gravity a of the background atmosphere, which
+includes the mass of the air) and Ψ̃, and the tangential rows are algebraic, as in the [Inviscid fluid](@ref). Four
+things differ:
+
+- **Gas law.** The bulk modulus is the effective modulus of the radiative cooling, K\_eff, and the buoyancy is the form
+  Q\_b without cancellation (`gas_law`, `gas_buoyancy`). A radial drag σ\_Rr adds to the radial inertia.
+- **Heating.** A heating J per unit mass adds a source to the divergence row of every gas node and cell, and a heat
+  flux Q\_s into the ground adds a jump of U to the link at the ground. Both go to the right-hand side of the system,
+  next to the tidal forcing (`gas_heating`).
+- **Ground.** The gas meets the interior through a link. U, X, Φ and Ψ are continuous, apart from the jump of U by Q\_s.
+- **Top.** The last node at `x_top` takes the radiation condition: the atmosphere is taken as uniform above it, and the
+  rows admit no free wave that comes down from above, with the potential of an empty exterior (`gas_top_rows`, and
+  `gas_top_rows_chain` for a rotating chain, whose degrees the Coriolis force couples at the top as well).
+
 ## Seed sphere
 
 With `core_props = "core"` the column starts at the first layer boundary r\_C on an analytic homogeneous core of
@@ -215,6 +233,19 @@ The rows are written in variables that keep every number near order one and ever
 - **Ψ̃ = Ψ + 4πGρU** in inviscid cells, with ρ′ the slope of the quadratic through the densities at the two nodes and
   the midpoint of each cell (`add_density_slope!`). The change of variables is then exact on every cell, also across a
   kink of the profile.
+- **Ψ̃ stored at gas nodes.** An inviscid node stores Ψ and its cells use Ψ̃, while a gas node stores Ψ̃ itself. The
+  ground link and the top rows convert with Ψ = Ψ̃ − 4πGρU (`gas_psi_rows!`), and the output converts back.
+
+!!! details "Evidence: why a gas node stores Ψ̃"
+    **Scenario.** An isothermal test atmosphere heated at a frequency far below its cooling rate, σ ≪ σ\_C.
+
+    **Difficulty.** The air then moves in a steady circulation. Its displacement U grows as 1/σ, while Im k\_J falls
+    as σ. The term 4πGρU is then 1.6e5 to 1.6e9 times Ψ from 10⁻⁹ to 10⁻¹³ rad/s.
+    With Ψ stored, Im k\_J was 9 % off at 10⁻¹¹ rad/s and wrong below about 3 × 10⁻¹² rad/s, and a 256-bit solve of the
+    same rows was still 2 % off at 10⁻¹¹ rad/s: the rows themselves had lost the digits.
+
+    **Resolution.** With Ψ̃ stored, Im k\_J / |k\_J| at 10⁻¹³ rad/s is −1.874616e-9, against −1.874618e-9 from a 256-bit
+    solve (with the row scaling of [L4](@ref "Veitchii L4: elimination")). The tidal k at 10⁻⁹ rad/s moves by 3e-12.
 
 ## Rule: the leading balance belongs in A
 
@@ -242,6 +273,8 @@ change y → T(r) y is exact in the continuous problem but not in what a local t
 | Melt flux W = ϕR as mush state | L0 | cancellation | mush rows | exact |
 | Dynamic pressure D and shifted potential Ψ~ stored in inviscid points | L0 | cancellation | `PointVars` | exact |
 | Density slope of the cell quadratic in inviscid cells | L0 | cancellation | `inviscid_cell_mats!` | exact |
+| Buoyancy of the gas without cancellation | L0 | cancellation | `gas_buoyancy` | exact |
+| Shifted potential Ψ~ stored at gas nodes | L0 | cancellation | `point_vars` of a gas point, `gas_psi_rows!` | exact |
 | Limited profile | L0 | admissibility | `common.limited_faces` | `profile` |
 
 ## Functions

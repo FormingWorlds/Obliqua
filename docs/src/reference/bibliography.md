@@ -147,3 +147,13 @@ The Astrophysical Journal, 610, 477-509.
 Rieutord, M. and Valdettaro, L. (1997).
 [*Inertial waves in a rotating spherical shell*](https://doi.org/10.1017/s0022112097005491).
 Journal of Fluid Mechanics, 341, 77-99.
+
+### Atmospheric tides
+
+Chapman, S. and Lindzen, R. S. (1970).
+*Atmospheric Tides: Thermal and Gravitational*.
+D. Reidel, Dordrecht.
+
+COESA, U.S. Committee on Extension to the Standard Atmosphere (1976).
+*U.S. Standard Atmosphere, 1976*.
+U.S. Government Printing Office, Washington, D.C.

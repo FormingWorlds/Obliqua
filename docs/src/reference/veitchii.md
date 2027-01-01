@@ -2,7 +2,7 @@
 CollapsedDocStrings = true
 ```
 
-### Reference (8)
+### Reference (9)
 
 # Whole column - Veitchii
 
@@ -10,9 +10,10 @@ Veitchii computes the tidal response of the whole interior, solid, mush and flui
 in one radial column for every mode of the tidal spectrum. It solves the equations of [Whole column - fluid1d-relax](@ref):
 a viscoelastic solid, a two-phase (Biot) mush with Darcy flow and the melt flux $W = \phi R$ as state, a fluid with
 Rayleigh drag on the tangential motion, self-gravity, a liquid or solid core, and optionally the Coriolis force of the
-spin (see [Rotation](@ref)). It differs in how the column is discretised (an adapted grid of face nodes, on
-which the fast boundary layers are slaved to the slow states) and in how the spectrum is evaluated (rational
-frequency tables with the tolerance set on the sums PROTEUS forms, see [Frequency tables](@ref)).
+spin (see [Rotation](@ref)). On top of the interior it can add an atmosphere, the gas piece, with its gravitational and
+thermal tides (see [Gas-Phase](@ref)). It differs from fluid1d-relax in how the column is discretised (an adapted grid
+of face nodes, on which the fast boundary layers are slaved to the slow states) and in how the spectrum is evaluated
+(rational frequency tables with the tolerance set on the sums PROTEUS forms, see [Frequency tables](@ref)).
 
 ### Levels
 
@@ -53,7 +54,8 @@ through all six levels.
 </div>
 ```
 
-- **Piece**: a radial range of one class (solid, mush, inviscid fluid or viscous fluid). Pieces follow the profile.
+- **Piece**: a radial range of one class (solid, mush, inviscid fluid, viscous fluid or gas). Pieces follow the
+  profile. The gas piece is an inviscid fluid with the gas law of [Gas-Phase](@ref), above the ground.
 - **Knot**: a radius where the slope of the material profile jumps (the layer centres of the limited profile). A
   **step** is a radius where the profile itself jumps, at a class boundary.
 - **Node**: a radius where the state is unknown. A **full node** stores the whole state, a **slaved node** only the
@@ -141,6 +143,9 @@ The frequency tables are on by default (`tables = "auto"`), with the keys `table
 `drag_law`, `visc_fluid`, `fluid_criterion`, `slip` and `pores`. Its grid does not depend on `dr_min` and `dr_max`
 (see [L3](@ref "Veitchii L3: discretisation and error control")). With `core_props = "mantle"` it starts on a seed sphere, and `core` and the core values of
 `[struct]` are not used.
+
+An atmosphere is added on top of the interior column with `with_gas`, through the Julia interface of the module. It is
+not yet read from the configuration file (see [Gas-Phase](@ref)).
 
 ### Function Documentation
 

@@ -97,6 +97,10 @@ only its slow states, and the cell between two such nodes is a Hermite-Simpson c
   cells has one map. With a map per cell the energy flux jumped at shared nodes, by up to 4e-5 of the tidal power on a
   stratified shell at 10⁻⁶ rad/s. At a knot of the profile, where A′ jumps, each side keeps its own map.
 
+A gas piece is a run of inviscid nodes from the ground link to the top node, and is slaved as an inviscid fluid is.
+Under a heating source its slaved ranges also carry the particular part of [L1](@ref "Veitchii L1: reduction"), and
+a heated range may not contain a bridged zero of N².
+
 ## Junctions
 
 Every node where a slaved run changes is one of two junctions. At a **free-layer junction (J1)** the outside
@@ -139,6 +143,30 @@ Each step costs one cell test, cached per cell, so the search is cheap. What it 
     estimate accepts these full cells. The few full cells with |λ| h ≥ 15 sit at splits around zeros of N² and failed
     cell tests. From 10⁻⁹ rad/s down almost every ocean cell is slaved. Whether a different end rule would save nodes
     in the transition band has not been tested.
+
+!!! details "Evidence: how the junction moves in a weakly cooled atmosphere"
+    The thermal tide of the atmosphere of the tutorial [Atmospheric tides of an Earth-size planet](@ref) (the US
+    Standard Atmosphere 1976 over an elastic sphere), with weak cooling σ\_C = 10⁻⁷ s⁻¹ and drag 5 × 10⁻⁷ s⁻¹, heated at
+    10⁻⁹ rad/s. The error is that of k\_J against 640 cells per scale height:
+
+    | Cells per scale height | Gas nodes | Slaved | Error of k\_J |
+    | ---: | ---: | ---: | ---: |
+    | 4 | 61 | 59 | 1.1e-4 |
+    | 8 | 121 | 119 | 2.4e-5 |
+    | 12 | 181 | 161 | 3.0e-2 |
+    | 16 | 241 | 65 | 1.6e-2 |
+    | 20 | 301 | 0 | 9.5e-3 |
+    | 40 | 601 | 0 | 1.6e-3 |
+    | 80 | 1201 | 0 | 1.7e-4 |
+    | 160 | 2401 | 0 | 1.3e-5 |
+    | 320 | 4801 | 0 | 7.8e-7 |
+
+    On coarse cells the end test passes and the gas is slaved. As the cells shrink, the test fails first near the
+    ground: at 12 cells per scale height the nodes below 1.5 scale heights stay full, and at 20 and more none is
+    slaved. The full cells left behind resolve the layers only from about 160 cells per scale
+    height, so between these the error is 0.16 to 3 %. The gas grid is not adapted
+    ([L3](@ref "Veitchii L3: discretisation and error control")), so nothing refines these cells. The unheated tide k
+    moves by at most 3e-8 on any of these grids.
 
 !!! details "Example: the boundary layers at the inner-core boundary"
     **Scenario.** The magma ocean of the molten column meets its solid inner core at 1221.5 km. At low frequency the

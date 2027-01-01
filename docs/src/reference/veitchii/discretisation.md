@@ -13,6 +13,9 @@ grid. This level states the cells and how the grid is adapted.
   every face where the profile steps is a node. An interface is a pair of nodes at one radius, a **link**, joined by
   the interface conditions (continuity, free slip, open or closed pores). The core-mantle boundary or seed and the
   surface are nodes too.
+- **Gas nodes.** The nodes of a gas piece are the levels of its profile below `x_top`, plus `x_top`. Each gap between
+  two levels is cut evenly into cells no wider than `1/per_H` scale heights (`with_gas`, default `per_H = 20`). The
+  gas grid is not adapted (below): its cells stay as the levels and `per_H` set them.
 - **Cells.** Between two nodes of one piece the equations are integrated by a Hermite-Simpson cell: the cubic
   through the two node states and their derivatives, with the material at the cell midpoint. Its error falls as h⁴ in
   the cell size h where the solution is smooth.
@@ -21,13 +24,20 @@ grid. This level states the cells and how the grid is adapted.
 | :--- | :--- | :--- |
 | plain | two full nodes of a solid, mush or viscous fluid | the full state, Hermite-Simpson |
 | inviscid | two full inviscid nodes | (U, Φ, D, Ψ̃), Hermite-Simpson on the cell's own density slope |
+| gas | two full gas nodes | (U, Φ, D, Ψ̃) with the gas law and the heating source, Hermite-Simpson |
 | slaved | two slaved nodes | x, Hermite-Simpson on x′ = B x |
 | end | a full and a slaved node | the layer in closed form and x |
 | link | two nodes at one radius | the interface conditions |
 
 **Heating.** Each kind integrates its dissipation in its own way: Simpson's rule on the node states (solid, mush),
 the derivative of the quadratic (viscous fluid), the energy flux through the faces (full and end inviscid cells), and
-Simpson's rule on the rebuilt states (slaved inviscid cells).
+Simpson's rule on the rebuilt states (slaved inviscid cells). A gas cell of any kind takes the energy flux through its
+faces: the drag by Simpson's rule on the motion (in an end cell with the layer in closed form), and the rest, the
+radiative damping, in the bulk channel. Under heating the work of the heating on the motion is added back to it
+(`gas_cell_work`). In an end cell that work is Simpson's rule on the states of the slow manifold plus the layer in
+closed form: the divergence of the layer integrates to its jump in U, of order 1/σ under heating, and Simpson's rule
+on the node values put the heating work of the test gas 7.7e-2 low at 4 cells per scale height
+(`heated_end_work`).
 
 !!! details "Evidence: the heating rule of inviscid cells"
     On the molten and PREM columns from 1e-6 to 1e-13 rad/s, each inviscid heating rule is the more accurate of the two in
@@ -132,6 +142,7 @@ depend on their number.
 | Nodes where the matrix jumps or a fast scale vanishes | L3 | breakdown | `singular_points` | class boundaries, steps, inviscid knots, zeros of N² |
 | Heating by cell kind | L3 | cancellation | `cell_heating` | Simpson (solid, mush), the derivative of the quadratic (viscous fluid), the face flux (full and end inviscid cells), Simpson on the rebuilt states (slaved inviscid cells) |
 | Heating of a cell split at a layer face | L3 | resolution | `layer_heating` | quadratic, volume fallback |
+| Heating work of a heated end cell, the layer in closed form | L3 | fast scales | `heated_end_work` | a heated end cell |
 | Error estimate against the halved grid, size rule | L3 | resolution | `face_error_estimate`, `target_sizes` | goals \|k\|, Im k and the heating; halved grid split at the profile kinks; p = 4 |
 | Goal frequencies, peaks, grid chains | L3 | resolution | `goal_frequencies`, `PEAKS` | up to five per span and the peaks of \|Im k\|; chains to `GRID_NMAX` = 6 |
 | Start grid, passes, checks | L3 | resolution | `coarse_start`, `column_grid` | steps of at most 1/`START_CELLS` (1/128) of the column; 2 + 1 passes; at most `GRID_CHECKS` = 3 refinements while above `grid_tol` |

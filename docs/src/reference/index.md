@@ -60,7 +60,7 @@ that check it. Click a box to open its page.
      "keys": ["[veitchii] fluid_class, buried_class", "[fluid] sigma_R or [solid] inertial_terms (one is needed)"],
      "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, dynamic pressure state", "test_veitchii.jl: inviscid fluid, buried liquid region", "test_veitchii.jl: resolved core (liquid core classes, static Love number against Clairaut-Radau, closure and grid convergence, rotating chains)"]},
 
-    {"id": "gas", "parent": "inviscid", "title": "Atmosphere", "tag": "rotating drag, radiative cooling", "sub": "veitchii gas piece", "page": "reference/atmospheric-tides",
+    {"id": "gas", "parent": "inviscid", "title": "Atmosphere", "tag": "rotating drag, radiative cooling", "sub": "veitchii gas piece", "page": "reference/gas-phase",
      "via": "ideal gas on top",
      "why": "An atmosphere is an inviscid, compressible fluid on top of the column. Its temperature relaxes by radiation, and the Sun heats it.",
      "text": "A gas piece above the ground: a hydrostatic, self-gravitating background from a list of pressure and temperature levels, Newtonian cooling in an effective bulk modulus, Rayleigh drag, a radiation condition at the top, and the thermal tide driven by a heating per unit mass and a heat flux into the ground.",
