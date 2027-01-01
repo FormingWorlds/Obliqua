@@ -278,14 +278,38 @@ function face_boundary_rows(fs, n; core_route::Symbol = :auto, heat = nothing)
     return B1, cores, Btop, btop
 end
 
-# rows of the interface link of gap i on the stored node states (an inviscid node stores D in the slot of X)
+# rows of the interface link of gap i on the stored node states (an inviscid node stores D in the slot of X, a gas
+# node Psi~ in the slot of Psi)
 function gap_link_rows(fs, i::Int, ch::Chain)
     fg = fs.grid; t = fg.types
     pores = link_pores(fs.pieces[fg.piece[i]], fs.pieces[fg.piece[i+1]], fs.pores)
     Cu, Du, Cl, Dl = link_rows(t[i], t[i+1], ch; slip = fs.slip, pores = pores)
     va, vb = point_vars(t[i], fs.mat[i], ch, fs.scales), point_vars(t[i+1], fs.mat[i+1], ch, fs.scales)
     stored_rows!(va, Cu); stored_rows!(va, Cl); stored_rows!(vb, Du); stored_rows!(vb, Dl)
+    gas_psi_rows!(fs, i, Cu, ch); gas_psi_rows!(fs, i, Cl, ch)
+    gas_psi_rows!(fs, i + 1, Du, ch); gas_psi_rows!(fs, i + 1, Dl, ch)
     return Cu, Du, Cl, Dl
+end
+
+"""
+    equilibrate_rows(B1, Cu, Du, Cl, Dl, Bt, bt, su, sl) -> the same, scaled
+
+The rows of the sweep (core, the upper and lower rows of every gap with their right-hand sides `su`, `sl` or none,
+top) each scaled by a power of 2, exactly, so that its largest entry lies in [1, 2): partial pivoting then compares
+the rows on one scale. A gas column mixes entries of order 1 / (σ σ_R) with entries of order 1; in the heated test
+gas at 1e-13 rad/s the sweep of the unscaled rows put Im k_J 1e-7 of |k_J| off a 256-bit solve of the same rows, and
+the scaled sweep within 1e-14. New arrays; the given ones are not changed.
+"""
+function equilibrate_rows(B1, Cu, Du, Cl, Dl, Bt, bt, su, sl)
+    two(m) = m > 0 ? exp2(-exponent(m)) : 1.0
+    scale(C, D) = [two(max(maximum(abs, view(C, a, :); init = 0.0), maximum(abs, view(D, a, :); init = 0.0)))
+                   for a in axes(C, 1)]
+    d1 = scale(B1, zeros(size(B1, 1), 0)); dt = scale(Bt, zeros(size(Bt, 1), 0))
+    du = [scale(Cu[i], Du[i]) for i in eachindex(Cu)]; dl = [scale(Cl[i], Dl[i]) for i in eachindex(Cl)]
+    src(s, d) = s === nothing ? nothing : [d[i] .* s[i] for i in eachindex(s)]
+    return d1 .* B1, [du[i] .* Cu[i] for i in eachindex(Cu)], [du[i] .* Du[i] for i in eachindex(Du)],
+           [dl[i] .* Cl[i] for i in eachindex(Cl)], [dl[i] .* Dl[i] for i in eachindex(Dl)], dt .* Bt, dt .* bt,
+           src(su, du), src(sl, dl)
 end
 
 """
@@ -307,7 +331,7 @@ function face_states(fs, z, n = 2; tang = nothing)
     ys = [zeros(ComplexF64, 8, N) for _ in 1:K]; ws = [zeros(ComplexF64, N) for _ in 1:K]
     for i in 1:N
         sl = node_slots(t[i]); Mb = length(sl)
-        zi = physical(point_vars(t[i], fs.mat[i], ch, sc), z[i])
+        zi = gas_psi!(fs, i, physical(point_vars(t[i], fs.mat[i], ch, sc), z[i]), ch)
         # physical = Sd * non-dimensional, in the standard order
         for b in 1:K, (j, s) in enumerate(sl)
             ys[b][std_of[s], i] = Sd[std_of[s]] * zi[(b-1)*Mb+j]
@@ -351,7 +375,8 @@ end
 
 Response of the face-node column `fs` (face_spec) to a unit degree-n tidal potential, in five stages: node matrices
 (`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block elimination
-(`henyey_pivot!`), physical states (`face_states`). `cell_rule`:
+(`henyey_pivot!`; in a column with a gas piece on rows equilibrated first, `equilibrate_rows`), physical states
+(`face_states`). `cell_rule`:
   - `:trapezoid`, `:simpson` (Hermite-Simpson, midpoint material of the cell's piece): `face_gap_rows`;
   - `:slaved` (the production rule): `slaved_gap_rows`, whose keywords (`slave_classes`, `slaving`, `end_decay`,
     `tau`, `gap`, `sep`, ...) pass through `kwargs`. Slaved nodes carry only their slow state (the fast states slaved
@@ -403,6 +428,7 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Sym
     t0 = time_ns()
     B1, _, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route, heat = heat)
     su, sl = heat === nothing ? (nothing, nothing) : gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl)
+    has_gas(fs) && ((B1, Cu, Du, Cl, Dl, Bt, bt, su, sl) = equilibrate_rows(B1, Cu, Du, Cl, Dl, Bt, bt, su, sl))
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))
     ew = pivot_work(work, N, Mmax)

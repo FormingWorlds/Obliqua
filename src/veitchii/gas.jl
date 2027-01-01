@@ -5,10 +5,12 @@
 #     δp = -K_eff ∇·u - S_U U,   K_eff = Γ1 p0 (iσ + σ_C) / (iσ + D σ_C),
 # with D = Γ1 (1 - ∇) and S_U = 0 when the temperature relaxes at fixed pressure (`law = :fixed_p`), and D = Γ1,
 # S_U = Γ1 p0 σ_C (dlnT/dr) / (iσ + Γ1 σ_C) when the Eulerian temperature relaxes (`:eulerian`). Its nodes are nodes
-# of type :inviscid in a piece of class :gas and store (U, Phi, D, Psi) per degree, as the inviscid class does; their
-# matrix (`gas_dparts`) carries the density slope of the profile and its buoyancy without cancellation. The cells are
-# Hermite-Simpson cells in (U, Phi, D, Psi~); the slaved rule slaves the gas as an inviscid run (invslaved.jl), except
-# under a heating source.
+# of type :inviscid in a piece of class :gas and store (U, Phi, D, Psi~) per degree, Psi~ = Psi + 4πGρU in place of
+# the Psi of the inviscid class (`point_vars`); their matrix (`gas_dparts`) carries the density slope of the profile
+# and its buoyancy without cancellation. The cells are Hermite-Simpson cells in (U, Phi, D, Psi~); the slaved rule
+# slaves the gas as an inviscid run (invslaved.jl), except under a heating source. The rows on physical states (the
+# ground link, the top) take Psi = Psi~ - 4πGρU (`gas_psi_rows!`), and the column's rows are equilibrated before the
+# sweep (`equilibrate_rows`).
 # The background is the gas's own hydrostatic profile in x = ln(p_s / p) (`GasProfile`), under the net gravity
 # a(r) = G (M + m(r)) / r^2 - c r of the mass M below the gas, the gas mass m(r) below r and a mean centrifugal term
 # (AGNI's net acceleration with its self-gravity), so that a' = 4πGρ - 2a/r + δ, δ = -3c, as the equations of motion
@@ -327,6 +329,59 @@ end
 # node i in a gas piece
 gas_node(fs, i::Int) = has_gas(fs) && fs.pieces[fs.grid.piece[i]].cls === :gas
 
+"""
+    point_vars(cls, mt::GasAt, ch, sc) -> PointVars
+
+Change of variables of a gas point: D in the slot of X, as the inviscid class, and Psi~ = Psi + 4πGρU stored in the
+slot of Psi (c = 0: the node and cell variables share it). Under heating the displacement grows as 1/σ at σ << σ_C
+(a steady circulation, whose mass redistribution vanishes) and dominates Psi, by 1.6e5 to 1.6e9 from 1e-9 to 1e-13
+rad/s in the isothermal test gas, while Psi~ stays finite: even a 256-bit solve of the rows formed on the stored Psi
+put Im k_J 2% off at 1e-11 rad/s and lost it at 1e-13. The physical Psi of a gas node: `gas_psi!`.
+"""
+point_vars(cls::Symbol, mt::GasAt, ch, sc) =
+    cls === :inviscid ? PointVars(inviscid_coeffs(mt, sc)[1:2]..., 0.0, nblocks(as_chain(ch))) : NOVARS
+
+"""
+    gas_psi_rows!(fs, i, R, ch) -> R
+    gas_psi!(fs, i, y, ch) -> y
+
+At a gas node i, rows R on its physical state (U, Phi, X, Psi per block) rewritten to act on the stored Psi~ (R[:, U]
+-= c R[:, Psi], c = 4πGρ non-dimensional), and the physical Psi = Psi~ - c U written into its state y; nothing at
+another node.
+"""
+function gas_psi_rows!(fs, i::Int, R::AbstractMatrix, ch)
+    gas_node(fs, i) || return R
+    c = inviscid_coeffs(fs.mat[i], fs.scales)[3]
+    for b in 1:nblocks(as_chain(ch))
+        o = 4(b - 1)
+        @views R[:, o+1] .-= c .* R[:, o+4]
+    end
+    return R
+end
+function gas_psi!(fs, i::Int, y::AbstractVector, ch)
+    gas_node(fs, i) || return y
+    c = inviscid_coeffs(fs.mat[i], fs.scales)[3]
+    foreach(b -> y[4b] -= c * y[4b-3], 1:nblocks(as_chain(ch)))
+    return y
+end
+
+"""
+    gas_flux(fs, i, z, ch) -> Float64
+
+Energy flux [W per |U_T|^2] upward through the sphere of gas node i of stored state z (U, Phi, D, Psi~):
+(σ/2) r^2 Σ Im[conj(Phi) Psi~ / (4πG) - D conj(U)] over the spheroidal blocks, `inviscid_flux` with Psi = Psi~ - 4πGρU
+and X = ρgU - ρ Phi - D, whose terms ρ Im[conj(Phi) U] of order 1/σ under heating cancel exactly.
+"""
+function gas_flux(fs, i::Int, z::AbstractVector, ch::Chain)
+    Sd = fs.scales.Sd; F = 0.0
+    for b in 1:nblocks(ch)
+        o = 4(b - 1)
+        U, Φ, D, Ψt = Sd[1] * z[o+1], Sd[5] * z[o+2], Sd[3] * z[o+3], Sd[6] * z[o+4]
+        F += imag(conj(Φ) * Ψt / (4π * G)) - imag(D * conj(U))
+    end
+    return 0.5 * fs.σ * fs.grid.r[i]^2 * F
+end
+
 # material at radius r [m] of piece P (a gas piece: the gas point, `gas_at`)
 piece_material(fs, r::Real, P) = P.cls === :gas ? gas_at(fs.gas, r, fs.σ) : material_at(fs.material, r, P)
 
@@ -450,7 +505,7 @@ cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, 
     gas_cell_heating(fs, sol, i, n, ω; cell=GasCell()) -> 4-vector
 
 Dissipation of gas cell i of kind `cell` (a full, slaved or end cell): the energy flux through its faces
-(`inviscid_flux` of the node states), split into drag (Simpson's rule on the tangential and radial motion, the midpoint
+(`gas_flux` of the node states), split into drag (Simpson's rule on the tangential and radial motion, the midpoint
 from the cell's stage value, `cell_stage`; in an end cell with the layer in closed form, `gas_end_drag`) and the rest,
 radiative damping, in the bulk channel; under thermal forcing the work of the heating on the motion (`gas_cell_work`)
 is added back to it.
@@ -458,7 +513,7 @@ is added back to it.
 function gas_cell_heating(fs, sol, i::Int, n, ω::Real; cell::GapCell = GasCell())
     ch = as_chain(n)
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
-    total = inviscid_flux(fs, sol, i + 1, ch) - inviscid_flux(fs, sol, i, ch)
+    total = gas_flux(fs, i + 1, sol.z[i+1], ch) - gas_flux(fs, i, sol.z[i], ch)
     heat = get(sol, :heating, nothing)
     drag_on = fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0
     zm = (heat !== nothing || (drag_on && !(cell isa EndCell))) ? cell_stage(cell, fs, sol, i, ch) : nothing
@@ -704,13 +759,13 @@ end
 """
     gas_top_rows(fs, l, forced, h=nothing) -> (Bt, bt)
 
-Rows on the top node of degree l (on its non-dimensional states U, Phi, X, Psi):
+Rows on the top node of degree l (on its non-dimensional states U, Phi, X, Psi~, `point_vars`):
 - radiation: in the frozen (U, ξ) block of the top, ξ = X / p0, the component along the mode whose energy density grows
   upward (larger real exponent; between two propagating modes, the one that grows with a little more cooling) vanishes
   after subtracting the particular solutions for the local (Phi, Psi) and, under heating `h` (`gas_heating`), for
   J ~ exp(-b_J x) with b_J = -dlnJ/dx at the top;
-- potential: Psi + 4πGρU = (2l+1) Phi_T(r_t) / r_t, the external field of a column with no mass above the top, with
-  Phi_T(r_t) = (r_t / R)^l for a forced degree (unit at the ground radius R).
+- potential: Psi~ = Psi + 4πGρU = (2l+1) Phi_T(r_t) / r_t, the external field of a column with no mass above the top,
+  with Phi_T(r_t) = (r_t / R)^l for a forced degree (unit at the ground radius R).
 """
 function gas_top_rows(fs, l::Int, forced::Bool, h = nothing)
     gc = fs.gas; sc = fs.scales; Sd = sc.Sd
@@ -725,10 +780,12 @@ function gas_top_rows(fs, l::Int, forced::Bool, h = nothing)
     end
     ℓ = inv(V)[exc, :]
     c = transpose(ℓ) * (M \ F)                            # ℓ (z - z_p) = 0 with z_p = -M^-1 F (Phi, Psi)
+    # radiation row on (U, Phi, X, Psi), then on the stored Psi~ (Psi = Psi~ - 4πGρU)
     rad = [ℓ[1] * Sd[1], c[1] * Sd[5], ℓ[2] / b.p0 * Sd[3], c[2] * Sd[6]]
+    rad[1] -= inviscid_coeffs(fs.mat[end], sc)[3] * rad[4]
     Bt = zeros(ComplexF64, 2, 4)
     Bt[1, :] .= rad ./ maximum(abs, rad)
-    Bt[2, :] .= [4π * G * b.ρ * Sd[1], 0, 0, Sd[6]]
+    Bt[2, :] .= [0, 0, 0, Sd[6]]
     bt = ComplexF64[0, forced ? (2l + 1) * top_forcing(fs, l) / rt : 0]
     if h !== nothing && h.J !== nothing && !iszero(h.J(b.x))
         δ = 1e-3; Jt = h.J(b.x)
@@ -766,7 +823,7 @@ end
 the eigenvectors of the whole chain block (under the traditional approximation, one pair per Hough mode). Of its 2K
 modes the K with the largest real exponents (ranked with a little more cooling, which splits undamped propagating
 pairs) vanish after subtracting the particular solutions for (Phi, Psi) and the heating of every degree. Rows 2b-1
-(radiation) and 2b (potential of degree b) on the top node's states (U, Phi, X, Psi per block).
+(radiation) and 2b (potential of degree b) on the top node's states (U, Phi, X, Psi~ per block).
 """
 function gas_top_rows_chain(fs, ch::Chain, heat = nothing)
     gc = fs.gas; sc = fs.scales; Sd = sc.Sd
@@ -788,15 +845,17 @@ function gas_top_rows_chain(fs, ch::Chain, heat = nothing)
         end
     end
     Bt = zeros(ComplexF64, 2K, 4K); bt = zeros(ComplexF64, 2K)
+    ct = inviscid_coeffs(fs.mat[end], sc)[3]
     for k in 1:K
         row = zeros(ComplexF64, 4K)
         row[1:4:4K] .= L[k, 1:2:2K] .* Sd[1]; row[3:4:4K] .= L[k, 2:2:2K] ./ b.p0 .* Sd[3]
         row[2:4:4K] .= C[k, 1:2:2K] .* Sd[5]; row[4:4:4K] .= C[k, 2:2:2K] .* Sd[6]
+        row[1:4:4K] .-= ct .* row[4:4:4K]                  # on the stored Psi~ (Psi = Psi~ - 4πGρU)
         s = maximum(abs, row)
         Bt[2k-1, :] .= row ./ s
         bt[2k-1] = transpose(L[k, :]) * zJ / s
         o = 4(k - 1); l = ch.degrees[k]
-        Bt[2k, o+1] = 4π * G * b.ρ * Sd[1]; Bt[2k, o+4] = Sd[6]
+        Bt[2k, o+4] = Sd[6]                                # Psi~ = Psi + 4πGρU
         bt[2k] = l in ch.forced ? (2l + 1) * top_forcing(fs, l) / rt : 0
     end
     return Bt, bt

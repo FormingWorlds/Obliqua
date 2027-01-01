@@ -25,7 +25,10 @@ using Obliqua.constants
 #      a Python reference with a top per Hough mode (tide and heating), the height of the top; the full Coriolis
 #      force against the reference with the non-traditional terms (also at low frequency) and through the energy
 #      balance; Ω -> 0;
-#   8. argument checks.
+#   8. argument checks;
+#   9. the slaved gas against the full rule on a grid that resolves the ground layer, the first-order layer rows of an
+#      end cell against the exact layer of a rotating frame; the heated gas at low frequency against the linear law of
+#      Im k_J (Psi~ stored, rows equilibrated) and the physical Psi of the output.
 
 const GF = Obliqua.Veitchii
 const R_G = 6.371e6
@@ -384,6 +387,30 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         c1 = cq(1e-10, 1; σ_C = 0.1σL); s1 = GF.face_solve(c1, 2)
         @test !any(s1.slaving.slaved[ig:end])
         @test abs(s1.k - GF.face_solve(c1, 2; cell_rule = :simpson).k) < 1e-13
+    end
+
+    @testset "heating at low frequency" begin
+        # at σ << σ_C the heating drives a steady circulation whose displacement grows as 1/σ while Im k_J falls as σ.
+        # Psi~ stored and equilibrated rows: measured 1.2e-3 (strong cooling) and 2e-5 (weak) off the linear law at
+        # 1e-13 rad/s; Psi stored was 100 and 0.46 off, Psi~ with unscaled rows 8.8 and 0.53
+        _, σL = gas_case(:earth)
+        xl = collect(range(0, 60, length = 31))
+        gq = GF.gas_profile(1e5 .* exp.(-xl), fill(250.0, 31); Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        Jq(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        hq(σ, σC, σR) = GF.face_solve(GF.with_gas(stiff_interior(σ), gq; σ_C = σC, σ_R = σR, σ_Rr = σR, per_H = 20), 2;
+                                      degrees = [2], forced = Int[], heating = (J = Jq,), cell_rule = :simpson)
+        q(σ, σC, σR) = (k = hq(σ, σC, σR).ks[1]; imag(k) / (abs(k) * σ))
+        for (σC, σR, tol) in ((0.1σL, 0.05σL, 3e-3), (1e-3σL, 5e-3σL, 1e-3))
+            @test abs(q(1e-13, σC, σR) / q(1e-9, σC, σR) - 1) < tol
+        end
+        # the output Psi is physical: dPhi/dr + 3 Phi / r = Psi + 4πGρU at the gas nodes, measured 2.7e-2 of the left
+        # side by centred differences, where 4πGρU is 2.5e5 times it
+        s = hq(1e-9, 0.1σL, 0.05σL); c = GF.with_gas(stiff_interior(1e-9), gq; σ_C = 0.1σL, σ_R = 0.05σL,
+                                                     σ_Rr = 0.05σL, per_H = 20)
+        y = s.ys[1]; r = c.grid.r; N = length(r); ig = findfirst(i -> GF.gas_node(c, i), 1:N)
+        lhs = [(y[5, i+1] - y[5, i-1]) / (r[i+1] - r[i-1]) + 3y[5, i] / r[i] for i in ig+1:N-1]
+        rhs = [y[6, i] + 4π * G * c.mat[i].ρ * y[1, i] for i in ig+1:N-1]
+        @test maximum(abs, lhs .- rhs) < 0.1 * maximum(abs, lhs)
     end
 
     @testset "gas column against the prototype" begin
