@@ -107,7 +107,7 @@ version = "1.0"                 # Version of this configuration file
         # - "fluid1d-relax" : Radially resolved column through every layer (solid, mush, fluid) in one
         #                     relaxation recursion; set module_solid, module_mushy and module_fluid to it (or use
         #                     interfaces that make the whole column fluid).
-        # - "veitchii"      : (experimental, blocked) The whole column on face nodes (slaved mush cells, adapted grid, frequency tables), same
+        # - "veitchii"      : The whole column on face nodes (slaved mush cells, adapted grid, frequency tables), same
         #                     equations as fluid1d_relax; set module_solid, module_mushy and module_fluid to it.
         module_fluid = "fluid1d"
 
@@ -131,7 +131,7 @@ version = "1.0"                 # Version of this configuration file
             dr_min      = 10        # Minimum spacing between grid points (relaxation method; solid1d, solid1d-mush at zero frequency) [m]
             dr_max      = 300       # Maximum spacing between grid points (relaxation method; solid1d, solid1d-mush at zero frequency) [m]
             core        = "liquid"  # Core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
-            core_props  = "core"    # Core properties to use for CMB boundary condition, options: "core", "mantle"
+            core_props  = "core"    # Core properties to use for CMB boundary condition, options: "core", "mantle" (veitchii: a seed sphere of the lowest layer)
             inertial_terms = true   # Include inertial terms in the solid tidal response equations
             dbulk_power = 0.5       # Drained bulk modulus powerlaw scaling exponent
             dbulk_phi_crit = 0.7715 # Melt volume fraction above which the drained bulk modulus is zero (Biot coefficient 1)
@@ -148,13 +148,17 @@ version = "1.0"                 # Version of this configuration file
             fluid_criterion = "viscosity" # fluid1d-relax, veitchii: fluid below visc_fluid, or "skeleton" (failed frame)
             slip        = "freeslip" # fluid1d-relax, veitchii: tangential condition at solid/mush-fluid faces
             pores       = "open"    # fluid1d-relax, veitchii: pore condition at mush-fluid faces
-            # drag_law  = "uniform" # (experimental, blocked) veitchii: sigma_R from the top fluid-like layer down while fluid-like
+            drag_law    = "uniform" # veitchii: sigma_R from the top fluid-like layer down while fluid-like
 
-        # Veitchii (experimental, blocked: these keys and the model "veitchii" raise an error)
-        # [orbit.obliqua.veitchii]
-            # profile     = "limited" # "limited" (limited profile through the layer centres) or "layers" (constant per layer)
-            # grid_tol    = 1e-3      # Tolerance of the adapted grid on Im k and the heating
-            # grid_edges  = true      # Keep the interior layer edges as grid nodes
+        [orbit.obliqua.veitchii]
+            profile     = "limited" # "limited" (limited profile through the layer centres) or "layers" (constant per layer)
+            grid_tol    = 1e-3      # Tolerance of the adapted grid on Im k and the heating
+            grid_edges  = false     # Keep the interior layer edges as grid nodes
+            coriolis    = "none"    # Coriolis force of the spin: "none", "full", or "traditional" (no radial part)
+            n_max       = 12        # Highest degree coupled by the Coriolis force (with coriolis on)
+            fluid_class = "auto"    # Surface-connected fluid: "fluid" (viscous), "inviscid" (no shear stress) or "auto" (per piece)
+            buried_class = "off"    # Fluid-like regions below a solid: "off" (mush or solid), "fluid", "inviscid" or "auto"
+            coriolis_off = []       # Regions without the Coriolis force: "surface_fluid", "buried_fluid", "mush", "solid"
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

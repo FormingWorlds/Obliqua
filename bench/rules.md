@@ -35,6 +35,12 @@ on one machine means.
   varies least between runs. Recorded: the minimum and the median time, the allocated memory and the GC share.
 - Cases start cold: a new output folder, so no table of an earlier call. A case that starts warm (the output folder of
   the earlier call, as in a coupled PROTEUS run) says so in its name.
+- A case that runs Veitchii also records the solver storage `storage_MiB`: the bytes held by its largest solve
+  (node matrices, gap rows, elimination storage, node states) and by its largest error estimate (coarse solution,
+  halved-grid rows, band matrix), from the array sizes (`Veitchii.storage_peaks`). It is the same in every call and on
+  every machine, so a change between A and B is a change of the code, listed with the results. It does not count the
+  memory of concurrent calls, the compiler or garbage between collections; `Sys.maxrss` holds those, for the whole
+  process. A rise between A and B needs its reason in the pull request.
 - Each case also records at least one result (a Love number, a power, a number of solves). A speed-up that changes the
   result beyond rounding is a change of the result, and the comparison reports it.
 

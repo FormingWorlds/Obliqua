@@ -155,15 +155,16 @@ end
 end
 
 @testset "Time per file and total time for the fast suite" begin
-    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:9]
+    files = [(name = "case$i", path = "case$i.jl", tier = :unit) for i in 1:14]
     results = [Main.RecordedSet(f.name) for f in files]
     for result in results
         result.pass = 1
         result.seconds = 30
     end
+    results[end].seconds = 10                              # 400 s in all
     @test Main.check_limits("unit", files, results) === nothing
     @test_throws ErrorException Main.check_limits("fast", files, results)
-    results[1].seconds = 29
+    results[end].seconds = 9
     @test Main.check_limits("fast", files, results) === nothing
     results[1].seconds = 31
     @test_throws ErrorException Main.check_limits("unit", files, results)

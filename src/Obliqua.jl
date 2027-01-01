@@ -35,6 +35,7 @@ module Obliqua
     include("plotting.jl")
     include("rational.jl")
     include("response.jl")
+    include("veitchii/Veitchii.jl")
 
     # Import submodules
     using  .constants
@@ -53,6 +54,7 @@ module Obliqua
     import .plotting
     import .rational
     import .response
+    import .Veitchii
 
     # Include the stages of run_tides (in module Obliqua, after the submodule imports they use)
     include("config.jl")      # S1: configuration keys and read_config
@@ -61,6 +63,7 @@ module Obliqua
     include("rheology.jl")    # S3: complex moduli at the forcing frequencies
     include("segments.jl")    # S4-S5: models per segment, solving, stacking
     include("driver.jl")      #        threads and frequency tables of the segment solves
+    include("chainlength.jl") #        chain length per frequency class (Veitchii)
     include("output.jl")      # S6: heating, netCDF
 
     # Export submodules (mostly for autodoc purposes)
@@ -76,6 +79,7 @@ module Obliqua
     export load
     export interior
     export plotting
+    export Veitchii
 
     export run_tides
 
@@ -294,7 +298,7 @@ module Obliqua
         # every frequency (segments.jl, driver.jl)
         _, _, _, is_seg, segments = get_layers(p.r, labels; min_frac=c.min_frac)
         is_seg, segments, models = assign_segments(is_seg, segments, c)
-        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc))
+        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial))
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
         # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)
@@ -323,6 +327,35 @@ module Obliqua
         re_max = 3.0 * fluid_limit
         im_max = 2.0 * fluid_limit
         return precc(clamp(real(k_val), -re_max, re_max), clamp(imag(k_val), -im_max, im_max))
+    end
+
+
+    """
+        cap_tallied!(tally, k_val, n) -> precc
+
+    `cap_lovenumber(k_val, n)`, counted in `tally` (a 2-vector: the number of Love numbers it changed and the largest
+    change relative to |k|) for `report_cap`.
+    """
+    function cap_tallied!(tally::Vector{Float64}, k_val, n::Int)::precc
+        kc = cap_lovenumber(precc(k_val), n)
+        if kc != k_val
+            tally[1] += 1
+            tally[2] = max(tally[2], abs(kc - k_val) / abs(k_val))
+        end
+        return kc
+    end
+
+
+    """
+        report_cap(tally, ntotal, what)
+
+    Warn once that `cap_LN` changed `tally[1]` of `ntotal` Love numbers of `what`, the largest by `tally[2]` of |k|
+    (`cap_tallied!`). The cap is a model choice; the warning says how far the result left the solved physics.
+    """
+    function report_cap(tally::Vector{Float64}, ntotal::Integer, what::AbstractString)
+        tally[1] > 0 && @warn @sprintf("%s: cap_LN changed %d of %d Love numbers (largest change %.2e of |k|)",
+                                       what, Int(tally[1]), ntotal, tally[2])
+        return nothing
     end
 
 
@@ -367,6 +400,7 @@ module Obliqua
         enforce_energy_conservation!(prf_slice, knms_T_slice, ω, R, dv_slice, nmk, map_μ_slice, map_κ_slice, map_l_slice, map_f_slice, map_d_slice)
 
     Enforce energy conservation by scaling the heating profile and global maps to match the expected bulk heating from the k Lovenumber.
+    Returns the factor of every frequency (1 where it has no heating), for `report_rescale`.
 
     # Arguments
     - `prf_slice::Array{Float64,2}`         : Heating profile slice for the current segment.
@@ -405,6 +439,7 @@ module Obliqua
         map_l_slice  .*= ratio_4d
         map_f_slice  .*= ratio_4d
         map_d_slice  .*= ratio_4d
+        return vec(ratio)
     end
 
 

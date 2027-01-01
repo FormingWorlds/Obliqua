@@ -1,0 +1,91 @@
+# Configuration of the tutorial "Inertial waves in a magma ocean": the column of res/interior_data/veitchii_magma.json
+# from a seed sphere to the surface, solved by Veitchii with the full Coriolis force in the inertial band of m = 2.
+
+title = "Magma ocean inertial waves"
+version = "1.0"
+
+[params]
+    [params.out]
+        path        = "out/veitchii_magma/call" # Output directory
+        time        = 0.0
+        logging     = "INFO"
+        plot_fmt    = "png"
+
+[star]
+    mass            = 1.0
+
+[planet]
+    mass_tot        = 1.0
+
+[orbit]
+    semimajoraxis   = 1.0
+    eccentricity    = 0.0
+
+    [orbit.obliqua]
+        store_3D    = false     # Veitchii returns radial profiles only
+        enforce_ec  = false     # keep the heating as solved, so that the energy closure stays visible
+        optimize_scales = false
+        solid_shell = false
+        cap_LN      = false
+
+        min_frac    = 0.02
+        visc_l      = 1e2       # melt viscosity in the mush [Pa s]
+        n           = [2]
+        m           = [2]
+        spectrum    = "full"    # a sweep over forcing frequency
+        N_sigma     = 321       # number of forcing frequencies
+        p_min       = -5.865    # shortest period [log10 kyr]: 1.458e-4 rad/s (2Ω)
+        p_max       = -4.701    # longest period [log10 kyr]: 1e-5 rad/s
+        s_min       = "none"
+        s_max       = "none"
+        tables      = false     # solve at every frequency, no interpolation between them
+
+        material_mu = "andrade"
+        material_k  = "elastic"
+        alpha       = 0.3
+
+        module_solid = "veitchii" # one column from the seed sphere to the surface
+        module_mushy = "veitchii"
+        module_fluid = "veitchii"
+
+        [[orbit.obliqua.interfaces]]
+            lower    = "solid"
+            upper    = "mush"
+            variable = "viscosity"
+            value    = 5e13
+
+        [[orbit.obliqua.interfaces]]
+            lower    = "mush"
+            upper    = "fluid"
+            variable = "viscosity"
+            value    = 5e5
+
+        [orbit.obliqua.solid]
+            ncalc       = 100
+            dr_min      = 300       # grid before adaptation [m]
+            dr_max      = 3000
+            core_props  = "mantle"  # start on a seed sphere of the first layer, not on a core
+            inertial_terms = true   # inertia in every region
+            dbulk_power = 1
+            porosity_thresh = 1e-5  # layers with more melt than this are porous (mush)
+
+        [orbit.obliqua.fluid]
+            sigma_R     = 1e-6      # Rayleigh drag rate of the magma ocean [s^-1]
+            sigma_R_inf = 1e-7
+            sigma_R_prf = "dynamic"
+            H_R         = 1e5
+            efficiency  = 1e-2
+
+        [orbit.obliqua.veitchii]
+            coriolis     = "full"     # Coriolis force of the spin in every region
+            n_max        = 100        # chain length: degrees coupled by the Coriolis force
+            coriolis_off = []         # regions without the Coriolis force
+
+        [orbit.obliqua.mushy]
+            b_width     = 1e-2
+            t_width     = 1e-2
+
+[struct]                      # the column starts on a seed sphere: no core values are read
+
+[interior_energetics]
+    grain_size   = 0.1

@@ -346,7 +346,7 @@ spectrum_path(model, c, spec) = model == "veitchii" || tables_on(model, c, spec)
 """
     solve_spectrum_segment!(out, s, spec, p, b, mod, c)
 
-Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc) in one call (`solve_spectrum!`), with
+Solve segment `s` over the whole spectrum `spec` (nmk, σ, X_hansen, ecc, axial) in one call (`solve_spectrum!`), with
 frequency tables when `tables_on`: Love numbers into `out.kT` (no load Love number), heating per unit forcing into
 `out.prf`, and the channels (shear, bulk, Darcy, drag) into the one-cell maps `out.mμ`, `out.mκ`, `out.ml`, `out.md`.
 The cap on the Love numbers (cap_LN) and the energy rescaling (enforce_ec) are applied per mode inside `solve_spectrum!`.
@@ -360,7 +360,8 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     Nσ, Nl = length(σ_range), s.i_end - s.i_start + 1
 
     # response function for this model
-    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range) :
+    rot = s.model == "veitchii" && c.veitchii.coriolis !== :none && get(spec, :axial, 0.0) != 0
+    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0) :
            s.model == "fluid1d-relax" ? fluid1d_relax_response(s, p, b, mod, c) :
            throw(ArgumentError("solve_spectrum_segment!: no table response for $(s.model)"))
     
@@ -371,9 +372,17 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     i0, i1 = s.i_start, s.i_end
     # solve the spectrum
     so = (tables = tables_on(s.model, c, spec), rtol_k = c.table_rtol_k, rtol_h = c.table_rtol_h, dx0 = c.table_dx0,
-          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model)
+          prior = c.table_prior, enforce_ec = c.enforce_ec, cap_LN = c.cap_LN, key = c.outpath, model = s.model,
+          rot = rot)
+    # chain length per frequency class: the slow edge at the weakest drag of any layer
+    if rot && c.veitchii.auto_length
+        σt = filter(>(0), vec(layer_drag([0.0], p, c).σt))
+        σR = isempty(σt) ? 0.0 : minimum(σt)
+        so = merge(so, (classify = σ -> Veitchii.degree_class(σ, spec.axial, σR),))
+    end
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
+    s.model == "veitchii" && Veitchii.free_work!()
 
     # store the results in the output arrays
     iseg = s.iseg
@@ -389,34 +398,38 @@ end
 
 
 """
-    veitchii_response(p, b, mod, c, σ_range) -> resp(n, σ)
+    veitchii_response(p, b, mod, c, σ_range; axial=0.0) -> resp(n, σ; m, g)
 
 Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the grid adapted for this call (from the
-previous call's grid).
+previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
+rotating chain of (n, m) up to degree L (default `c.veitchii.n_max`), spinning at g * axial (`solve_spectrum!` passes
+g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`).
 """
-function veitchii_response(p, b, mod, c, σ_range)
-    function moduli(ω)
-        m = moduli_at(ω, p, c, mod)
-        return m.μc, m.κc, m.κdc, m.μ_core, m.κ_core
-    end
+function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
+    moduli(ω) = moduli_at(ω, p, c, mod)
     # parameters for the column solver
-    pv = (r = p.r, ρ = p.ρ, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core, R = b.R,
-          dv = b.dv)
+    pv = (r = p.r, ρ = p.ρ, ρl = p.ρl, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core,
+          R = b.R, dv = b.dv)
     # Veitchii specific config for the column solver
     v = c.veitchii
+    full = v.coriolis === :full
     # optional parameters for the column solver
     ov = (moduli = moduli, visc_l = Float64(c.visc_l), cell_rule = :slaved, grid_tol = v.grid_tol,
-          grid_edges = v.grid_edges, outpath = c.outpath,
-          kw = (σ_R = Float64(c.sigma_R), dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(c.core),
+          grid_edges = v.grid_edges, grid_chains = Veitchii.grid_chains(axial, v.n_max; full = full), outpath = c.outpath,
+          kw = (dr_min = Int(c.dr_min), dr_max = Int(c.dr_max), core = String(something(c.core, "liquid")),
                 inertial_terms = true_if_true(c.inertial_terms), porosity_thresh = Float64(c.porosity_thresh),
                 slip = c.fluid_slip, pores = c.fluid_pores, visc_fluid = c.visc_fluid,
-                fluid_criterion = c.fluid_criterion, profile = v.profile))
+                fluid_criterion = c.fluid_criterion, profile = v.profile, fluid_class = v.fluid_class,
+                buried_class = v.buried_class, seed = c.core_props == "mantle", coriolis_off = v.coriolis_off))
     
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)
 
+    # Coriolis coupling: the chain of degrees of one forced mode
+    chain(n, m, g, L) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, L; Ω = g * axial, full = full)
+
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call
-    return (n, σ) -> Veitchii.forced_response(σ, pv, ov, n, radii)
+    return (n, σ; m = -1, g = 1, L = v.n_max) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g, L))
 end
 
 
@@ -433,7 +446,7 @@ function fluid1d_relax_response(s, p, b, mod, c)
     function resp(n, σ)
         mo = moduli_at(σ, p, c, mod)
         μc, κc = mo.μc[i0:i1], mo.κc[i0:i1]
-        if abs(σ) < 1e-18
+        if abs(σ) < STATIC_SIGMA
             k, _ = run_solid1d_equil_relax(σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, mo.μ_core,
                                            mo.κ_core; dr_min=c.dr_min, dr_max=c.dr_max, n=n, m=n, core=c.core,
                                            optimize_scales=c.optimize_scales, patch=s.patch)
@@ -511,6 +524,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
            md = zeros(Float64, N_σ, nlat, nlon, N_layers))
 
     efficiency_seg = c.efficiency   # Rayleigh drag efficiency, at the core only
+    tally = zeros(2)                # the Love numbers cap_LN changed (`report_cap`)
     interp_previous = false         # the segment below is interp: its top is finished with this segment
     solve_idx, rep = distinct_modes(nmk, σ_range)
 
@@ -529,7 +543,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             n_i, m_i, _ = nmk[iss]
             σ = σ_range[iss]
             # zero forcing frequency: the solid1d variants give the equilibrium tide
-            model = (abs(σ) < 1e-18 && occursin("solid1d", s.model)) ? "solid1d-equil-relax" : s.model
+            model = (abs(σ) < STATIC_SIGMA && occursin("solid1d", s.model)) ? "solid1d-equil-relax" : s.model
             if model == "interp"
                 solve_interp_mode!(out, s, iss, σ, is_seg, b, c, n_i)
             else
@@ -547,20 +561,21 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
             σ = σ_range[iss]
             # cap this mode's Love numbers before the energy rescaling, the heating follows the capped tidal work
             if c.cap_LN
-                out.kT[iss, iseg] = cap_heating!(out, iss, s.i_start:s.i_end, out.kT[iss, iseg], n_i)  # wraps cap_lovenumber
-                out.kL[iss, iseg] = cap_lovenumber(out.kL[iss, iseg], n_i)
+                out.kT[iss, iseg] = cap_heating!(out, iss, s.i_start:s.i_end, out.kT[iss, iseg], n_i; tally = tally)
+                out.kL[iss, iseg] = cap_tallied!(tally, out.kL[iss, iseg], n_i)
             end
 
             # finish the interp mush segment below with the heating at the bottom of this one
-            interp_previous && interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+            interp_previous && interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = tally)
         end
 
         # rescale the segment's heating to the tidal work of its Love numbers (spectrum models do it per mode)
         if c.enforce_ec && !spectrum_model && any(out.prf[:, s.i_start:s.i_end] .!= 0.0)
             i0, i1 = s.i_start, s.i_end
-            @views enforce_energy_conservation!(out.prf[:, i0:i1], out.kT[:, iseg], σ_range, Float64(b.R),
+            ratio = @views enforce_energy_conservation!(out.prf[:, i0:i1], out.kT[:, iseg], σ_range, Float64(b.R),
                 Float64.(b.dv[i0:i1]), nmk, out.mμ[:, :, :, i0:i1], out.mκ[:, :, :, i0:i1], out.ml[:, :, :, i0:i1],
                 out.mf[:, :, :, i0:i1], out.md[:, :, :, i0:i1])
+            report_rescale(ratio, @sprintf("%s (%s segment %d)", s.model, s.seg, iseg))
         end
 
         # the next segment's drag efficiency becomes 1 (no longer in contact with the core)
@@ -568,6 +583,7 @@ function solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
         # the next segment's heating at its bottom finishes the current interp segment
         interp_previous = s.model == "interp" && N_σ > 0
     end
+    report_cap(tally, 2 * N_σ * length(segments), "segments")
     return out
 end
 
@@ -641,7 +657,7 @@ function solve_mode!(model, out, s, iss, σ, n_i, m_i, efficiency_seg, is_seg, p
             g_top=Float64(s.g[end]))
     elseif model == "fluid1d-relax"
         # whole column, core to surface; it classifies the layers itself (visc_fluid)
-        if abs(σ) < 1e-18
+        if abs(σ) < STATIC_SIGMA
             # zero frequency: the equilibrium tide of the whole interior, no heating, no load Love number
             out.kT[iss, iseg], _ = run_solid1d_equil_relax(
                 σ, s.ρ, s.r, s.g, s.η, μc, κc, b.R, b.m_core, b.ρ_core, μ_core, κ_core;
@@ -665,13 +681,14 @@ end
 
 
 """
-    cap_heating!(out, iss, cells, k, n) -> k_capped
+    cap_heating!(out, iss, cells, k, n; tally = zeros(2)) -> k_capped
 
-Cap the tidal Love number `k` of degree `n` (`cap_lovenumber`) and scale the heating profile and maps of `cells` at
-frequency `iss` by Im k_capped / Im k, so that the heating stays the tidal work of the Love number that is kept.
+Cap the tidal Love number `k` of degree `n` (`cap_lovenumber`, counted in `tally` for `report_cap`) and scale the
+heating profile and maps of `cells` at frequency `iss` by Im k_capped / Im k, so that the heating stays the tidal work
+of the Love number that is kept.
 """
-function cap_heating!(out, iss, cells, k, n)
-    capped = cap_lovenumber(k, n)
+function cap_heating!(out, iss, cells, k, n; tally = zeros(2))
+    capped = cap_tallied!(tally, k, n)
     if imag(capped) != imag(k) && !iszero(imag(k))
         ratio = imag(capped) / imag(k)
         out.prf[iss, cells] .*= ratio
@@ -701,12 +718,12 @@ end
 
 
 """
-    interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+    interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = zeros(2))
 
 Add the upper half of the interp mush segment below `s`: the heating interpolated down from the bottom layer of `s`,
-and its Love number increments (capped again with cap_LN).
+and its Love number increments (capped again with cap_LN, counted in `tally` for `report_cap`).
 """
-function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
+function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c; tally = zeros(2))
     iseg = s.iseg
     P_t = out.prf[iss, s.i_start]   # heating in the bottom layer of this segment
     i_sp, i_ep = is_seg[iseg-1]
@@ -716,8 +733,8 @@ function interp_upper!(out, s, iss, σ, n_i, is_seg, p, b, c)
     out.kL[iss, iseg-1] += ΔkL
     # the increment can push the capped Love number back out of bounds
     if c.cap_LN
-        out.kT[iss, iseg-1] = cap_heating!(out, iss, i_sp:i_ep, out.kT[iss, iseg-1], n_i)
-        out.kL[iss, iseg-1] = cap_lovenumber(out.kL[iss, iseg-1], n_i)
+        out.kT[iss, iseg-1] = cap_heating!(out, iss, i_sp:i_ep, out.kT[iss, iseg-1], n_i; tally = tally)
+        out.kL[iss, iseg-1] = cap_tallied!(tally, out.kL[iss, iseg-1], n_i)
     end
 end
 

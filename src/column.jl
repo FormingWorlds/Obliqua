@@ -25,9 +25,10 @@ module column
         node_slots(t)
 
     Storage slots carried by a node of type `t`: all eight for a mush, the six non-porous slots [1, 2, 3, 5, 6, 7]
-    (U, V, Phi, X, Y, Psi) for a solid or fluid node. Each node keeps its own size in the recursion.
+    (U, V, Phi, X, Y, Psi) for a solid or fluid node, and (U, Phi, X, Psi) for an inviscid fluid node (no shear stress,
+    V follows from the other states). Each node keeps its own size in the recursion.
     """
-    node_slots(t::Symbol) = t === :mush ? collect(1:8) : [SU, SV, SΦ, SX, SY, SΨ]
+    node_slots(t::Symbol) = t === :mush ? collect(1:8) : t === :inviscid ? [SU, SΦ, SX, SΨ] : [SU, SV, SΦ, SX, SY, SΨ]
 
 
     """Unit vector e_s of C^8 (8-slot storage order)."""
@@ -58,7 +59,8 @@ module column
         rows = Dict(s => cont(s) for s in (SU, SV, SΦ, SX, SY, SΨ))
         # the 4th and 8th rows of block rows n and n+1 are only present for a mush below or above, respectively
         r4 = r8 = nothing
-        isfl(t) = t === :fluid
+        isfl(t) = t === :fluid || t === :inviscid
+        shear(t) = t !== :inviscid                  # carries the tangential pair (V, Y)
 
         # top of a porous layer (slot 4, block row n)
         if lo === :mush
@@ -83,14 +85,15 @@ module column
                 r8 = (z8, unit8(SR))
             end
         end
-        # free slip at a solid/mush <-> fluid face: zero shear traction on both sides, V may jump
-        if slip === :freeslip && isfl(lo) != isfl(hi)
+        # free slip at a solid/mush <-> fluid face: zero shear traction on both sides, V may jump; next to an inviscid
+        # node always (it has no shear traction and no V to match)
+        if (slip === :freeslip && isfl(lo) != isfl(hi)) || !shear(lo) || !shear(hi)
             rows[SV] = (unit8(SY), z8)          # Y- = 0 replaces V continuity (V row of block row n)
             rows[SY] = (z8, unit8(SY))          # Y+ = 0 replaces Y continuity (Y row of block row n+1)
         end
-        up = [rows[SU], rows[SV], rows[SΦ]]
+        up = shear(lo) ? [rows[SU], rows[SV], rows[SΦ]] : [rows[SU], rows[SΦ]]
         length(node_slots(lo)) == 8 && push!(up, r4)
-        low = [rows[SX], rows[SY], rows[SΨ]]
+        low = shear(hi) ? [rows[SX], rows[SY], rows[SΨ]] : [rows[SX], rows[SΨ]]
         length(node_slots(hi)) == 8 && push!(low, r8)
         return up, low
     end
@@ -104,6 +107,7 @@ module column
     """
     function continuity_conditions(t::Symbol)
         cont(s) = (unit8(s), unit8(s))
+        t === :inviscid && return [cont(SU), cont(SΦ)], [cont(SX), cont(SΨ)]
         mush = length(node_slots(t)) == 8
         up = [cont(s) for s in (mush ? (SU, SV, SΦ, SP) : (SU, SV, SΦ))]
         low = [cont(s) for s in (mush ? (SX, SY, SΨ, SR) : (SX, SY, SΨ))]
@@ -128,19 +132,20 @@ module column
 
 
     """
-        left_null_rows(J) -> Matrix
+        left_null_rows(J; strict=true) -> Matrix
 
     Rows spanning the left null space of the full-column-rank matrix J (B J = 0, as `permutedims(nullspace(transpose(J)))`),
     computed from J with every column scaled to unit norm. The scaling leaves the null space unchanged; without it the
     regular core solutions of a small core at high degree, whose norms differ by about (r_C / R)^n, fall below the rank
-    tolerance of `nullspace` and the core gets one row too many.
+    tolerance of `nullspace` and the core gets one row too many. If J has lost rank: an error, or `nothing` with
+    `strict = false`.
     """
-    function left_null_rows(J::AbstractMatrix)
+    function left_null_rows(J::AbstractMatrix; strict::Bool = true)
         Js = J ./ transpose([max(norm(c), floatmin(Float64)) for c in eachcol(J)])
         B = permutedims(nullspace(transpose(Js)))
-        size(B, 1) == size(J, 1) - size(J, 2) ||
-            error("left_null_rows: core solutions of rank $(size(J, 1) - size(B, 1)) instead of $(size(J, 2))")
-        return B
+        size(B, 1) == size(J, 1) - size(J, 2) && return B
+        strict || return nothing
+        error("left_null_rows: core solutions of rank $(size(J, 1) - size(B, 1)) instead of $(size(J, 2))")
     end
 
 end

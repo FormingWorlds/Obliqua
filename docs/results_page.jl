@@ -11,7 +11,7 @@ const STAGES = [
     ("Spectrum", "Tidal modes and Hansen coefficients", ["spectrum", "hansen"], ["spectrum", "hansen"]),
     ("Rheology", "Complex moduli per frequency", ["rheology", "gassmann"], ["rheology"]),
     ("Segments", "Layers to segments, a model for each", ["segments"], ["segments"]),
-    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling"], ["solver"]),
+    ("Solver", "Love numbers and heating per segment", ["driver", "response", "profile_coupling"], ["solver", "response"]),
     ("Stacking", "Segments to one planet", ["stacking", "segments:load rule of the stacking"], ["stacking"]),
     ("Clamps", "Passivity and Love number limits",
      ["clamps", "obliqua:cap_lovenumber", "profile_coupling:nonnegative_heating: clamp and report, never flip"], ["clamps"]),
@@ -27,14 +27,17 @@ const SOLVERS = [
     ("solid1d-mush-relax", "Relaxation, two-phase",
      ["solid1d_mush_relax", "mush_interfaces", "obliqua:solid1d-mush-relax module", WHOLE_COLUMN], ["solid1d_mush_relax"]),
     ("fluid1d-relax", "Relaxation, whole column", ["fluid1d_relax", WHOLE_COLUMN, MELT], ["fluid1d_relax"]),
+    ("veitchii", "Face nodes and adapted grid, whole column", ["veitchii_smoke", "veitchii", "veitchii_run"],
+     ["veitchii"]),
     ("solid1d-equil-relax", "Equilibrium tide", ["solid1d_equil_relax", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
     ("solid0d", "Homogeneous sphere", ["solid0d"], String[]),
     ("fluid0d, fluid1d", "Magma ocean",
      ["fluid0d", "fluid_heating", "obliqua:Fluid module models", WHOLE_COLUMN, MELT, ZERO_FREQUENCY], String[]),
     ("interp", "Interpolation between segments", String[], String[]),
 ]
+# the smoke test runs every model with an entry in MODEL_INPUTS
 for (models, _, tests, _) in SOLVERS
-    append!(tests, ["smoke:Tidal response of $model" for model in split(models, ", ")])
+    append!(tests, ["smoke:Tidal response of $m" for m in split(models, ", ") if haskey(Obliqua.MODEL_INPUTS, m)])
 end
 
 const HISTORY_SHOWN = 100            # changes of main in the charts

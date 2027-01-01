@@ -30,7 +30,7 @@ const MODEL_SETUPS = Dict(
     "solid1d-mush-relax" => ("solid1d-mush-relax", "none", "none"),
     # the whole column: one model on every phase, so run_tides merges the segments into one
     "fluid1d-relax"      => ("fluid1d-relax", "fluid1d-relax", "fluid1d-relax"),
-    # "veitchii"         => ("veitchii", "veitchii", "veitchii"),    # blocked for now (EXPERIMENTAL, src/config.jl)
+    "veitchii"           => ("veitchii", "veitchii", "veitchii"),
 )
 
 """

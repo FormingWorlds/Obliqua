@@ -85,6 +85,14 @@ end
 
 const QUICK = Ref(false)                    # --quick (set by runbench.jl)
 
+# Solver storage of a case (Veitchii: bytes held by its largest solve and largest error estimate, from the array sizes,
+# so the same in every call). An older version without it records none, so an A/B comparison still runs.
+const VEITCHII = isdefined(Obliqua, :Veitchii) ? Obliqua.Veitchii : nothing
+has_storage() = VEITCHII !== nothing && isdefined(VEITCHII, :storage_peaks)
+storage_reset() = has_storage() ? VEITCHII.reset_storage!() : nothing
+storage_MiB() = has_storage() ? Dict{String,Any}(string(k) => v / 2^20 for (k, v) in pairs(VEITCHII.storage_peaks())) :
+                nothing
+
 """
     bench_case(f, suite, case; setup = () -> nothing, results = r -> Dict(), evals = 1)
 
@@ -99,6 +107,7 @@ function bench_case(f, suite::AbstractString, case::AbstractString; setup = () -
     rec = Dict{String,Any}("suite" => suite, "case" => case)
     try
         f(setup())                          # compile, not timed
+        storage_reset()
         times = Float64[]; allocs = Float64[]; gcs = Float64[]
         r = nothing
         nmax, budget = QUICK[] ? (20, 0.3) : (30, 1.0)
@@ -112,8 +121,12 @@ function bench_case(f, suite::AbstractString, case::AbstractString; setup = () -
         merge!(rec, Dict("time_min_s" => minimum(times) / evals, "time_med_s" => median(times) / evals, "reps" => length(times),
                          "alloc_MiB" => median(allocs), "gc_frac" => sum(gcs) / sum(times),
                          "results" => storable(results(r))))
-        @printf("  %-14s %-40s %10.4g s (median %10.4g, %2d calls) %8.0f MiB  %s\n", suite, case, rec["time_min_s"],
-                rec["time_med_s"], rec["reps"], rec["alloc_MiB"], fmt_results(rec["results"]))
+        st = storage_MiB()
+        st === nothing || (rec["storage_MiB"] = st)
+        @printf("  %-14s %-40s %10.4g s (median %10.4g, %2d calls) %8.0f MiB%s  %s\n", suite, case, rec["time_min_s"],
+                rec["time_med_s"], rec["reps"], rec["alloc_MiB"],
+                st === nothing || iszero(maximum(values(st))) ? "" : @sprintf(" (held %.1f / %.1f MiB)", st["solve"], st["estimate"]),
+                fmt_results(rec["results"]))
     catch err
         # keep going: a case this version cannot run is recorded, not skipped
         rec["error"] = first(sprint(showerror, err), 300)

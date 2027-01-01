@@ -161,11 +161,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 * **`"fluid0d"`**: Bulk fluid approximation. The fluid region is treated as a single effective layer with averaged mechanical properties; fast, but cannot resolve radial structure.
 * **`"fluid1d"`**: Same as `fluid0d`, but allows a user-specified radial heating distribution (see `[orbit.obliqua.fluid].sigma_R_prf`).
 * **`"fluid1d-relax"`**: Non-rotating, radially resolved column. The whole interior (solid, mush and fluid layers, in any order) is solved in one relaxation recursion from the core to the surface. Set it on every phase, or set interfaces that make the whole column one phase.
-
-```@raw html
-<!-- Restore with the Veitchii code:
-* **`"veitchii"`** (experimental, blocked for now): The whole column on face nodes with slaved mush cells, an adapted grid and frequency tables; same equations as `fluid1d-relax`. Set it on every phase. See [Whole column - Veitchii](@ref). -->
-```
+* **`"veitchii"`**: The whole column on face nodes with slaved mush cells, an adapted grid and frequency tables; same equations as `fluid1d-relax`. Set it on every phase. See [Whole column - Veitchii](@ref).
 
 ---
 
@@ -182,10 +178,10 @@ See [Liquid-Phase](@ref) for the underlying model.
 | NAME | TYPE | DESCRIPTION |
 | :--- | :--- | :--- |
 | `ncalc` | int | Number of sublayers for `solid1d` solvers using the shooting method. |
-| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
-| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. |
+| `dr_min` | float | Minimum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. Not used by `veitchii`, whose grid is adapted to `veitchii.grid_tol`. |
+| `dr_max` | float | Maximum spacing between grid points, relaxation method [m]. Also needed with `solid1d` and `solid1d-mush`: their zero-frequency modes are solved with `solid1d-equil-relax`. Not used by `veitchii`, whose grid is adapted to `veitchii.grid_tol`. |
 | `core` | str | Core solution used as the CMB boundary condition: `"liquid"`, `"solid"`, `"inertial-liquid"`, or `"inertial"`. See [Solid-Phase](@ref) ("The four `core` options"). |
-| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. |
+| `core_props` | str | Core properties (shear modulus, bulk modulus) to use for the CMB boundary condition: `"core"` or `"mantle"`. Veitchii with `"mantle"` starts on a seed sphere of the lowest layer's material and class, and does not read `core` (see [Seed sphere](@ref)). |
 | `inertial_terms` | bool | Include inertial terms in the solid tidal response equations. |
 | `dbulk_power` | float | Drained bulk modulus power-law scaling exponent. |
 | `dbulk_phi_crit` | float | Optional, default `0.7715`. Melt volume fraction above which the drained bulk modulus is zero (no coherent skeleton; Biot coefficient 1; Hay et al. 2025, Eq. 48). Must lie in (0.0769, 1]. |
@@ -219,7 +215,7 @@ See [Liquid-Phase](@ref) for the underlying model.
 | `fluid_criterion` | str | Optional, default `"viscosity"`. `fluid1d-relax`, `veitchii`: fluid where the viscosity is below `visc_fluid`, or (`"skeleton"`) where the drained frame has failed. |
 | `slip` | str | Optional, default `"freeslip"`. `fluid1d-relax`, `veitchii`: tangential condition at solid or mush to fluid faces (`"freeslip"`, `"noslip"`). |
 | `pores` | str | Optional, default `"open"`. `fluid1d-relax`, `veitchii`: pore condition at mush to fluid faces (`"open"`, `"closed"`). |
-| `drag_law` | str | Experimental, blocked for now (see [Veitchii Parameters](@ref)). Optional, default `"uniform"`. `veitchii`: drag profile; `"uniform"` applies `sigma_R` from the top fluid-like layer down to the first layer that is not fluid-like. |
+| `drag_law` | str | Optional, default `"uniform"`. `veitchii`: drag profile; `"uniform"` applies `sigma_R` from the top fluid-like layer down to the first layer that is not fluid-like. |
 
 ```@raw html
 </div>
@@ -228,10 +224,6 @@ See [Liquid-Phase](@ref) for the underlying model.
 ---
 
 ### Veitchii Parameters
-
-!!! warning "Experimental"
-    The model `"veitchii"`, the keys of this table and `drag_law` are blocked for now: a configuration that sets one
-    of them stops with an `ArgumentError`. The blocked options are listed in `EXPERIMENTAL` (`src/config.jl`).
 
 ```@raw html
 <p class="class-header"><span class="class-label">config</span> <span class="class-name">[orbit.obliqua.veitchii]</span></p>
@@ -245,7 +237,12 @@ See [Liquid-Phase](@ref) for the underlying model.
 | :--- | :--- | :--- |
 | `profile` | str | Optional, default `"limited"`. Material between the layer centres: `"limited"` is a limited profile (`common.limited_faces`), in which a step between uniform layers stays at their face and a smooth front moves continuously with the layer values; `"layers"` keeps the values constant per layer. |
 | `grid_tol` | float | Optional, default `1e-3`. Tolerance of the adapted grid on Im k and the heating. |
-| `grid_edges` | bool | Optional, default `true`. Keep the interior layer edges as grid nodes. |
+| `grid_edges` | bool | Optional, default `false`. Keep the interior layer edges as grid nodes. |
+| `coriolis` | str | Optional, default `"none"`. Coriolis force of the spin (`axial`): `"none"`, `"full"`, or `"traditional"` (the tangential part only). With the force on, each mode (n, m) couples the spheroidal degrees of the parity of n and the toroidal degrees of the other parity up to `n_max`, and the response depends on m and on the sign of the forcing frequency. |
+| `n_max` | int or str | Optional, default `12`. Highest degree coupled by the Coriolis force; at least every degree in `n`. The cost of a solve grows faster than the square of the number of degrees. `"auto"` chooses it per frequency class: 12 above 1.2 × 2Ω, and 12 to 60 in the inertial band and below σ_R / 10, each group (n, m, sign of σ, class) to the tolerance `table_rtol_k` on the sums PROTEUS forms, so a sum over several groups can be off by their number times it (every degree in `n` at most 12). |
+| `fluid_class` | str | Optional, default `"auto"`. Class of the surface-connected fluid: `"fluid"` (viscous), `"inviscid"` (no shear stress; the tangential motion follows from the other states, four states per degree), or `"auto"` (per fluid piece: inviscid where its shear dissipation is below 0.1 `grid_tol` of the tidal power, else viscous; see [Fluid form per piece](@ref)). |
+| `buried_class` | str | Optional, default `"off"`. Fluid-like regions not connected to the surface (under a solid lid, between two solids, a liquid core in the column): `"off"` classes them as mush or solid; `"fluid"`, `"inviscid"` or `"auto"` (as for `fluid_class`) solves them as a fluid of that class, dragged at `sigma_R` over their own extent, with closed pores at their faces. |
+| `coriolis_off` | list | Optional, default `[]`. Regions without the Coriolis force (with `coriolis` on), among `"surface_fluid"` (the fluid connected to the surface), `"buried_fluid"` (every fluid below a solid, with `buried_class` on: a liquid core in the column, a basal ocean, or a magma ocean under a lid), `"mush"` and `"solid"`. Example: `["buried_fluid"]`, a liquid core in the column that does not rotate. See [Whole column - Veitchii](@ref) ("Coriolis per region"). |
 
 ```@raw html
 </div>
@@ -318,4 +315,4 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 ### References
 
-* Hay, H. C. F. C., Hewitt, I., Rovira-Navarro, M., & Katz, R. F. (2025). Poro-viscoelastic tidal heating of Io. *Proceedings of the Royal Society A*, 481(2324), 20250607. [doi:10.1098/rspa.2025.0607](https://doi.org/10.1098/rspa.2025.0607)
+The sources are listed in the [Bibliography](@ref).

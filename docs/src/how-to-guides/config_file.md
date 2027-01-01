@@ -88,9 +88,9 @@ Controls the tidal response model.
 | `alpha` | float | Andrade creep exponent, 0 < `alpha` < 1. Used by `"andrade"` and `"sundberg-cooper"`. |
 | `kelvin_delta` | float | Optional, default `0.2`. Compliance of the Kelvin-Voigt element relative to the unrelaxed compliance ($\Delta$), a finite number $\geq 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
 | `kelvin_eta_ratio` | float | Optional, default `0.02`. Viscosity of the Kelvin-Voigt element relative to the viscosity ($\eta_K/\eta$), a finite number $> 0$. Used by `"burgers"` and `"sundberg-cooper"`. |
-| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
-| `module_mushy` | str | Mushy layer model (`"none"`, `"interp"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
-| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"` or `"veitchii"`, experimental and blocked for now). |
+| `module_solid` | str | Solid interior model (`"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`, `"fluid1d-relax"` or `"veitchii"`). |
+| `module_mushy` | str | Mushy layer model (`"none"`, `"interp"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"fluid1d-relax"` or `"veitchii"`). |
+| `module_fluid` | str | Fluid layer model (`"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"` or `"veitchii"`). |
 
 ```@raw html
 </div>

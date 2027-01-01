@@ -1,8 +1,8 @@
 const TIER = :unit
 
-# Tests of the safeguards on the results: the finite check and the passivity clamp after the stacking (src/segments.jl)
-# and the rescaling of the heating to the tidal work (src/Obliqua.jl). The Love number cap is tested in test_obliqua.jl,
-# the non-negative heating in test_profile_coupling.jl.
+# Tests of the safeguards on the results: the finite check and the passivity clamp after the stacking (src/segments.jl),
+# the rescaling of the heating to the tidal work (src/Obliqua.jl) and the reports of the cap and the rescaling. The Love
+# number cap is tested in test_obliqua.jl, the non-negative heating in test_profile_coupling.jl.
 
 using Test
 using Obliqua
@@ -37,12 +37,31 @@ using Obliqua.constants: G
         prf = [1.0 2.0; 5.0 1.0; 0.0 0.0]               # the static mode has no heating
         maps = [ones(3, 1, 1, 2) for _ in 1:5]
         ratio0 = prf[1, 1] / prf[1, 2]
-        Obliqua.enforce_energy_conservation!(view(prf, :, :), view(k, :), ω, R, dv, nmk, (view(m, :, :, :, :) for m in maps)...)
+        P0 = prf * dv
+        f = Obliqua.enforce_energy_conservation!(view(prf, :, :), view(k, :), ω, R, dv, nmk,
+                                                 (view(m, :, :, :, :) for m in maps)...)
         for i in 1:2
             work = -(2 * nmk[i][1] + 1) * R * ω[i] / (8π * G) * imag(k[i])
             @test sum(prf[i, :] .* dv) ≈ work rtol=1e-12
+            @test f[i] ≈ work / P0[i] rtol=1e-12        # the factor it reports is work over the heating solved
         end
+        @test f[3] == 1.0
         @test prf[1, 1] / prf[1, 2] ≈ ratio0 rtol=1e-12  # only the amplitude changes
         @test all(iszero, prf[3, :]) && all(isfinite, maps[1])
+    end
+
+    @testset "the cap and the rescaling report what they change" begin
+        # n = 2: |Re k| <= 4.5 and |Im k| <= 3; a Love number inside the cap is not counted
+        t = zeros(2)
+        @test Obliqua.cap_tallied!(t, 0.3 - 0.01im, 2) == 0.3 - 0.01im && t == [0.0, 0.0]
+        k = Obliqua.cap_tallied!(t, 5.0 - 4.0im, 2)
+        @test k == 4.5 - 3.0im && t[1] == 1.0
+        @test t[2] ≈ abs(0.5 - 1.0im) / abs(5.0 - 4.0im) rtol=1e-12     # change relative to |k| before the cap
+        @test_logs (:warn, r"cap_LN changed 1 of 3 Love numbers \(largest change 1.75e-01") Obliqua.report_cap(t, 3, "")
+        @test_logs Obliqua.report_cap(zeros(2), 3, "x")
+        # the rescaling warns past the closure bound of report_checks (1e-2) and names the worst factor
+        f = [1.0, 1.005, 0.4, 1.5]
+        @test_logs (:warn, r"at 2 of 4 frequencies \(worst 0.40000\)") Obliqua.report_rescale(f, "")
+        @test_logs Obliqua.report_rescale([1.0, 1.005, 0.995, 1.0], "")
     end
 end

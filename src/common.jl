@@ -17,7 +17,7 @@ module common
     using LinearAlgebra
     using Optim
 
-    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
+    export expand_layers, resample_profiles, gassmann, get_g, optimize_scales, Ynm, define_spherical_grid, get_scales, doublefactorial, dfact_pow, sbessel_inv_ratio, get_Ic, get_A, get_A!, get_surface_bc!, compute_strain_ten!, compute_darcy_flux!, compute_pore_pressure!, get_heating_profile, get_heating_map, shear_integral, strain_on_grid!, darcy_w9, strain_parts, get_heating_profile_nodal, get_heating_map_nodal, cell_average, cell_average_map
     export solver_grid, interpolate_layers, refine_layers, face_closure, limited_faces, limited_at, fluid_measure, skeleton_measure, fluid_mask
 
     
@@ -949,9 +949,25 @@ module common
 
         result = one(n)
         for k in n:-2:1
-            result *= k
+            result = Base.checked_mul(result, k)   # OverflowError from 35!! on, instead of wrapping
         end
         return result
+    end
+
+
+    """
+        dfact_pow(n, x) -> (2n + 1)!! / x^n
+
+    The leading term of 1 / j_n(x): the integer (2n + 1)!! over x^n while it fits Int64 (n <= 16), from n = 17 on a
+    product of (2j + 1) / x in the type of x.
+    """
+    function dfact_pow(n::Int, x::T) where T <: Number
+        2n + 1 <= 33 && return doublefactorial(2n + 1) / x^n
+        p = one(T)
+        for j in 1:n
+            p *= (2j + 1) / x
+        end
+        return p
     end
 
     
@@ -1074,6 +1090,9 @@ module common
             Ic[Y[6],1] = -2(n-1)*r^(n-1)
             Ic[Y[6],3] = -4π * G_norm * ρ
         elseif type == "inertial"
+            # entries in Complex{BigFloat}, normalised per column before the cast: at high degree a Bessel column
+            # underflows Float64 as a whole (from degree 49 at 1e-9 rad/s in a test stack), its direction well defined
+            Ib = zeros(Complex{BigFloat}, M, N)
             # General finite-mu, finite-K, inertial (omega != 0) solid core solution,
             # after Kervazo et al. (2021, A&A) Appendix B, Eqs. B.22-B.34, with the
             # index convention Y[2]<->Y[3] swapped relative to Kervazo's own y2(radial
@@ -1116,36 +1135,36 @@ module common
 
             # 3. Third Elementary Solution (Takeuchi & Saito 1972, Eq. 100 -- the
             # k^2->0 degenerate/regular solution). 
-            Ic[Y[1],1] = n * r^(n-1)
-            Ic[Y[2],1] = r^(n-1)
-            Ic[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
-            Ic[Y[4],1] = 2μ * (n-1) * r^(n-2)
-            Ic[Y[5],1] = (n*γ - ω^2) * r^n
-            Ic[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
+            Ib[Y[1],1] = n * r^(n-1)
+            Ib[Y[2],1] = r^(n-1)
+            Ib[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
+            Ib[Y[4],1] = 2μ * (n-1) * r^(n-2)
+            Ib[Y[5],1] = (n*γ - ω^2) * r^n
+            Ib[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
 
             # 4. Second Elementary Solution (Kervazo B.23-B.28, general finite-mu,K)
             # Scaled Analytical Solution: divided by j_n(x) to prevent numerical
             # overflow; 1/j_n and j_{n+1}/j_n come from exponentially scaled Bessel
             # functions (sbessel_inv_ratio), so no separate small-x/low-frequency
             # branch is required.
-            @info("Using full inertial solution for core boundary conditions.")
+            @info "Using full inertial solution for core boundary conditions." maxlog = 1
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
-            Ic[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
-            Ic[Y[3],2] = (-(λ + 2μ) * r^n * f * ϕl_scaled
+            Ib[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
+            Ib[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
+            Ib[Y[3],2] = (-(λ + 2μ) * r^n * f * ϕl_scaled
                           + μ * r^n / (2n+3) * (-n*(n-1)*h*ψl_scaled + 2*(2*f + n*(n+1))*ϕlp1_scaled))
-            Ic[Y[4],2] = μ * r^n * (ϕl_scaled - 1/(2n+3) * ((n-1)*h*ψl_scaled + 2*(f+1)*ϕlp1_scaled))
+            Ib[Y[4],2] = μ * r^n * (ϕl_scaled - 1/(2n+3) * ((n-1)*h*ψl_scaled + 2*(f+1)*ϕlp1_scaled))
             # Takeuchi & Saito (1972) Eq. 102's y5 has a bare (non-Bessel) term
             # -(n+1)*(shear speed)^2/r^2 in addition to (compressional speed)^2*f/r^2
-            Ic[Y[5],2] = r^(n+2) * (((β^2*f - (n+1)*α^2) / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
-            Ic[Y[6],2] = r^(n+1) * ((((2n+1)*(β^2*f - (n+1)*α^2)) / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[5],2] = r^(n+2) * (((β^2*f - (n+1)*α^2) / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[6],2] = r^(n+1) * ((((2n+1)*(β^2*f - (n+1)*α^2)) / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
 
             # 5. Third Elementary Solution (Kervazo B.23-B.28, "-" root of B.30).
             # A genuinely solid (elastic, finite mu) core has no fluid-solid
@@ -1155,34 +1174,36 @@ module common
             # this second, independent Bessel elementary solution. 
             inv_jnm, rat_nm = sbessel_inv_ratio(n, xm)
 
-            ϕl_scaled_m = doublefactorial(2n+1) / xm^n
+            ϕl_scaled_m = dfact_pow(n, xm)
             ψl_scaled_m = 2*(2n+3)/xm^2 * (inv_jnm - ϕl_scaled_m)
-            ϕlp1_scaled_m = (doublefactorial(2n+3) / xm^(n+1)) * rat_nm
+            ϕlp1_scaled_m = dfact_pow(n + 1, xm) * rat_nm
 
             pref_m = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],3] = pref_m * (0.5 * n * hm * ψl_scaled_m + fm * ϕlp1_scaled_m)
-            Ic[Y[2],3] = pref_m * (0.5 * hm * ψl_scaled_m - ϕlp1_scaled_m)
-            Ic[Y[3],3] = (-(λ + 2μ) * r^n * fm * ϕl_scaled_m
+            Ib[Y[1],3] = pref_m * (0.5 * n * hm * ψl_scaled_m + fm * ϕlp1_scaled_m)
+            Ib[Y[2],3] = pref_m * (0.5 * hm * ψl_scaled_m - ϕlp1_scaled_m)
+            Ib[Y[3],3] = (-(λ + 2μ) * r^n * fm * ϕl_scaled_m
                           + μ * r^n / (2n+3) * (-n*(n-1)*hm*ψl_scaled_m + 2*(2*fm + n*(n+1))*ϕlp1_scaled_m))
-            Ic[Y[4],3] = μ * r^n * (ϕl_scaled_m - 1/(2n+3) * ((n-1)*hm*ψl_scaled_m + 2*(fm+1)*ϕlp1_scaled_m))
-            Ic[Y[5],3] = r^(n+2) * (((β^2*fm - (n+1)*α^2) / r^2) * inv_jnm - (3γ*fm / (2*(2n+3))) * ψl_scaled_m)
-            Ic[Y[6],3] = r^(n+1) * ((((2n+1)*(β^2*fm - (n+1)*α^2)) / r^2) * inv_jnm - (3γ*((2n+1)*fm - n*hm) / (2*(2n+3))) * ψl_scaled_m)
+            Ib[Y[4],3] = μ * r^n * (ϕl_scaled_m - 1/(2n+3) * ((n-1)*hm*ψl_scaled_m + 2*(fm+1)*ϕlp1_scaled_m))
+            Ib[Y[5],3] = r^(n+2) * (((β^2*fm - (n+1)*α^2) / r^2) * inv_jnm - (3γ*fm / (2*(2n+3))) * ψl_scaled_m)
+            Ib[Y[6],3] = r^(n+1) * ((((2n+1)*(β^2*fm - (n+1)*α^2)) / r^2) * inv_jnm - (3γ*((2n+1)*fm - n*hm) / (2*(2n+3))) * ψl_scaled_m)
 
             # 6. Column-wise Normalization (Brings vectors to unit length)
             # Uses LinearAlgebra's norm. 
             for col in 1:3
-                col_norm = norm(view(Ic, :, col))
+                col_norm = norm(view(Ib, :, col))
                 if col_norm > 0.0
-                    Ic[:, col] ./= col_norm
+                    Ib[:, col] ./= col_norm
                 end
             end
+            Ic .= Ib
 
             # print rank for debugging
             @debug("Rank of Ic for inertial core: ", rank(Ic))
             @debug("Condition number of Ic for inertial core: ", cond(Ic))
 
         elseif type == "inertial-liquid"
+            Ib = zeros(Complex{BigFloat}, M, N)     # as for "inertial": normalised before the cast
             # Fluid-core (mu=0) inertial (omega != 0) solid core solution, after
             # Korenaga (2025, Icarus) Appendix B, Eqs. B.4-B.12 (the oscillating
             # homogeneous fluid sphere solution of Love 1911 / Takeuchi & Saito
@@ -1206,43 +1227,44 @@ module common
             # k^2->0 degenerate/regular solution). Y[3],Y[4] vanish here because
             # mu=0 identically in this branch (Korenaga B.4 is the mu=0 special
             # case of the same formula; verified exactly against get_A!).
-            Ic[Y[1],1] = n * r^(n-1)
-            Ic[Y[2],1] = r^(n-1)
-            Ic[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
-            Ic[Y[4],1] = 2μ * (n-1) * r^(n-2)
-            Ic[Y[5],1] = (n*γ - ω^2) * r^n
-            Ic[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
+            Ib[Y[1],1] = n * r^(n-1)
+            Ib[Y[2],1] = r^(n-1)
+            Ib[Y[3],1] = 2μ * n * (n-1) * r^(n-2)
+            Ib[Y[4],1] = 2μ * (n-1) * r^(n-2)
+            Ib[Y[5],1] = (n*γ - ω^2) * r^n
+            Ib[Y[6],1] = (2*(n-1)*n*γ - (2*n + 1)*ω^2) * r^(n-1)
 
             # 4. Second Elementary Solution (Korenaga B.5, fluid mu=0)
             # Scaled Analytical Solution: divided by j_n(x) to prevent numerical
             # overflow (1/j_n and j_{n+1}/j_n from sbessel_inv_ratio).
-            @info("Using full inertial-liquid solution for core boundary conditions.")
+            @info "Using full inertial-liquid solution for core boundary conditions." maxlog = 1
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
-            ϕl_scaled = doublefactorial(2n+1) / x^n
+            ϕl_scaled = dfact_pow(n, x)
             ψl_scaled = 2*(2n+3)/x^2 * (inv_jn - ϕl_scaled)
-            ϕlp1_scaled = (doublefactorial(2n+3) / x^(n+1)) * rat_n
+            ϕlp1_scaled = dfact_pow(n + 1, x) * rat_n
 
             pref = -r^(n+1) / (2n + 3)
 
-            Ic[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
-            Ic[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
-            Ic[Y[3],2] = -K * r^n * f * ϕl_scaled
-            Ic[Y[4],2] = 0.0
-            Ic[Y[5],2] = r^(n+2) * ((α^2 * f / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
-            Ic[Y[6],2] = r^(n+1) * (((2n+1)*α^2*f / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[1],2] = pref * (0.5 * n * h * ψl_scaled + f * ϕlp1_scaled)
+            Ib[Y[2],2] = pref * (0.5 * h * ψl_scaled - ϕlp1_scaled)
+            Ib[Y[3],2] = -K * r^n * f * ϕl_scaled
+            Ib[Y[4],2] = 0.0
+            Ib[Y[5],2] = r^(n+2) * ((α^2 * f / r^2) * inv_jn - (3γ*f / (2*(2n+3))) * ψl_scaled)
+            Ib[Y[6],2] = r^(n+1) * (((2n+1)*α^2*f / r^2) * inv_jn - (3γ*((2n+1)*f - n*h) / (2*(2n+3))) * ψl_scaled)
 
             # 5. Boundary Condition Column
-            Ic[:,3] .= 0.0
-            Ic[Y[2],3] = 1.0 # tangential slip at CMB
+            Ib[:,3] .= 0.0
+            Ib[Y[2],3] = 1.0 # tangential slip at CMB
 
             # 6. Column-wise Normalization (Brings vectors to unit length)
             for col in 1:3
-                col_norm = norm(view(Ic, :, col))
+                col_norm = norm(view(Ib, :, col))
                 if col_norm > 0.0
-                    Ic[:, col] ./= col_norm
+                    Ib[:, col] ./= col_norm
                 end
             end
+            Ic .= Ib
 
             @debug("Rank of Ic for inertial-liquid core: ", rank(Ic))
             @debug("Condition number of Ic for inertial-liquid core: ", cond(Ic))

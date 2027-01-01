@@ -1,0 +1,59 @@
+/* Veitchii method pages: figures at full width, and the flowcharts (boxes coloured by level), in both themes. */
+:root {
+  --vx-ink: #10151B; --vx-muted: #5A6773; --vx-line: #9AA6B2;
+  --vx-l0: #0072B2; --vx-l1: #E69F00; --vx-l2: #009E73; --vx-l3: #CC79A7; --vx-l4: #56B4E9; --vx-l5: #D55E00;
+}
+html.theme--documenter-dark {
+  --vx-ink: #F2F5F7; --vx-muted: #93A1AE; --vx-line: #5B6875;
+}
+
+.vx-fig { margin: 1rem 0; }
+.vx-fig img { width: 100% !important; max-width: 100%; height: auto; }
+
+.vx-flow { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; margin: 1rem 0 1.2rem;
+  font-size: .82rem; line-height: 1.35; color: var(--vx-ink); }
+.vx-head { font-weight: 700; margin: .5rem 0 .1rem; }
+.vx-row { display: grid; grid-template-columns: minmax(0, 3fr) 1.6rem minmax(0, 2fr); align-items: center; gap: .2rem; }
+.vx-row.single { grid-template-columns: minmax(0, 3fr) 1.6rem minmax(0, 2fr); }
+.vx-box { border: 1.5px solid var(--vx-c, var(--vx-line)); border-radius: 7px; padding: .4rem .65rem;
+  background: color-mix(in srgb, var(--vx-c, var(--vx-line)) 13%, transparent); text-align: center; }
+.vx-box.dashed { border-style: dashed; }
+.vx-box code { font-size: .95em; background: none; padding: 0; }
+.vx-box b { display: block; }
+.vx-down { text-align: center; color: var(--vx-muted); line-height: 1; height: .9rem; width: 60%; }
+.vx-right { text-align: center; color: var(--vx-muted); }
+.vx-lab { font-size: .72rem; color: var(--vx-muted); }
+.vx-l0 { --vx-c: var(--vx-l0); } .vx-l1 { --vx-c: var(--vx-l1); } .vx-l2 { --vx-c: var(--vx-l2); }
+.vx-l3 { --vx-c: var(--vx-l3); } .vx-l4 { --vx-c: var(--vx-l4); } .vx-l5 { --vx-c: var(--vx-l5); }
+
+.vx-legend { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .75rem; color: var(--vx-muted); }
+.vx-legend span::before { content: ""; display: inline-block; width: .8rem; height: .8rem; margin-right: .3rem;
+  vertical-align: -.1rem; border-radius: 3px; border: 1.5px solid var(--vx-c);
+  background: color-mix(in srgb, var(--vx-c) 25%, transparent); }
+
+.vx-ladder { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr); gap: .45rem .9rem;
+  align-items: center; margin: 1rem 0 1.2rem; font-size: .85rem; color: var(--vx-ink); }
+.vx-ladder .vx-box { font-weight: 700; }
+.vx-ladder p { margin: 0; }
+.vx-ladder p b { display: block; }
+
+.vx-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+.vx-cols > div { display: flex; flex-direction: column; gap: .25rem; }
+.vx-cols .vx-down { width: 100%; }
+
+.vx-matrix { display: grid; grid-template-columns: minmax(10rem, 15rem) minmax(0, 1fr); gap: 1.2rem; align-items: start;
+  margin: 1rem 0 1.2rem; font-size: .82rem; color: var(--vx-ink); }
+.vx-grid { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid var(--vx-line); }
+.vx-grid > div { aspect-ratio: 2 / 1; display: flex; align-items: center; justify-content: center; font-size: .7rem; }
+.vx-grid > .b { border: 1px solid var(--vx-c); background: color-mix(in srgb, var(--vx-c) 22%, transparent); }
+.vx-cap { text-align: center; font-size: .72rem; color: var(--vx-muted); margin-top: .2rem; }
+.vx-matrix ol { margin: 0; padding-left: 1.2rem; }
+.vx-matrix li { margin-bottom: .3rem; }
+
+.vx-strip { margin: 1rem 0 1.2rem; }
+
+@media (max-width: 640px) {
+  .vx-row, .vx-matrix, .vx-ladder { grid-template-columns: 1fr; }
+  .vx-right { display: none; }
+  .vx-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
