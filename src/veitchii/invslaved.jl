@@ -53,7 +53,7 @@ function inviscid_cell_slaving(fs, A::Vector, i::Int, ch::Chain, ss::SlaveSpec, 
     fg = fs.grid; sc = fs.scales
     P = fs.pieces[fg.piece[i+1]]
     ra, rb = fg.r[i], fg.r[i+1]; rm = 0.5 * (ra + rb); h = rb / sc.R0 - ra / sc.R0    # as x[i+1] - x[i] of the rows
-    mtm = material_at(fs.material, rm, P)
+    mtm = piece_material(fs, rm, P)
     Am = node_matrix(mtm, rm, :inviscid, fs.σ / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms)
     Aa = similar(Am); Ab = similar(Am)
     inviscid_cell_mats!(Aa, Am, Ab, fs, A, i, mtm, ch)
@@ -112,7 +112,7 @@ a, m and b (the tangential motion from the map E of each point).
 """
 function inviscid_slaved_heating(fs, sol, i::Int, c::SlavedCell, ch::Chain, ω::Real)
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
-    mtm = material_at(fs.material, rm, fs.pieces[fs.grid.piece[i+1]])
+    mtm = piece_material(fs, rm, fs.pieces[fs.grid.piece[i+1]])
     za, zm, zb = inviscid_slaved_states(sol, i, c)
     da = inviscid_densities(fs, za, fs.mat[i], ra, ch, ω)
     dm = inviscid_densities(fs, zm, mtm, rm, ch, ω)

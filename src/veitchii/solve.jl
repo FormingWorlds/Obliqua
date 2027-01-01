@@ -394,7 +394,8 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Sym
     tick!(timer, :node_matrices, t0)
     emb = nothing; sdiag = nothing
     if cell_rule === :slaved
-        Cu, Du, Cl, Dl, nfast, cellinfo, emb, sdiag = slaved_gap_rows(fs, A, ch; timer = timer, work = work, kwargs...)
+        Cu, Du, Cl, Dl, nfast, cellinfo, emb, sdiag = slaved_gap_rows(fs, A, ch; heat = heat, timer = timer,
+                                                                      work = work, kwargs...)
     else
         Cu, Du, Cl, Dl, nfast, cellinfo = face_gap_rows(fs, A, ch; cell_rule = cell_rule, timer = timer, work = work,
                                                         kwargs...)

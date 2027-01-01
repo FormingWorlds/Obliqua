@@ -236,15 +236,15 @@ function resolved(c, lim::Real)
 end
 
 """
-    class_runs(fs, cls) -> Vector{UnitRange{Int}}
+    class_runs(fs, cls; gas=true) -> Vector{UnitRange{Int}}
 
-Runs of consecutive nodes of class `cls` not separated by a link, as node index ranges (gas nodes, of type :inviscid,
-in none).
+Runs of consecutive nodes of class `cls` not separated by a link, as node index ranges; gas nodes (of type :inviscid)
+only with `gas` (the ground link separates them from the nodes below).
 """
-function class_runs(fs, cls::Symbol)
+function class_runs(fs, cls::Symbol; gas::Bool = true)
     fg = fs.grid; N = length(fg.r)
     runs = UnitRange{Int}[]
-    of(i) = fg.types[i] === cls && !gas_node(fs, i)          # gas nodes (type :inviscid) are not slaved
+    of(i) = fg.types[i] === cls && (gas || !gas_node(fs, i))
     i = 1
     while i <= N
         if !of(i)
@@ -405,14 +405,18 @@ function stretch_maps(G::AbstractVector, W::AbstractVector, H::AbstractVector, f
 end
 
 """
-    end_layer(L, A12, B, H, M0, Mp, ss, side, h; end_decay) -> NamedTuple or nothing
+    end_layer(L, A12, B, H, M0, Mp, ss, side, h; end_decay, Lp=nothing) -> NamedTuple or nothing
 
 Decoupled coordinates at the full node on `side` (:a or :b) of a cell: fibre map M from one step with the derivative
 of M0 = A12 L^-1, the invariant subspace Q1 (balanced, z~ = D Q1 w, w' = T11 w) of the layer decaying into the cell
 from that node (Re < 0 at a, Re > 0 at b), the map P of the node state to x^ and the layer rows Fr (Q2' D^-1 z~ = 0:
 no layer arriving from the other end). Nothing when the layer does not decay by exp(-end_decay) across the cell.
+With the slope `Lp` of L at the node, the layer rows take the layer subspace of z~' = L(x) z~ to first order in
+1 / (|λ| L_s) (L_s the length over which L changes) instead of the invariant subspace of the frozen L, which is off by
+about 1 / (2 |λ| L_s): two Sylvester solves in the Schur form, T22 Y - Y T11 = -Q2' Lp Q1, T22 R - R T11 = Y, and
+the rows (Q2' - R Q1') D^-1 z~ = 0.
 """
-function end_layer(L, A12, B, H, M0, Mp, ss::SlaveSpec, side::Symbol, h::Real; end_decay::Real = 15.0)
+function end_layer(L, A12, B, H, M0, Mp, ss::SlaveSpec, side::Symbol, h::Real; end_decay::Real = 15.0, Lp = nothing)
     Mr = length(ss.slow); Fn = length(ss.fast); K = Fn ÷ 2; M = Mr + Fn
     Mf = (A12 .+ B * M0 .- Mp) / L                          # one fixed-point step of M at the node
     # ordered Schur form of the balanced fast matrix D^-1 L D (a fluid's has entries of order 1/mu next to entries of
@@ -425,15 +429,23 @@ function end_layer(L, A12, B, H, M0, Mp, ss::SlaveSpec, side::Symbol, h::Real; e
     S = ordschur(S, sel)
     Q1 = S.Z[:, 1:K]; Q2 = S.Z[:, K+1:end]; T11 = S.T[1:K, 1:K]
     minimum(x -> abs(real(x)), diag(T11)) * h >= end_decay || return nothing
+    # with the slope Lp of L: the layer subspace of z~' = L(x) z~ to first order, span(Q1 + Q2 R)
+    Q2r = Matrix(Q2')
+    if Lp !== nothing
+        T22 = S.T[K+1:end, K+1:end]
+        Y = sylvester(T22, -T11, Q2r * ((Lp .* transpose(D)) ./ D) * Q1)
+        Q2r .-= sylvester(T22, -T11, -Y) * Q1'
+    end
     # x^ = P y and z~ = Z y of the node state y
     P = zeros(ComplexF64, Mr, M); Z = zeros(ComplexF64, Fn, M)
     P[:, ss.slow] .= Matrix{ComplexF64}(I, Mr, Mr) .+ Mf * H; P[:, ss.fast] .= -Mf
     Z[:, ss.slow] .= -H; Z[:, ss.fast] .= Matrix{ComplexF64}(I, Fn, Fn)
-    return (H = Matrix{ComplexF64}(H), M = Mf, Q1 = Q1, T11 = T11, D = D, P = P, Fr = Q2' * (Z ./ D))
+    return (H = Matrix{ComplexF64}(H), M = Mf, Q1 = Q1, T11 = T11, D = D, P = P, Fr = Q2r * (Z ./ D))
 end
 
 """
-    decoupled_cell(cd, pa, pm, pb, ss, h, P1, P2; full_a, full_b, end_decay) -> (Cu, Du, Cl, Dl, EndCell) or nothing
+    decoupled_cell(cd, pa, pm, pb, ss, h, P1, P2; full_a, full_b, end_decay, layer_order=0)
+        -> (Cu, Du, Cl, Dl, EndCell) or nothing
 
 Cell between a full node and a slaved one: the full node is at a (`full_a`) or at b (`full_b`). A full
 node is written in the decoupled coordinates of the singularly perturbed system,
@@ -443,18 +455,22 @@ node is written in the decoupled coordinates of the singularly perturbed system,
 with the slaving map H of the cell (`cd`, as for the slaved cells) and the fibre map M (`end_layer`). The rows are
 Hermite-Simpson on x^ between the nodes (x^ = x at a slaved node) and, at each full node, zero amplitude of the layer
 that would arrive from the other end (`end_layer`). Each layer must decay by exp(-end_decay) across the cell, so that
-it has died out at the other node. The `EndCell` holds what the heating and the midpoint value need.
+it has died out at the other node. With `layer_order = 1` the layer rows take the first-order layer subspace
+(`end_layer`, the slope of L from the cell's quadratic). The `EndCell` holds what the heating and the midpoint value
+need.
 """
 function decoupled_cell(cd, pa::GPoint, pm::GPoint, pb::GPoint, ss::SlaveSpec, h::Real, P1::AbstractMatrix,
-                        P2::AbstractMatrix; full_a::Bool, full_b::Bool, end_decay::Real = 15.0)
+                        P2::AbstractMatrix; full_a::Bool, full_b::Bool, end_decay::Real = 15.0,
+                        layer_order::Int = 0)
     Mr = length(ss.slow); Fn = length(ss.fast); K = Fn ÷ 2; M = Mr + Fn
     # fast matrix on the slow manifold, L = A22 - H A12, and M0 = A12 L^-1 at a, m, b
     La = pa.A22 .- cd.Ha * pa.A12; Lm = pm.A22 .- cd.Hm * pm.A12; Lb = pb.A22 .- cd.Hb * pb.A12
     M0a = pa.A12 / La; M0m = pm.A12 / Lm; M0b = pb.A12 / Lb
     Mpa, _, Mpb = cell_derivs(M0a, M0m, M0b, h)
-    ea = full_a ? end_layer(La, pa.A12, cd.Ba, cd.Ha, M0a, Mpa, ss, :a, h; end_decay = end_decay) : nothing
+    Lpa, _, Lpb = layer_order == 1 ? cell_derivs(La, Lm, Lb, h) : (nothing, nothing, nothing)
+    ea = full_a ? end_layer(La, pa.A12, cd.Ba, cd.Ha, M0a, Mpa, ss, :a, h; end_decay = end_decay, Lp = Lpa) : nothing
     (full_a && ea === nothing) && return nothing
-    eb = full_b ? end_layer(Lb, pb.A12, cd.Bb, cd.Hb, M0b, Mpb, ss, :b, h; end_decay = end_decay) : nothing
+    eb = full_b ? end_layer(Lb, pb.A12, cd.Bb, cd.Hb, M0b, Mpb, ss, :b, h; end_decay = end_decay, Lp = Lpb) : nothing
     (full_b && eb === nothing) && return nothing
     # Hermite-Simpson on x^ between the nodes: Mr rows, split into the upper (`ss.up`) and lower halves
     cu, du, cl, dl = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, P1, P2)
@@ -480,7 +496,7 @@ function fitted_scratch end
 
 """
     slaved_gap_rows(fs, A, ch; slave_classes=(:mush, :inviscid), slaving=slave_options(), end_decay=15.0, tau=Inf,
-                    gap=4, sep=1e3, fit_track=true)
+                    gap=4, sep=1e3, fit_track=true, heat=nothing, layer_order=0)
         -> (Cu, Du, Cl, Dl, nfast, cellinfo, emb, diag)
 
 Gap rows of the face-node column with slaved runs of the classes `slave_classes` (`SlaveSpec`: the compaction pairs of a
@@ -506,7 +522,11 @@ holds the slaving data per node, with `diag.slow[i]` the slow slots of node i's 
 
 Inviscid cells use the cell variables with the density slope of their own quadratic. The zeros of N² inside
 knot intervals are bridged (turning.jl): a zero is treated when the anchor cells of its bridge converge, and the nodes
-near it are slaved with their stretch without a node test, their cells evaluated pointwise.
+near it are slaved with their stretch without a node test, their cells evaluated pointwise. Gas nodes are inviscid
+nodes whose matrices carry the profile's slope (gas.jl); under a heating source `heat` (`gas_heating`) they stay full.
+End cells take the layer rows of order `layer_order` (`decoupled_cell`), gas end cells always the first-order ones:
+the frozen layer subspace put Im k of an uncooled gas 3.2e-3 and 1.0e-3 off at 1e-8 and 1e-9 rad/s (1 / (2 |λ| H)
+with |λ| H = 157 and 500), the first-order one 1.7e-5 and 5.5e-6 with end cells of H / 4.
 
 The maps are iterated with `fstep`, as the coupling of the fast states through the slow ones makes `gstep` slow or
 divergent in a soft fluid. Before the margins, a full node between slaved stretches put the heating of the test stack
@@ -526,7 +546,8 @@ cells put the heating closure of the molten column at 1e-7 rad/s off by 1.3e-4 (
 """
 function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :inviscid), slaving = slave_options(),
                          end_decay::Real = 15.0, tau::Real = Inf, gap::Real = 4.0, sep::Real = 1e3,
-                         fit_track::Bool = true, timer = nothing, work = nothing)
+                         fit_track::Bool = true, heat = nothing, layer_order::Int = 0, timer = nothing,
+                         work = nothing)
     check_arg(all(in((:mush, :fluid, :solid, :inviscid)), slave_classes),
               "slaved_gap_rows: slave_classes may hold :mush, :fluid, :solid and :inviscid")
     fg = fs.grid; sc = fs.scales; m = fs.material
@@ -550,9 +571,11 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     # ---- 0. slaving data at every node of a slaved class: the point and its leading map H0
     pts = Vector{Any}(nothing, N); Hn = Vector{Any}(nothing, N)
     nspec = Vector{Any}(nothing, N); nscr = Vector{Any}(nothing, N)      # spec and scratch of each node's run
-    isinv(i) = t[i] === :inviscid && haskey(specs, :inviscid) && !gas_node(fs, i)
+    # gas nodes stay full under a heating source (the slaved rows take none)
+    skip(i) = heat !== nothing && gas_node(fs, i)
+    isinv(i) = t[i] === :inviscid && haskey(specs, :inviscid) && !skip(i)
     for i in 1:N
-        (haskey(specs, t[i]) && !gas_node(fs, i)) || continue
+        (haskey(specs, t[i]) && !skip(i)) || continue
         nspec[i] = specs[t[i]]; nscr[i] = scr[t[i]]
         pts[i] = isinv(i) ? GPoint(inviscid_node_matrix(fs, A, i, ch), specs[:inviscid]) :
                  GPoint(A[i], specs[t[i]]; work = work)
@@ -622,7 +645,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     # from the quadratic through a, m, b, so that the terms in the derivatives of the corrections are kept)
     function cell_slaving(i)
         P = fs.pieces[fg.piece[i+1]]
-        P.cls === :inviscid && return icell(i)
+        P.cls in (:inviscid, :gas) && return icell(i)
         ss = nspec[i]; sb = nscr[i]
         rm = 0.5 * (fg.r[i] + fg.r[i+1]); h = x[i+1] - x[i]
         Mf = size(A[i], 1); Mr = length(ss.slow); Fn = length(ss.fast)
@@ -690,7 +713,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     end
     # each run takes the first set whose stretches need no split, else the set that slaves the most nodes, the first on
     # a tie
-    for c in slave_classes, run in class_runs(fs, c)
+    for c in slave_classes, run in class_runs(fs, c; gas = heat === nothing)
         length(run) > 2 || continue
         lo, hi = first(run), last(run)
         function reset!()
@@ -807,7 +830,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         cd = rcell(i)
         ss = cd.ss; Mr = length(ss.slow)
         r = decoupled_cell(cd, cd.pa, cd.pm, cd.pb, ss, cd.h, view(P1, 1:Mr, 1:Mr), view(P2, 1:Mr, 1:Mr);
-                           full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay)
+                           full_a = !slaved[i], full_b = !slaved[i+1], end_decay = end_decay,
+                           layer_order = gas_node(fs, i + 1) ? 1 : layer_order)
         r === nothing && return r
         # the full node's columns act on its stored state
         cu, du, cl, dl, _ = r
@@ -883,15 +907,15 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         P = fs.pieces[fg.piece[i+1]]
         if haskey(ends, i)
             Cu[i], Du[i], Cl[i], Dl[i], cellinfo[i] = ends[i]
-        elseif P.cls === :gas
-            Cu[i], Du[i], Cl[i], Dl[i] = gas_cell_rows(fs, A, i, ch)
-            cellinfo[i] = GasCell()
         elseif slaved[i] && slaved[i+1]
             cd = rcell(i)
             ss = cd.ss; Mr = length(ss.slow)
             Cu[i], Du[i], Cl[i], Dl[i] = simpson_rows(cd.Ba, cd.Bm, cd.Bb, h, ss.up, view(P1, 1:Mr, 1:Mr),
                                                       view(P2, 1:Mr, 1:Mr); work = work)
             cellinfo[i] = SlavedCell(ss.cls, h, ss.slow, ss.fast, cd.Ha, cd.Hm, cd.Hb, cd.Ba, cd.Bm, cd.Bb, cd.vars)
+        elseif P.cls === :gas
+            Cu[i], Du[i], Cl[i], Dl[i] = gas_cell_rows(fs, A, i, ch)
+            cellinfo[i] = GasCell()
         else
             M = size(A[i], 1)
             rm = 0.5 * (fg.r[i] + fg.r[i+1])

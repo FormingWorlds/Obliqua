@@ -337,6 +337,55 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         end
     end
 
+    @testset "first-order layer subspace of an end cell" begin
+        # z' = L(x) z with L = S R(κx) diag(-λ, λ) R(κx)' S^-1 (R a rotation, S = diag(1, 1e6) for the balancing): in
+        # the rotating frame u' = [-λ κ; -κ λ] u, so the layer decaying upward from a node is R(κx) (κ, λ - μ) and the
+        # one growing toward it R(κx) (κ, λ + μ), μ = (λ² - κ²)^1/2. The rows of the frozen L miss them by κ / (2λ),
+        # the first-order rows by 0.05 to 0.15 (κ / λ)² (measured at λ / κ = 20, 50, 200)
+        Rm(θ) = [cos(θ) -sin(θ); sin(θ) cos(θ)]; Jr = [0.0 -1.0; 1.0 0.0]; S = Diagonal([1.0, 1e6])
+        ss = GF.SlaveSpec(:inviscid, GF.Chain([2], [2])); Z2 = zeros(ComplexF64, 2, 2)
+        for λ in (20.0, 50.0, 200.0)
+            κ, x0 = 1.0, 0.3; μ = sqrt(λ^2 - κ^2); Mx = Rm(κ * x0) * Diagonal([-λ, λ]) * Rm(κ * x0)'
+            L = ComplexF64.(S * Mx / S); Lp = ComplexF64.(κ .* (S * (Jr * Mx - Mx * Jr) / S))
+            for (side, zu) in ((:a, Rm(κ * x0) * [κ, λ - μ]), (:b, Rm(κ * x0) * [κ, λ + μ]))
+                row(lp) = GF.end_layer(L, Z2, Z2, Z2, Z2, Z2, ss, side, 1.0; Lp = lp).Fr[:, ss.fast] * S
+                mis(F) = abs(only(F * zu)) / (norm(F) * norm(zu))
+                @test isapprox(mis(row(nothing)), κ / (2λ); rtol = 0.01)
+                @test mis(row(Lp)) < 0.2 * (κ / λ)^2
+            end
+        end
+    end
+
+    @testset "slaved gas" begin
+        # isothermal gas, no cooling, drag 0.05 σ_L, 1e-8 rad/s (|λ| H = 157): all inner gas nodes on 4 per H slaved;
+        # against the full rule on 1280 per H (which resolves the ground layer) Im k measured 1.6e-5 off (3.2e-3 with
+        # the frozen layer rows), Re 1.3e-6, closure 1e-15. All loss is drag: the bulk channel measured 2.1e-3 of it, in
+        # the ground end cell (-0.92 with Simpson's rule on the layer's node value)
+        _, σL = gas_case(:earth)
+        xl = collect(range(0, 60, length = 31))
+        gq = GF.gas_profile(1e5 .* exp.(-xl), fill(250.0, 31); Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        cq(σ, per_H; σ_C = 0.0) = GF.with_gas(stiff_interior(σ), gq; σ_C = σ_C, σ_R = 0.05σL, σ_Rr = 0.05σL,
+                                               per_H = per_H)
+        c = cq(1e-8, 4); N = length(c.grid.r); ig = findfirst(i -> GF.gas_node(c, i), 1:N)
+        col = GF.face_solve_column(c; n = 2); s = col.sol
+        kf = GF.face_solve(cq(1e-8, 1280), 2; cell_rule = :simpson).k
+        @test count(s.slaving.slaved[ig:N]) == N - ig - 1
+        @test count(x -> x isa GF.EndCell, s.cellinfo[ig:N-1]) == 2
+        @test abs(imag(s.k - kf)) / abs(imag(kf)) < 5e-5
+        @test abs(real(s.k - kf)) / abs(real(kf)) < 1e-5
+        @test abs(GF.gas_budget(c, col).closure) < 1e-12
+        gc = findall(>=(R_G - 1.0), col.heating.r_cells[1:end-1])               # the gas cells
+        @test maximum(abs, col.heating.bulk[gc]) < 3e-3 * maximum(abs, col.heating.drag[gc])
+        # under heating the gas stays full (the slaved rows take no source yet)
+        sh = GF.face_solve(c, 2; heating = (J = x -> 1e-2 * exp(-0.3x),))
+        @test all(x -> x isa GF.GasCell, sh.cellinfo[ig:N-1])
+        # the test cooling (0.1 σ_L) makes the pair slow, |λ| H = 6.5 at every σ << σ_C: no gas node is slaved, even
+        # on cells of one scale height, and the rules build the same rows
+        c1 = cq(1e-10, 1; σ_C = 0.1σL); s1 = GF.face_solve(c1, 2)
+        @test !any(s1.slaving.slaved[ig:end])
+        @test abs(s1.k - GF.face_solve(c1, 2; cell_rule = :simpson).k) < 1e-13
+    end
+
     @testset "gas column against the prototype" begin
         # (case, σ / σ_L, law, prototype δp_s / ρ_s, prototype k_g, tolerance on k_g); measured at most 3.2e-9 on the
         # ratio (1.4e-10 on the smooth profile, whose 8001 levels are all nodes) and 9e-8 on k_g.

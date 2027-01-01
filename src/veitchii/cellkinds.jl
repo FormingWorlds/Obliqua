@@ -82,9 +82,11 @@ cell_heating(::TrapezoidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1
 cell_heating(::InviscidCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     inviscid_cell_heating(fs, sol, i, ch, ω)
 cell_heating(c::SlavedCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    gas_node(fs, i + 1) ? gas_cell_heating(fs, sol, i, ch, ω; cell = c) :
     c.cls === :inviscid ? inviscid_slaved_heating(fs, sol, i, c, as_chain(ch), ω) :
     slaved_cell_heating(fs, sol, i, c, ch, ω; T = T)
 cell_heating(c::EndCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
+    gas_node(fs, i + 1) ? gas_cell_heating(fs, sol, i, ch, ω; cell = c) :
     c.cls === :inviscid ? inviscid_end_heating(fs, sol, i, c, as_chain(ch), ω) :
     decoupled_cell_heating(fs, sol, i, c, ch, ω; T = T)
 

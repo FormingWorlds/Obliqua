@@ -214,7 +214,7 @@ end
 
 # cell matrices of inviscid cell i at its two nodes and midpoint (from the node matrices A[i], A[i+1] and the midpoint
 # matrix Am at zero slope, overwritten), with the density slope of the quadratic through the three densities
-function inviscid_cell_mats!(Aa, Am, Ab, fs, A::Vector, i::Int, mtm::MaterialAt, ch::Chain)
+function inviscid_cell_mats!(Aa, Am, Ab, fs, A::Vector, i::Int, mtm, ch::Chain)
     sc = fs.scales
     h = (fs.grid.r[i+1] - fs.grid.r[i]) / sc.R0
     mta, mtb = fs.mat[i], fs.mat[i+1]
