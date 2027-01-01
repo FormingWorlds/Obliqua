@@ -1,4 +1,4 @@
-const TIER = :slow
+const TIER = :smoke
 
 using Test
 using LinearAlgebra

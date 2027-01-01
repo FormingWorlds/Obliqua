@@ -1,7 +1,8 @@
 const TIER = :smoke
 
-# Fast checks of Veitchii for the pull-request suite (the other Veitchii files are in the slow tier, run_tides through
-# Veitchii in test_veitchii_run.jl: its first call compiles for about 100 s, near the smoke limit):
+# Fast checks of Veitchii for the pull-request suite, with test_veitchii_core.jl and test_veitchii_seed.jl (the other
+# Veitchii files are in the slow tier, run_tides through Veitchii in test_veitchii_run.jl: its first call compiles for
+# about 100 s, near the smoke limit):
 #   1. a column without dissipation (elastic, no fluid): the grid adapts to |k| alone, and the response is lossless,
 #      passive and within the grid tolerance of a finer grid;
 #   2. the sense of the spin: the n = 2 Kelvin mode of a fluid sphere splits by m C Ω = Ω (Ledoux constant C = 1/n),
