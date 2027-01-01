@@ -123,6 +123,10 @@ function report_checks(res, σs, model; closure_tol=1e-2)
 end
 
 
+# the interior's part of the tidal work of a response: the rest goes into the gas piece and out of its top
+interior_share(r) = hasproperty(r, :share) ? r.share : 1.0
+
+
 """
     report_rescale(ratio, what; closure_tol=1e-2)
 
@@ -292,11 +296,11 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
             r = res[at[abs(σ_range[i])]]
             k = capped(r.k, n)
             k_mode[i] = σ_range[i] > 0 ? k : conj(k)
-            # scale the heating so that its volume integral equals the tidal work of this mode
+            # scale the heating so that its volume integral equals the interior's share of the tidal work of this mode
             ratio = 1.0
             if o.enforce_ec
                 ssum = sum(r.prf .* dv)
-                ssum > 0 && (ratio = -tidal_pref(n, abs(σ_range[i]), R) * imag(k) / ssum)
+                ssum > 0 && (ratio = -tidal_pref(n, abs(σ_range[i]), R) * imag(k) * interior_share(r) / ssum)
             end
             prf_mode[i, :] .= r.prf .* ratio
             ch_mode[i, :, :] .= r.ch .* ratio
@@ -309,7 +313,7 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
     #   k  the Love number;
     #   q  the shape of the heating, as shares of the total (row 1: the profile, rows 2-5: the channels shear,
     #      bulk, Darcy, drag);
-    #   c  the closure factor, heating over tidal work (1 with enforce_ec, so the heating is the work exactly).
+    #   c  the closure factor, heating over tidal work (with enforce_ec the interior's share of it, 1 without gas).
     # The heating of a mode is then c times its tidal work, distributed by q.
     diag = Dict{Float64,Any}()          # the raw responses at the solved frequencies, for the checks
     lk = ReentrantLock()
@@ -326,7 +330,7 @@ function solve_group!(k_mode, prf_mode, ch_mode, rg, resp, n, modes, pkey, label
             q[2:5, :] .= r.ch .* dv' ./ total
         end
         work = -tidal_pref(n, σ, R) * imag(r.k)
-        c = o.enforce_ec ? 1.0 : (work != 0 ? total / work : 0.0)
+        c = o.enforce_ec ? interior_share(r) : (work != 0 ? total / work : 0.0)
         return (r.k, q, c)
     end
 

@@ -361,7 +361,8 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
 
     # response function for this model
     rot = s.model == "veitchii" && c.veitchii.coriolis !== :none && get(spec, :axial, 0.0) != 0
-    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0) :
+    resp = s.model == "veitchii" ? veitchii_response(p, b, mod, c, σ_range; axial = rot ? spec.axial : 0.0,
+                                                     gas = get(spec, :gas, nothing)) :
            s.model == "fluid1d-relax" ? fluid1d_relax_response(s, p, b, mod, c) :
            throw(ArgumentError("solve_spectrum_segment!: no table response for $(s.model)"))
     
@@ -403,9 +404,10 @@ end
 Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the grid adapted for this call (from the
 previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
 rotating chain of (n, m) up to degree L (default `c.veitchii.n_max`), spinning at g * axial (`solve_spectrum!` passes
-g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`).
+g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`). `gas` (`gas_setup`) puts the atmosphere on top of
+every column solved; the grid of the interior is adapted without it.
 """
-function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
+function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0, gas = nothing)
     moduli(ω) = moduli_at(ω, p, c, mod)
     # parameters for the column solver
     pv = (r = p.r, ρ = p.ρ, ρl = p.ρl, η = p.η, ϕ = p.ϕ, K = p.K, κl = p.κl_prf, m_core = b.m_core, ρ_core = b.ρ_core,
@@ -424,6 +426,7 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0)
     
     # obtain the accuracy based grid resolution for the column solver
     radii = Veitchii.column_grid(pv, ov, σ_range)
+    gas === nothing || (ov = merge(ov, (gas = gas,)))
 
     # Coriolis coupling: the chain of degrees of one forced mode
     chain(n, m, g, L) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, L; Ω = g * axial, full = full)

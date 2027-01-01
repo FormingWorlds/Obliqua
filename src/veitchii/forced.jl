@@ -63,20 +63,26 @@ their volume integral is the energy closure times the tidal work -pref(n, σ) Im
 `closure`, `passive`, `finite`. A zero frequency returns Re k only: the equilibrium tide (`equilibrium_k`, any
 chain) where `relaxes_static(o)`, else the face solve at `STATIC_SIGMA` (1e-18 rad/s), the threshold itself, so
 that k is continuous there.
+
+With `o.gas` (`gas_setup`: fs -> fs with the gas piece on top) every column at σ != 0 carries the atmosphere; the zero
+frequency stays the interior's. The tidal work then also leaves through the air and its top: `closure` is
+(dissipation + energy out of the top) / work (`gas_budget`), and `share` the interior's part of that sum, which the
+heating profiles carry (1 without gas).
 """
 function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static = abs(σ) < STATIC_SIGMA
     ω = static ? STATIC_SIGMA : σ
     # auto fluid pieces: the form of the nearest goal frequency of the grid, checked below where it is algebraic
     vis0 = static ? Float64[] : response_form(String(o.outpath), ω)
-    fs = face_spec_at(ω, p, o; nodes = radii, viscous = vis0)
+    air(f) = static || !hasproperty(o, :gas) ? f : o.gas(f)
+    fs = air(face_spec_at(ω, p, o; nodes = radii, viscous = vis0))
     Nl = length(p.ρ)
 
     # the static response is the equilibrium tide if the column relaxes at σ = 0
     if static && relaxes_static(o)
         k0 = equilibrium_k(fs.material.p, fs.ρ_core, n; seed = seeded(fs))
         return (k=ComplexF64(k0, 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
-                passive=true, finite=isfinite(k0))
+                passive=true, finite=isfinite(k0), share=1.0)
     end
     static && @warn "Veitchii: shear modulus left at zero frequency or a core that is not liquid; the static " *
                     "response is the face solve at $STATIC_SIGMA rad/s" maxlog = 1
@@ -94,7 +100,7 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
         # if the viscous pieces have changed...
         if length(vis) > length(vis0)
             # ...update the face specification
-            fs = face_spec_at(ω, p, o; nodes = radii, viscous = sort(vis))
+            fs = air(face_spec_at(ω, p, o; nodes = radii, viscous = sort(vis)))
             # solve again
             cc = face_solve_column(fs; n=n, cell_rule=o.cell_rule, chain=chain, work=w)
         end
@@ -109,15 +115,21 @@ function forced_response(σ::Float64, p, o, n::Int, radii; chain = nothing)
     static || record_peak!(o, σ, chain, k)
     if static
         return (k=ComplexF64(real(k), 0.0), prf=zeros(Float64, Nl), ch=zeros(Float64, 4, Nl), closure=1.0,
-                passive=true, finite=isfinite(k))
+                passive=true, finite=isfinite(k), share=1.0)
     end
-    P4 = face_channel_powers(c.heating, p.r)
+    P4 = face_channel_powers(c.heating, p.r)      # interior layers only: the gas lies above p.r[end]
+    closure, share = Float64(c.closure), 1.0
+    if has_gas(fs)
+        bud = gas_budget(fs, c)
+        closure = bud.closure + 1
+        share = sum(P4) / (bud.P_total + bud.F_top)
+    end
     work = -column_pref(n, ω, Float64(p.R)) * imag(k)
     scale = c.P_tide != 0 ? work / c.P_tide : 0.0          # heating in units of the tidal work of this forcing
     ch4 = P4 .* scale ./ Float64.(p.dv)'
     prf = vec(sum(ch4, dims=1))
-    return (k=k, prf=prf, ch=ch4, closure=Float64(c.closure), passive=c.passive,
-            finite=isfinite(k) && all(isfinite, prf))
+    return (k=k, prf=prf, ch=ch4, closure=closure, passive=c.passive,
+            finite=isfinite(k) && all(isfinite, prf), share=share)
 end
 
 

@@ -250,6 +250,34 @@ See [Liquid-Phase](@ref) for the underlying model.
 
 ---
 
+### Gas Piece Parameters
+
+```@raw html
+<p class="class-header"><span class="class-label">config</span> <span class="class-name">[orbit.obliqua.veitchii.gas]</span></p>
+```
+
+The atmosphere on top of the Veitchii column (see [Gas-Phase](@ref)). The profiles come from the `atmosphere` keyword of `run_tides`, a dictionary with, per level from the ground up, `"p"` [Pa] (decreasing), `"T"` [K], `"Rs"` [J kg⁻¹ K⁻¹] and `"gamma"` (Γ1; both per level or one value), and `"cooling"` [s⁻¹] with `cooling = "input"`. The Love numbers then include the air; the heating profile stays the interior's, and with `enforce_ec` it is the interior's share of the tidal work (the rest goes into the air and out of its top). The gas needs Veitchii on every phase and `solid.inertial_terms = true`: without inertia the air is a static load and has no Lamb wave.
+
+```@raw html
+<div class="attributes-table">
+```
+
+| NAME | TYPE | DESCRIPTION |
+| :--- | :--- | :--- |
+| `enabled` | bool | Optional, default `false`. Put the atmosphere of `run_tides`' `atmosphere` argument on top of the column. An atmosphere without `enabled`, or `enabled` without an atmosphere, is an error. |
+| `cooling` | float or str | Required with `enabled`. Newtonian cooling rate σ_C [s⁻¹], or `"input"` for the profile `atmosphere["cooling"]`. |
+| `drag` | float | Required with `enabled`. Rayleigh drag rate σ_R of the horizontal gas motion [s⁻¹]. |
+| `drag_radial` | float | Required with `enabled`. Rayleigh drag rate of the radial gas motion [s⁻¹]. |
+| `x_top` | float or str | Optional, default `15.0`. Top of the gas piece in x = ln(p_s / p), or `"profile"` for the top level of the atmosphere. |
+| `per_H` | float | Optional, default `20`. Gas nodes per pressure scale height. |
+| `law` | str | Optional, default `"fixed_p"`. Newtonian cooling at fixed pressure (`"fixed_p"`) or at a fixed point (`"eulerian"`). |
+
+```@raw html
+</div>
+```
+
+---
+
 ### Mushy Layer Parameters
 
 ```@raw html

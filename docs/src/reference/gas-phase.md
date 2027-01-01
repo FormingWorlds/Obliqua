@@ -129,8 +129,23 @@ The Coriolis force does no work, so the budget holds with or without rotation. `
 
 ### Use
 
-The gas piece is added through the Julia interface of the `Veitchii` module; it is not yet read from the configuration
-file or used by `run_tides`:
+In `run_tides` the gas piece is switched on in the table `[orbit.obliqua.veitchii.gas]` (see
+[Gas Piece Parameters](configuration-file.md#Gas-Piece-Parameters)), and the profiles are given as the keyword
+`atmosphere`:
+
+```julia
+atm = Dict("p" => p, "T" => T, "Rs" => 287.05, "gamma" => 1.4)   # levels from the ground up [Pa], [K]
+power_prf, power_blk, nmk, σ, k = Obliqua.run_tides(omega, axial, ecc, sma, M, rho, rho_liq, radius, visc, bulk_visc,
+                                                    shear, bulk, bulkd, bulk_liq, phi, perm, cfg; atmosphere = atm)
+```
+
+The Love numbers `k` then include the air. The grid of the interior is adapted without the gas, and the heating
+profile `power_prf` is the interior's: with `enforce_ec` it is the interior's share of the tidal work, as the rest goes
+into the air and out of its top. The zero frequency (the permanent tide) stays the interior's. The gas needs
+`solid.inertial_terms = true`: without inertia the air is a static load, and the Lamb wave below is lost. The thermal
+tide is not yet solved by `run_tides`.
+
+Through the Julia interface of the `Veitchii` module the gas piece is added by hand, and the thermal tide solved:
 
 ```julia
 const V = Obliqua.Veitchii

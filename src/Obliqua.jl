@@ -61,6 +61,7 @@ module Obliqua
     include("interior.jl")    # S2: interior profiles, structure and layer phases (module interior)
     include("spectrum.jl")    # S3: tidal modes, forcing frequencies
     include("thermal.jl")     # S3: stellar heating lines of a gas column
+    include("atmosphere.jl")  # S2: the gas piece from the atmosphere argument
     include("rheology.jl")    # S3: complex moduli at the forcing frequencies
     include("segments.jl")    # S4-S5: models per segment, solving, stacking
     include("driver.jl")      #        threads and frequency tables of the segment solves
@@ -255,10 +256,14 @@ module Obliqua
     - `phi::Array{prec,1}`          : Porosity: melt volume fraction [-].
     - `perm::Array{prec,1}`         : Darcy permeability [m²].
     - `cfg::Dict`                   : Configuration parameters from dictionary.
+    - `atmosphere` (keyword)        : With `orbit.obliqua.veitchii.gas.enabled`, the atmosphere on top of the Veitchii
+                                      column (`gas_setup`: "p" [Pa], "T" [K], "Rs" [J kg^-1 K^-1], "gamma", "cooling"
+                                      [s^-1]); the Love numbers then include the air, the heating stays the interior's.
 
     # Returns
     - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg).
-    - `power_blk::Float64`               : Total tidal power integrated over the interior (W).
+    - `power_blk::Float64`               : Total tidal power from the Love numbers (W); with the gas piece it includes
+                                           the work that goes into the air, which `power_prf` leaves out.
     - `nmk::Array{Tuple{Int,Int,Int},1}` : List of tidal modes (n, m, k) considered in the calculation.
     - `σ_range::Array{Float64,1}`        : Frequencies at which the Love number `k_n` was evaluated.
     - `knms_total::Array{ComplexF64,1}`  : Complex Love number `k_n` for the planet.
@@ -279,7 +284,8 @@ module Obliqua
                         bulk_liq::Array{prec,1},
                         phi::Array{prec,1},
                         perm::Array{prec,1},
-                        cfg::Dict
+                        cfg::Dict;
+                        atmosphere = nothing
                         )::Tuple{Vector{Float64}, Float64, Vector{Tuple{Int,Int,Int}}, Vector{Float64}, Vector{ComplexF64}}
 
         # S1: configuration (config.jl)
@@ -290,6 +296,7 @@ module Obliqua
                                       two_phase=uses_two_phase(c), porosity_thresh=c.porosity_thresh)
         b = interior.planet_structure(p, c)
         labels = interior.classify_layers(p.r, c.interfaces; η=p.η, ϕ=p.ϕ, K=p.K)    # solid / mush / fluid per layer
+        gas = gas_setup(atmosphere, c.gas, b)          # the step that puts the atmosphere on the column (atmosphere.jl)
 
         # S3: tidal modes and forcing frequencies (spectrum.jl); complex moduli at those frequencies (rheology.jl)
         nmk, σ_range, X_hansen, N_σ = build_spectrum(c, omega, axial, ecc)
@@ -299,7 +306,8 @@ module Obliqua
         # every frequency (segments.jl, driver.jl)
         _, _, _, is_seg, segments = get_layers(p.r, labels; min_frac=c.min_frac)
         is_seg, segments, models = assign_segments(is_seg, segments, c)
-        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial))
+        spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial),
+                gas = gas)
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
         # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)

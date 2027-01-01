@@ -43,6 +43,7 @@ const SEC_SO  = "orbit.obliqua.solid"
 const SEC_MU  = "orbit.obliqua.mushy"
 const SEC_FL  = "orbit.obliqua.fluid"
 const SEC_VE  = "orbit.obliqua.veitchii"
+const SEC_GA  = "orbit.obliqua.veitchii.gas"
 const SEC_OUT = "params.out"
 const SEC_ST  = "struct"
 const SEC_IE  = "interior_energetics"
@@ -69,6 +70,7 @@ const REQ_FULL   = Required(ctx -> ctx.spectrum == "full")
 const REQ_ANDR   = Required(ctx -> any(in(ctx.materials), ("andrade", "sundberg-cooper")))
 const REQ_CORE_T = Required(ctx -> ctx.core_props == "core")
 const REQ_CALLER = Required(nothing)
+const REQ_GAS    = Required(ctx -> ctx.gas)
 # allowed values
 const BOOLS        = (true, false)
 const MATERIALS    = ("elastic", "none", "maxwell", "andrade", "burgers", "sundberg-cooper", "voigt", "newton")
@@ -85,6 +87,7 @@ const TABLES       = ("auto", true, false)
 const CORIOLIS     = ("none", "full", "traditional")
 const FLUID_CLASS  = ("fluid", "inviscid", "auto")
 const BURIED_CLASS = ("off", "fluid", "inviscid", "auto")
+const GAS_LAWS     = ("fixed_p", "eulerian")
 
 const CONFIG_KEYS = ConfigKey[
     ###       section, name,              default,     allowed,       unit,         used by,                             description
@@ -161,6 +164,14 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_VE,  "fluid_class",     "auto",      FLUID_CLASS,   "",           "veitchii",                          "Surface-connected fluid: fluid (viscous), inviscid (no shear stress) or auto (inviscid where the shear stress is below 0.1 grid_tol, per piece)"),
     ConfigKey(SEC_VE,  "buried_class",    "off",       BURIED_CLASS,  "",           "veitchii",                          "Fluid-like regions below a solid: off (mush or solid), fluid, inviscid or auto"),
     ConfigKey(SEC_VE,  "coriolis_off",    Any[],       nothing,       "",           "veitchii",                          "Regions without the Coriolis force: surface_fluid, buried_fluid, mush, solid"),
+    # gas piece above the ground (Veitchii); the profiles come from run_tides' `atmosphere` argument
+    ConfigKey(SEC_GA,  "enabled",         false,       BOOLS,         "",           "veitchii",                          "Put the atmosphere of run_tides' `atmosphere` argument on top of the column"),
+    ConfigKey(SEC_GA,  "cooling",         REQ_GAS,     nothing,       "s^-1",       "veitchii gas",                      "Newtonian cooling rate of the gas, or \"input\" for the profile atmosphere[\"cooling\"]"),
+    ConfigKey(SEC_GA,  "drag",            REQ_GAS,     nothing,       "s^-1",       "veitchii gas",                      "Rayleigh drag rate of the horizontal gas motion"),
+    ConfigKey(SEC_GA,  "drag_radial",     REQ_GAS,     nothing,       "s^-1",       "veitchii gas",                      "Rayleigh drag rate of the radial gas motion"),
+    ConfigKey(SEC_GA,  "x_top",           15.0,        nothing,       "",           "veitchii gas",                      "Top of the gas piece in x = ln(p_s / p), or \"profile\" for the top level of the atmosphere"),
+    ConfigKey(SEC_GA,  "per_H",           20,          nothing,       "",           "veitchii gas",                      "Gas nodes per pressure scale height"),
+    ConfigKey(SEC_GA,  "law",             "fixed_p",   GAS_LAWS,      "",           "veitchii gas",                      "Cooling at fixed pressure (fixed_p) or at a fixed point (eulerian)"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -245,7 +256,8 @@ function config_context(cfg::AbstractDict)
     return (models = present(get_key(SEC_OB, "module_$ph") for ph in ("solid", "mushy", "fluid")),
             spectrum = get_key(SEC_OB, "spectrum"),
             materials = present((get_key(SEC_OB, "material_mu"), get_key(SEC_OB, "material_k"))),
-            core_props = get_key(SEC_SO, "core_props"))
+            core_props = get_key(SEC_SO, "core_props"),
+            gas = get_key(SEC_GA, "enabled") in (true, "true"))
 end
 
 
@@ -390,6 +402,34 @@ function veitchii_config(ve, n)
 end
 
 """
+    gas_config(ga, ctx, inertial) -> Union{Nothing,NamedTuple}
+
+Settings of the gas piece (`$SEC_GA`), `nothing` when it is off. The gas needs Veitchii on every phase (the whole
+column, with the gas on its top) and the inertial terms (`inertial`, `$SEC_SO.inertial_terms`): without them the gas
+is a static load and has no Lamb wave. The rates are in s^-1, the cooling a rate or `:input` (the profile
+`atmosphere["cooling"]` of `run_tides`).
+"""
+function gas_config(ga, ctx, inertial::Bool)
+    ctx.gas || return nothing
+    all(==("veitchii"), ctx.models) && !isempty(ctx.models) ||
+        throw(ArgumentError("Config: `$SEC_GA.enabled` needs `module_solid`, `module_mushy` and " *
+                            "`module_fluid` = \"veitchii\""))
+    inertial || throw(ArgumentError("Config: `$SEC_GA.enabled` needs `$SEC_SO.inertial_terms = true` " *
+                                    "(without inertia the gas has no Lamb wave)"))
+    rate(name) = (v = ga(name); v isa Real && v >= 0 ||
+                  throw(ArgumentError("Config: `$SEC_GA.$name` = $(repr(v)) must be a rate >= 0 [s^-1]")); Float64(v))
+    cool = ga("cooling")
+    cooling = cool == "input" ? :input : rate("cooling")
+    x_top, per_H = ga("x_top"), ga("per_H")
+    x_top == "profile" || x_top isa Real && x_top > 0 ||
+        throw(ArgumentError("Config: `$SEC_GA.x_top` = $(repr(x_top)) must be > 0 or \"profile\""))
+    per_H isa Real && per_H > 0 || throw(ArgumentError("Config: `$SEC_GA.per_H` = $(repr(per_H)) must be > 0"))
+    return (cooling = cooling, drag = rate("drag"), drag_radial = rate("drag_radial"),
+            x_top = x_top == "profile" ? :profile : Float64(x_top), per_H = Float64(per_H), law = Symbol(ga("law")))
+end
+
+
+"""
     coriolis_off_config(x) -> Vector{Symbol}
 
 Region labels of `veitchii.coriolis_off`: a list of names among `Veitchii.REGIONS`.
@@ -470,6 +510,7 @@ function read_config(cfg::Dict)
         # Veitchii (whole column); the drag law has one value so far ("uniform", the drag rate sigma_R)
         drag_law = fl("drag_law"),
         veitchii = veitchii_config(ve, ob("n")),
+        gas = gas_config(name -> config_value(cfg, SEC_GA, name; ctx), ctx, true_if_true(so("inertial_terms"))),
         # frequency tables (segments.jl: tables_on)
         tables = ob("tables") == "auto" ? :auto : true_if_true(ob("tables")), table_rtol_k = Float64(ob("table_rtol_k")),
         table_rtol_h = Float64(ob("table_rtol_h")), table_dx0 = Float64(ob("table_dx0")),

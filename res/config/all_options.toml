@@ -160,6 +160,15 @@ version = "1.0"                 # Version of this configuration file
             buried_class = "off"    # Fluid-like regions below a solid: "off" (mush or solid), "fluid", "inviscid" or "auto"
             coriolis_off = []       # Regions without the Coriolis force: "surface_fluid", "buried_fluid", "mush", "solid"
 
+            [orbit.obliqua.veitchii.gas]
+                enabled     = false     # Atmosphere of run_tides' `atmosphere` argument on top of the column (needs solid.inertial_terms = true)
+                cooling     = 1e-5      # Newtonian cooling rate [s-1], or "input" for the profile atmosphere["cooling"]
+                drag        = 5e-6      # Rayleigh drag rate of the horizontal gas motion [s-1]
+                drag_radial = 5e-6      # Rayleigh drag rate of the radial gas motion [s-1]
+                x_top       = 15.0      # Top of the gas piece in x = ln(p_s / p), or "profile" for the top level of the atmosphere
+                per_H       = 20        # Gas nodes per pressure scale height
+                law         = "fixed_p" # Newtonian cooling at fixed pressure ("fixed_p") or at a fixed point ("eulerian")
+
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak
             t_width     = 1e-1      # Fraction of segment height as standard deviation for upper dissipation peak
