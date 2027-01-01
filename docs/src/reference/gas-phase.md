@@ -142,8 +142,20 @@ power_prf, power_blk, nmk, σ, k = Obliqua.run_tides(omega, axial, ecc, sma, M, 
 The Love numbers `k` then include the air. The grid of the interior is adapted without the gas, and the heating
 profile `power_prf` is the interior's: with `enforce_ec` it is the interior's share of the tidal work, as the rest goes
 into the air and out of its top. The zero frequency (the permanent tide) stays the interior's. The gas needs
-`solid.inertial_terms = true`: without inertia the air is a static load, and the Lamb wave below is lost. The thermal
-tide is not yet solved by `run_tides`.
+`solid.inertial_terms = true`: without inertia the air is a static load, and the Lamb wave below is lost.
+
+With `thermal = true` and the heating `atm["heating"]` [W kg⁻¹] (for the star overhead, at the semi-major axis),
+`run_tides` also solves the thermal tide of every mode (n, m, s) of the orbit, from the line (m, s) of the heating on
+the same grid, and returns a sixth value, the thermal Love number
+
+```math
+k_J = \frac{\Phi_J}{U},
+```
+
+the potential of the thermal tide at the ground over the tidal potential of the same mode. The torque on the spin and
+the orbital power of a mode are those of ``k + k_J`` in the formulas of the Love number; ``\mathrm{Im}\,k_J`` can
+have either sign, and a positive value spins the planet up. The heating profile stays that of ``k`` alone. The
+heating at another zenith angle is taken to scale with its cosine ``\mu_0``, as for thin absorbers.
 
 Through the Julia interface of the `Veitchii` module the gas piece is added by hand, and the thermal tide solved:
 

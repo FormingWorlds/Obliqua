@@ -383,6 +383,11 @@ function solve_spectrum_segment!(out, s, spec, p, b, mod, c)
     end
     solve_spectrum!(k_mode, prf_mode, ch_mode, resp, nmk, σ_range, spec.X_hansen, spec.ecc, Float64.(b.dv[i0:i1]),
                     Float64(b.R), so)
+    # the thermal tide of the stellar heating on the same grid (Veitchii with the gas piece only)
+    th = get(spec, :thermal, nothing)
+    if s.model == "veitchii" && th !== nothing
+        th.Φ .= thermal_modes(resp, nmk, σ_range, spec.ecc, th.heat; rot = rot)
+    end
     s.model == "veitchii" && Veitchii.free_work!()
 
     # store the results in the output arrays
@@ -405,7 +410,9 @@ Response of the Veitchii column to a unit degree-n forcing at σ >= 0, on the gr
 previous call's grid). With a spin `axial` [rad/s] (0: no rotation) and a given order m, the column carries the
 rotating chain of (n, m) up to degree L (default `c.veitchii.n_max`), spinning at g * axial (`solve_spectrum!` passes
 g = -1 for σ < 0, and L per frequency class with `n_max = "auto"`). `gas` (`gas_setup`) puts the atmosphere on top of
-every column solved; the grid of the interior is adapted without it.
+every column solved; the grid of the interior is adapted without it. With `heating` (a function from the degrees of
+the chain to the heating of `face_solve`) the response is the potential Φ_J of the heating alone
+(`Veitchii.heated_response`).
 """
 function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0, gas = nothing)
     moduli(ω) = moduli_at(ω, p, c, mod)
@@ -432,7 +439,13 @@ function veitchii_response(p, b, mod, c, σ_range; axial::Float64 = 0.0, gas = n
     chain(n, m, g, L) = m < 0 || axial == 0 ? nothing : Veitchii.rotating_chain(n, m, L; Ω = g * axial, full = full)
 
     # return a function that solves the column at any degree-n and frequency σ, with the grid adapted for this call
-    return (n, σ; m = -1, g = 1, L = v.n_max) -> Veitchii.forced_response(σ, pv, ov, n, radii; chain = chain(n, m, g, L))
+    function resp(n, σ; m = -1, g = 1, L = v.n_max, heating = nothing)
+        ch = chain(n, m, g, L)
+        heating === nothing && return Veitchii.forced_response(σ, pv, ov, n, radii; chain = ch)
+        return Veitchii.heated_response(σ, pv, ov, n, radii; chain = ch,
+                                        heating = heating(ch === nothing ? [n] : ch.degrees))
+    end
+    return resp
 end
 
 

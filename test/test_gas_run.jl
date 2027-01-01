@@ -4,7 +4,9 @@ const TIER = :slow
 # o.gas, the interior's share of the work in src/driver.jl and src/output.jl): the settings and the atmosphere argument
 # are checked; on a stiff mantle the air adds the load of its ground pressure to k at low frequency, 4πG R ρ_s / (5g)
 # (δp_s = ρ_s U in the static limit), the Lamb wave shows near (6 Γ1 Rs T)^1/2 / R, and enforce_ec gives the interior
-# its share of the tidal work only.
+# its share of the tidal work only. The thermal tide (src/thermal.jl: thermal_modes, thermal_love) of the semidiurnal
+# line of a circular orbit spins the planet up below the Lamb frequency and brakes it above, σ < 0 is its mirror, and
+# k_J = Φ_J / U scales with the perturber mass through U alone.
 
 using Test
 using Obliqua
@@ -33,12 +35,13 @@ using Obliqua.constants
     # a new output folder per run: every grid then starts from the same coarse grid (none from a previous call), so
     # the runs with and without air share their interior grid and the small Δk is not lost to grid_tol
     gas_keys = Dict{String,Any}("enabled" => true, "cooling" => 1e-5, "drag" => 5e-6, "drag_radial" => 5e-6)
-    function config(; gas = true, ec = false, inertial = true, model = "veitchii", keys = gas_keys)
+    function config(; gas = true, ec = false, inertial = true, model = "veitchii", keys = gas_keys, s = 1,
+                    veitchii = Dict{String,Any}())
         c = deepcopy(cfg0); o = c["orbit"]["obliqua"]
-        o["s_min"] = o["s_max"] = 1; o["m"] = [2]; o["enforce_ec"] = ec
+        o["s_min"] = o["s_max"] = s; o["m"] = [2]; o["enforce_ec"] = ec
         o["module_solid"] = o["module_mushy"] = o["module_fluid"] = model
         o["solid"]["inertial_terms"] = inertial
-        o["veitchii"] = gas ? Dict{String,Any}("gas" => copy(keys)) : Dict{String,Any}()
+        o["veitchii"] = gas ? merge(veitchii, Dict{String,Any}("gas" => copy(keys))) : copy(veitchii)
         c["params"]["out"]["path"] = mktempdir()
         return c
     end
@@ -49,7 +52,8 @@ using Obliqua.constants
 
     @testset "settings and the atmosphere argument" begin
         c = Obliqua.read_config(config())
-        @test c.gas == (cooling = 1e-5, drag = 5e-6, drag_radial = 5e-6, x_top = 15.0, per_H = 20.0, law = :fixed_p)
+        @test c.gas == (cooling = 1e-5, drag = 5e-6, drag_radial = 5e-6, x_top = 15.0, per_H = 20.0, law = :fixed_p,
+                        thermal = false)
         @test Obliqua.read_config(config(gas = false)).gas === nothing
         @test occursin("veitchii", message(() -> Obliqua.read_config(config(model = "fluid1d-relax"))))
         @test occursin("inertial_terms", message(() -> Obliqua.read_config(config(inertial = false))))
@@ -99,5 +103,41 @@ using Obliqua.constants
         @test re[2] == rn[2]                                     # the tidal work of the same Love number
         @test abs(He / Hn - 1) < 1e-3
         @test He < 0.2 * re[2]
+    end
+
+    @testset "the thermal tide" begin
+        # semidiurnal line (2, 2, 2) of a circular orbit at σ = 2 (axial - omega); heating peaked at x = 6 [W kg^-1]
+        hot = merge(atm, Dict("heating" => 2e-2 .* exp.(-((x .- 6) ./ 2) .^ 2) .+ 2e-3 .* exp.(-x ./ 2)))
+        tkeys = merge(gas_keys, Dict("thermal" => true))
+        thermal(σ; M = S_mass, kw...) = Obliqua.run_tides(omega, σ / 2 + omega, 0.0, sma, M, rho, rho, copy(radius),
+                                                          visc, z, shear, bulk, bulk, bulk_liq, phi, perm,
+                                                          config(; s = 2, keys = tkeys, kw...); atmosphere = hot)
+        r9 = thermal(0.9σL)
+        @test length(r9) == 6 && length(tides(0.9σL, config(); atmosphere = atm)) == 5
+        # spin-up below the Lamb frequency, braking above (torque ∝ U^2 Im k_J; measured +1.2e16 and -5.4e15 N m),
+        # while the gravitational tide brakes on both sides
+        k9, kJ9 = r9[5][1], r9[6][1]
+        r11 = thermal(1.1σL)
+        @test imag(kJ9) > 0 && imag(r11[6][1]) < 0
+        @test imag(k9) < 0 && imag(r11[5][1]) < 0
+        # the mirror: σ = -0.9 σ_L (the spin below the orbit) is the conjugate without rotation
+        @test thermal(-0.9σL)[6][1] ≈ conj(kJ9) rtol = 1e-10
+        # twice the perturber mass doubles U only: k_J halves, k stays (the heating is given at the orbit)
+        r9M = thermal(0.9σL; M = 2S_mass)
+        @test r9M[6][1] ≈ kJ9 / 2 rtol = 1e-10
+        @test r9M[5][1] ≈ k9 rtol = 1e-10
+        # with the Coriolis force (chain to degree 6) the heating of degrees 2 to 6 reaches degree 2 and moves k_J
+        kJr = thermal(0.9σL; veitchii = Dict{String,Any}("coriolis" => "full", "n_max" => 6))[6][1]
+        @test isfinite(kJr) && abs(kJr / kJ9 - 1) > 1e-3
+        # the heating is needed, the plotting spectrum and the automatic chain length are refused
+        @test occursin("\"heating\"] is missing",
+                       message(() -> Obliqua.run_tides(omega, 0.45σL + omega, 0.0, sma, S_mass, rho, rho, copy(radius),
+                                                       visc, z, shear, bulk, bulk, bulk_liq, phi, perm,
+                                                       config(; s = 2, keys = tkeys); atmosphere = atm)))
+        cf = config(; keys = tkeys); of = cf["orbit"]["obliqua"]
+        of["spectrum"] = "full"; of["N_sigma"] = 3; of["p_min"] = -6; of["p_max"] = -5
+        @test occursin("lines of an orbit", message(() -> Obliqua.read_config(cf)))
+        auto = Dict{String,Any}("coriolis" => "full", "n_max" => "auto")
+        @test occursin("integer", message(() -> thermal(0.9σL; veitchii = auto)))
     end
 end

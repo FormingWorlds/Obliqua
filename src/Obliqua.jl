@@ -258,7 +258,8 @@ module Obliqua
     - `cfg::Dict`                   : Configuration parameters from dictionary.
     - `atmosphere` (keyword)        : With `orbit.obliqua.veitchii.gas.enabled`, the atmosphere on top of the Veitchii
                                       column (`gas_setup`: "p" [Pa], "T" [K], "Rs" [J kg^-1 K^-1], "gamma", "cooling"
-                                      [s^-1]); the Love numbers then include the air, the heating stays the interior's.
+                                      [s^-1], "heating" [W kg^-1], "ground_flux" [W m^-2]); the Love numbers then
+                                      include the air, the heating stays the interior's.
 
     # Returns
     - `power_prf::Array{Float64,1}`      : Specific tidal power (W/kg).
@@ -267,6 +268,9 @@ module Obliqua
     - `nmk::Array{Tuple{Int,Int,Int},1}` : List of tidal modes (n, m, k) considered in the calculation.
     - `σ_range::Array{Float64,1}`        : Frequencies at which the Love number `k_n` was evaluated.
     - `knms_total::Array{ComplexF64,1}`  : Complex Love number `k_n` for the planet.
+    - `k_J::Array{ComplexF64,1}`         : Only with `orbit.obliqua.veitchii.gas.thermal`: the thermal Love number of
+                                           every mode, Φ_J / U (`thermal_love`). Torque and orbital power take k + k_J;
+                                           the heating profile is that of k alone.
     """
     function run_tides(omega::prec,
                         axial::prec,
@@ -286,7 +290,7 @@ module Obliqua
                         perm::Array{prec,1},
                         cfg::Dict;
                         atmosphere = nothing
-                        )::Tuple{Vector{Float64}, Float64, Vector{Tuple{Int,Int,Int}}, Vector{Float64}, Vector{ComplexF64}}
+                        )::Tuple
 
         # S1: configuration (config.jl)
         c = read_config(cfg)
@@ -296,7 +300,10 @@ module Obliqua
                                       two_phase=uses_two_phase(c), porosity_thresh=c.porosity_thresh)
         b = interior.planet_structure(p, c)
         labels = interior.classify_layers(p.r, c.interfaces; η=p.η, ϕ=p.ϕ, K=p.K)    # solid / mush / fluid per layer
-        gas = gas_setup(atmosphere, c.gas, b)          # the step that puts the atmosphere on the column (atmosphere.jl)
+        gas = gas_setup(atmosphere, c.gas, b)          # the gas piece and its stellar heating (atmosphere.jl)
+        heat = gas === nothing ? nothing : gas.heat
+        heat !== nothing && c.veitchii.auto_length &&
+            throw(ArgumentError("Config: `$SEC_GA.thermal` needs an integer `$SEC_VE.n_max` (not \"auto\")"))
 
         # S3: tidal modes and forcing frequencies (spectrum.jl); complex moduli at those frequencies (rheology.jl)
         nmk, σ_range, X_hansen, N_σ = build_spectrum(c, omega, axial, ecc)
@@ -306,8 +313,9 @@ module Obliqua
         # every frequency (segments.jl, driver.jl)
         _, _, _, is_seg, segments = get_layers(p.r, labels; min_frac=c.min_frac)
         is_seg, segments, models = assign_segments(is_seg, segments, c)
+        thermal = heat === nothing ? nothing : (heat = heat, Φ = zeros(ComplexF64, N_σ))
         spec = (nmk = nmk, σ_range = σ_range, X_hansen = X_hansen, ecc = Float64(ecc), axial = Float64(axial),
-                gas = gas)
+                gas = gas === nothing ? nothing : gas.add, thermal = thermal)
         out = solve_segments(segments, is_seg, models, spec, N_σ, p, b, mod, c)
 
         # S5: total Love number from the segments, then the finite and passivity checks (segments.jl)
@@ -320,7 +328,9 @@ module Obliqua
             return output_full_spectrum(out, knms_total, nmk, σ_range, N_σ, segments, is_seg, p, b, c, ecc, S_mass,
                                         sma)
         end
-        return output_spectrum(out, knms_total, nmk, σ_range, X_hansen, N_σ, segments, is_seg, p, b, c, S_mass, sma)
+        res = output_spectrum(out, knms_total, nmk, σ_range, X_hansen, N_σ, segments, is_seg, p, b, c, S_mass, sma)
+        thermal === nothing && return res
+        return (res..., thermal_love(thermal.Φ, nmk, X_hansen, Float64(b.R), S_mass, sma))
     end
 
 

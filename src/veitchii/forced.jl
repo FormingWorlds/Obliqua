@@ -134,6 +134,28 @@ end
 
 
 """
+    heated_response(σ, p, o, n, radii; chain=nothing, heating) -> ComplexF64
+
+Potential Φ_J [m^2 s^-2] of degree n at the ground radius of the column on the node radii `radii` with the gas of
+`o.gas` (`forced_response`) under the heating `heating` alone (no tidal potential; degree -> (J, Q_s) of
+`face_solve`, the degrees of `chain`, default degree n only) at the frequency σ > 0 [rad s^-1]. The fluid pieces take
+the form of the grid's nearest goal frequency (`response_form`), as the first solve of `forced_response`.
+"""
+function heated_response(σ::Float64, p, o, n::Int, radii; chain = nothing, heating)
+    check_arg(σ >= STATIC_SIGMA, "heated_response: needs σ >= $STATIC_SIGMA rad/s, got $σ")
+    check_arg(hasproperty(o, :gas), "heated_response: the options have no gas piece (o.gas)")
+    fs = o.gas(face_spec_at(σ, p, o; nodes = radii, viscous = response_form(String(o.outpath), σ)))
+    w = take_work()
+    try
+        sol = face_solve(fs, n; cell_rule = o.cell_rule, chain = chain, forced = Int[], heating = heating, work = w)
+        return ComplexF64(sol.ks[findfirst(==(n), sol.chain.degrees)])
+    finally
+        give_work(w)
+    end
+end
+
+
+"""
     GRIDS
 
 Node radii of the adapted grid of the latest call per output folder, the start of the next call's adaptation.

@@ -168,6 +168,7 @@ version = "1.0"                 # Version of this configuration file
                 x_top       = 15.0      # Top of the gas piece in x = ln(p_s / p), or "profile" for the top level of the atmosphere
                 per_H       = 20        # Gas nodes per pressure scale height
                 law         = "fixed_p" # Newtonian cooling at fixed pressure ("fixed_p") or at a fixed point ("eulerian")
+                thermal     = false     # Solve the thermal tide of atmosphere["heating"] as well: run_tides then returns k_J
 
         [orbit.obliqua.mushy]
             b_width     = 1.5e-1    # Fraction of segment height as standard deviation for lower dissipation peak

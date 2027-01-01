@@ -172,6 +172,7 @@ const CONFIG_KEYS = ConfigKey[
     ConfigKey(SEC_GA,  "x_top",           15.0,        nothing,       "",           "veitchii gas",                      "Top of the gas piece in x = ln(p_s / p), or \"profile\" for the top level of the atmosphere"),
     ConfigKey(SEC_GA,  "per_H",           20,          nothing,       "",           "veitchii gas",                      "Gas nodes per pressure scale height"),
     ConfigKey(SEC_GA,  "law",             "fixed_p",   GAS_LAWS,      "",           "veitchii gas",                      "Cooling at fixed pressure (fixed_p) or at a fixed point (eulerian)"),
+    ConfigKey(SEC_GA,  "thermal",         false,       BOOLS,         "",           "veitchii gas",                      "Solve the thermal tide of the stellar heating atmosphere[\"heating\"] too (run_tides returns k_J)"),
     # structure and interior
     ConfigKey(SEC_ST,  "core_density",    REQ_CORE_T,  nothing,       "kg m^-3",    "core (core_props = core)",          "Core density"),
     ConfigKey(SEC_ST,  "core_shear",      REQ_CORE_T,  nothing,       "Pa",         "core (core_props = core)",          "Core shear modulus"),
@@ -407,7 +408,8 @@ end
 Settings of the gas piece (`$SEC_GA`), `nothing` when it is off. The gas needs Veitchii on every phase (the whole
 column, with the gas on its top) and the inertial terms (`inertial`, `$SEC_SO.inertial_terms`): without them the gas
 is a static load and has no Lamb wave. The rates are in s^-1, the cooling a rate or `:input` (the profile
-`atmosphere["cooling"]` of `run_tides`).
+`atmosphere["cooling"]` of `run_tides`). `thermal` solves the thermal tide as well (the lines of an orbit, not the
+plotting spectrum "full").
 """
 function gas_config(ga, ctx, inertial::Bool)
     ctx.gas || return nothing
@@ -424,8 +426,12 @@ function gas_config(ga, ctx, inertial::Bool)
     x_top == "profile" || x_top isa Real && x_top > 0 ||
         throw(ArgumentError("Config: `$SEC_GA.x_top` = $(repr(x_top)) must be > 0 or \"profile\""))
     per_H isa Real && per_H > 0 || throw(ArgumentError("Config: `$SEC_GA.per_H` = $(repr(per_H)) must be > 0"))
+    thermal = true_if_true(ga("thermal"))
+    thermal && ctx.spectrum == "full" &&
+        throw(ArgumentError("Config: `$SEC_GA.thermal` needs the lines of an orbit (spectrum \"adaptive\" or \"legacy\")"))
     return (cooling = cooling, drag = rate("drag"), drag_radial = rate("drag_radial"),
-            x_top = x_top == "profile" ? :profile : Float64(x_top), per_H = Float64(per_H), law = Symbol(ga("law")))
+            x_top = x_top == "profile" ? :profile : Float64(x_top), per_H = Float64(per_H), law = Symbol(ga("law")),
+            thermal = thermal)
 end
 
 

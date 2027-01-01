@@ -44,7 +44,8 @@ module Veitchii
     using Printf
     using SpecialFunctions: AmosException
 
-    export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid
+    export face_spec, face_solve, rotating_chain, face_solve_column, adapt_nodes, with_nodes, forced_response, column_grid,
+           heated_response
     export gas_profile, with_gas, gas_surface, gas_heating_work
 
     include("material.jl")

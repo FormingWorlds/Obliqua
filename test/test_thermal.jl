@@ -161,6 +161,47 @@ end
         @test Obliqua.line_torque(2, 2, R, U, Φ) ≈ -(2 / σ) * Obliqua.line_power(2, σ, R, U, Φ) rtol = 1e-14
     end
 
+    @testset "modes of the spectrum and the thermal Love number" begin
+        # a recording response: Φ_J = (the degree-n heating at x = 1) x (1 + 0.1i) x (1 + 0.01 g), which shows the
+        # frequency, the spin sign g and the heating (its degrees and weight) passed to it
+        calls = Any[]
+        function resp(n, σ; m = -1, g = 1, heating)
+            h = heating(m < 0 ? [n] : [l for l in max(m, 1):8 if iseven(l - n)])
+            push!(calls, (n = n, σ = σ, m = m, g = g, degrees = sort(collect(keys(h)))))
+            return haskey(h, n) ? h[n].J(1.0) * (1 + 0.1im) * (1 + 0.01g) : 0.0im
+        end
+        J_a(x, μ) = exp(-x) * μ * (1 + μ)
+        heat = (J_a = J_a, Q_a = nothing)
+        e = 0.3; Ω = 3e-5; n_orb = 2e-5
+        nmk = [(2, 2, 2), (2, 2, 4), (2, 0, 1), (2, 0, -1), (2, 0, 0), (3, 2, 2), (2, 2, 7)]
+        σs = [m * Ω - s * n_orb for (_, m, s) in nmk]
+        σs[end] = 0.0                                                # a static line (synchronous)
+        Φ = Obliqua.thermal_modes(resp, nmk, σs, e, heat; rot = true)
+        # the line (m, s) of thermal_line with the flux Hansen coefficient X^{-2,m}_s (not the potential's X^{-3,m}_s)
+        J2 = Obliqua.legendre_heating(J_a, 2)(1.0)
+        line(m, s) = Obliqua.forcing_amplitude(2, m, s, Obliqua.flux_hansen(e, m, s)) * J2
+        @test Φ[1] ≈ line(2, 2) * (1 + 0.1im) * 1.01 rtol = 1e-14
+        @test Φ[3] ≈ conj(line(0, 1) * (1 + 0.1im) * 1.01) rtol = 1e-14       # σ = -n_orb, m = 0: g = 1
+        X2, X3 = Obliqua.flux_hansen(e, 2, 2), only(Obliqua.Hansen.get_hansen(e, 2, 2, 2, 2)[2])
+        @test abs(X2 / X3 - 1) > 0.05                                 # the two coefficients differ at e = 0.3
+        # m Ω < s n_orb (σ < 0): solved at |σ| with the spin reversed and conjugated; m = 0 keeps g = 1
+        @test σs[1] > 0 && σs[2] < 0
+        @test Φ[2] ≈ conj(line(2, 4) * (1 + 0.1im) * 0.99) rtol = 1e-14
+        c2 = only(filter(c -> c.m == 2 && c.σ == abs(σs[2]), calls)); @test c2.g == -1
+        # no call and zero for a line of weight zero (m = 0, s < 0), a static mode and l + m odd
+        @test Φ[4] == 0 && Φ[5] == 0 && Φ[6] == 0 && Φ[7] == 0
+        @test length(calls) == 3
+        # the chain's heated degrees: l + m even only
+        @test all(c -> all(l -> iseven(l + c.m), c.degrees), calls)
+        # k_J = Φ_J / U of the same mode: twice the perturber mass halves it, and U carries the potential's Hansen
+        R, M, a = 6.4e6, 2e30, 1.5e11
+        X = [only(Obliqua.Hansen.get_hansen(e, n, m, s, s)[2]) for (n, m, s) in nmk]
+        kJ = Obliqua.thermal_love(Φ, nmk, X, R, M, a)
+        @test kJ[1] == Φ[1] / Obliqua.potential_amplitude(2, 2, 2, X[1], R, M, a)
+        @test Obliqua.thermal_love(Φ, nmk, X, R, 2M, a) ≈ kJ ./ 2 rtol = 1e-14
+        @test kJ[4] == 0
+    end
+
     @testset "argument checks" begin
         @test_throws ArgumentError Obliqua.thermal_line(2, 2, 0.0, [2])                 # no heating given
         @test_throws ArgumentError Obliqua.thermal_line(0, 1, 0.1, [0, 2]; J_a = (x, μ) -> μ)  # degree 0

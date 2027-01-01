@@ -94,3 +94,47 @@ of PROTEUS's planar model, -(3/2) G M^2 R^5 / a^6 X^2 (-Im k), which brakes a di
 the pattern (σ > 0). With Φ = k U + Φ_J the thermal part m Im[conj(U) Φ_J] is included; it need not have the sign of σ.
 """
 line_torque(n::Integer, m::Integer, R::Real, U::Number, Φ::Number) = (2n + 1) * R * m / (8π * G) * imag(conj(U) * Φ)
+
+
+"""
+    thermal_modes(resp, nmk, σ_range, ecc, heat; rot) -> Vector{ComplexF64}
+
+Potential Φ_J [m^2 s^-2] of degree n at the ground for every mode (n, m, s) of the spectrum at σ = m Ω - s n_orb
+[rad s^-1], from the stellar heating `heat` (J_a, Q_a of `gas_setup`) of the line (m, s) (`thermal_line` on the
+degrees of the chain). `resp(n, σ; m, g, heating)` is the Veitchii response (`veitchii_response`), with rotation
+(`rot`) the chain of order m with the spin times g. A mode at σ < 0 is the mirror of |σ|: Φ_J(σ; Ω) =
+conj Φ_J(-σ; -Ω) for a real heating (g = -1; m = 0 is even in Ω). Static modes, l + m odd (no heating at zero
+obliquity) and lines of weight zero give zero.
+"""
+function thermal_modes(resp, nmk, σ_range, ecc::Real, heat; rot::Bool)
+    Φ = zeros(ComplexF64, length(σ_range))
+    for i in eachindex(σ_range)
+        n, m, s = nmk[i]
+        σ = σ_range[i]
+        (abs(σ) < STATIC_SIGMA || isodd(n + m) || iszero(mode_weight(m, s))) && continue
+        line(degrees) = thermal_line(m, s, ecc, degrees; J_a = heat.J_a, Q_a = heat.Q_a)
+        g = rot && m != 0 && σ < 0 ? -1 : 1
+        r = rot ? resp(n, abs(σ); m = m, g = g, heating = line) : resp(n, abs(σ); heating = line)
+        Φ[i] = σ > 0 ? r : conj(r)
+    end
+    return Φ
+end
+
+
+"""
+    thermal_love(Φ, nmk, X_hansen, R, S_mass, sma) -> Vector{ComplexF64}
+
+Thermal Love number k_J = Φ_J / U of every mode: the potential of the thermal tide at the ground radius R [m] over the
+tidal potential U of the same mode (`potential_amplitude`, the Hansen coefficients of the potential `X_hansen`, the
+perturber mass S_mass [kg] at the semi-major axis sma [m]). The torque and the orbital power of a mode are then those
+of k + k_J in the formulas of the Love number (`line_torque`, `line_power`); the heating of the interior is not.
+"""
+function thermal_love(Φ::AbstractVector, nmk, X_hansen, R::Real, S_mass::Real, sma::Real)
+    kJ = zeros(ComplexF64, length(Φ))
+    for i in eachindex(Φ)
+        iszero(Φ[i]) && continue
+        n, m, s = nmk[i]
+        kJ[i] = Φ[i] / potential_amplitude(n, m, s, X_hansen[i], R, S_mass, sma)
+    end
+    return kJ
+end
