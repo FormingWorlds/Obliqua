@@ -13,7 +13,8 @@ well. The [Whole column - Veitchii](@ref) model can add an atmosphere as one mor
 piece, and solve both responses from the centre of the planet to the top of the atmosphere in one system.
 
 The gas piece is available through the Julia interface of the `Veitchii` module (`gas_profile`, `with_gas`,
-`face_solve`); it is not yet read from the configuration file.
+`face_solve`); it is not yet read from the configuration file. The tutorial
+[Atmospheric tides of an Earth-size planet](@ref) runs a full case.
 
 ---
 

@@ -81,6 +81,7 @@ makedocs(
         "Tutorials" => [
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
+            "3 - Atmospheric tides" => "tutorials/atm_tides.md",
         ],
         "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
