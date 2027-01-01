@@ -170,8 +170,8 @@ interior; ``\sigma_L`` is the Lamb frequency of degree 2 at the ground.
 
 - The gas piece is not yet part of the configuration file or of `run_tides`; it is used through the Julia interface.
 - The grid of the gas is not adapted: its cells are set by the profile levels and `per_H`.
-- Zeros of ``N^2`` inside the gas are not bridged, as they are in an inviscid fluid (turning.jl). A heated gas next to
-  such a bridge is refused.
+- Under a heating source, a slaved gas range that contains a bridged zero of ``N^2`` (turning.jl) is refused with an
+  error.
 - A slaved stretch needs end cells wide enough for the layer to decay by ``e^{-15}``: ``|\lambda| h \ge 15`` for a
   cell of width ``h``. On finer cells no gas node is slaved, and the full rule is accurate only once the cells resolve
   the layer (``|\lambda| h`` well below one). With ``|\lambda| H = 200``, 4 to 12 cells per ``H`` slave the gas and
