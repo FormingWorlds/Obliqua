@@ -60,6 +60,13 @@ that check it. Click a box to open its page.
      "keys": ["[veitchii] fluid_class, buried_class", "[fluid] sigma_R or [solid] inertial_terms (one is needed)"],
      "tests": ["test_veitchii.jl: inviscid fluid (Kelvin modes, drag shell, rotating shell)", "test_veitchii.jl: inviscid fluid, dynamic pressure state", "test_veitchii.jl: inviscid fluid, buried liquid region", "test_veitchii.jl: resolved core (liquid core classes, static Love number against Clairaut-Radau, closure and grid convergence, rotating chains)"]},
 
+    {"id": "gas", "parent": "inviscid", "title": "Atmosphere", "tag": "rotating drag, radiative cooling", "sub": "veitchii gas piece", "page": "reference/atmospheric-tides",
+     "via": "ideal gas on top",
+     "why": "An atmosphere is an inviscid, compressible fluid on top of the column. Its temperature relaxes by radiation, and the Sun heats it.",
+     "text": "A gas piece above the ground: a hydrostatic, self-gravitating background from a list of pressure and temperature levels, Newtonian cooling in an effective bulk modulus, Rayleigh drag, a radiation condition at the top, and the thermal tide driven by a heating per unit mass and a heat flux into the ground.",
+     "keys": ["Julia interface only: gas_profile, with_gas, face_solve(...; heating)"],
+     "tests": ["test_veitchii_gas.jl: gas column and thermal forcing against a separate Python solver", "test_veitchii_gas.jl: rotating chain against a Python solver with a top per Hough mode", "test_veitchii_gas.jl: energy budget, static limit, slaved and heated slaved gas"]},
+
     {"id": "nonrot", "parent": "column", "title": "Non-rotating column", "tag": "drag-poro-viscoelastic", "sub": "fluid1d-relax, veitchii", "page": "reference/solid/fluid1d_relax",
      "via": "no rotation",
      "why": "With Ω = 0 the degrees decouple: only the forcing degree n is solved and toroidal motion is not excited.",

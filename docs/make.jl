@@ -104,6 +104,7 @@ makedocs(
             "6 - Surface Loading" => "reference/surface-loading.md",
             "7 - Tidal potential" => "reference/tidal-potentials.md",
             "8 - Veitchii" => "reference/veitchii.md",
+            "9 - Atmospheric tides" => "reference/atmospheric-tides.md",
         ],
         "Explanation" => [
             "Overview" => "explanation/index.md",
