@@ -82,17 +82,17 @@ end
 """
     GasProfile
 
-Hydrostatic ideal-gas background on levels x = ln(p_s / p) (0 at the ground): temperature, specific gas constant,
-Γ1 and ∇ = dlnT/dlnp as monotone interpolants, the radius r, dr/dx = H, the gas mass m below r and dm/dx at the
-levels (r and m between levels by cubic Hermite on them), the ground pressure and radius, GM of the mass below the
-gas and the centrifugal coefficient c.
+Hydrostatic ideal-gas background on levels x = ln(p_s / p) (0 at the ground): temperature, specific gas constant
+and Γ1 as monotone interpolants, ∇ of the gas law as one (`nothing`: dlnT/dlnp of the T interpolant), the radius r,
+dr/dx = H, the gas mass m below r and dm/dx at the levels (r and m between levels by cubic Hermite on them), the
+ground pressure and radius, GM of the mass below the gas and the centrifugal coefficient c.
 """
 struct GasProfile
     x::Vector{Float64}
     T::Pchip
     Rs::Pchip
     Γ1::Pchip
-    ∇::Pchip
+    ∇::Union{Pchip, Nothing}
     r::Vector{Float64}
     dr::Vector{Float64}
     m::Vector{Float64}
@@ -103,22 +103,12 @@ struct GasProfile
     cent::Float64
 end
 
-# dlnT/dx by second-order differences (first order at the ends), as numpy.gradient
-function log_gradient(x, T)
-    n = length(x); f = log.(T); g = similar(f)
-    g[1] = (f[2] - f[1]) / (x[2] - x[1]); g[n] = (f[n] - f[n-1]) / (x[n] - x[n-1])
-    for i in 2:n-1
-        h1 = x[i] - x[i-1]; h2 = x[i+1] - x[i]
-        g[i] = (-h2 / (h1 * (h1 + h2))) * f[i-1] + ((h2 - h1) / (h1 * h2)) * f[i] + (h1 / (h2 * (h1 + h2))) * f[i+1]
-    end
-    return g
-end
-
 """
     gas_profile(p, T; Rs, Γ1, nabla=nothing, R, GM, cent=0.0, substeps=16) -> GasProfile
 
 Gas background from levels ordered from the ground up (p decreasing): pressure [Pa], temperature [K], specific gas
-constant [J/kg/K] and Γ1 (numbers or one per level), ∇ (default dlnT/dlnp of T), ground radius R [m], GM [m^3 s^-2]
+constant [J/kg/K] and Γ1 (numbers or one per level), ∇ of the gas law (default: dlnT/dlnp of the T interpolant at
+every x, so that with one Rs no buoyancy is left when the temperature relaxes), ground radius R [m], GM [m^3 s^-2]
 of the mass below the gas and the centrifugal coefficient c [s^-2] of a = G (M + m) / r^2 - c r. The radius and the
 gas mass m below it [kg] follow dr/dx = Rs T / a and dm/dx = 4π r^2 p / a (hydrostatic, RK4 with `substeps` per
 level gap).
@@ -134,7 +124,7 @@ function gas_profile(p::AbstractVector, T::AbstractVector; Rs, Γ1, nabla = noth
     check_arg(all(>(0), T) && all(>(0), Rsv) && all(>(1), g1v), "gas_profile: need T > 0, Rs > 0, Γ1 > 1")
     check_arg(R > 0 && GM > 0 && cent >= 0, "gas_profile: need R > 0, GM > 0, cent >= 0")
     x = log.(p[1] ./ p)
-    nab = nabla === nothing ? -log_gradient(x, T) : vec(nabla, "nabla")
+    nab = nabla === nothing ? nothing : Pchip(x, vec(nabla, "nabla"))
     fT, fR = Pchip(x, T), Pchip(x, Rsv)
     accel(r, m) = (GM + G * m) / r^2 - cent * r
     # (dr/dx, dm/dx) at x = t of the state y = (r, m)
@@ -151,7 +141,7 @@ function gas_profile(p::AbstractVector, T::AbstractVector; Rs, Γ1, nabla = noth
     end
     check_arg(all(>(0), accel.(r, m)), "gas_profile: the centrifugal term exceeds gravity in the gas")
     d = [f(x[j], (r[j], m[j])) for j in 1:n]
-    return GasProfile(x, fT, fR, Pchip(x, g1v), Pchip(x, nab), r, first.(d), m, last.(d), Float64(p[1]),
+    return GasProfile(x, fT, fR, Pchip(x, g1v), nab, r, first.(d), m, last.(d), Float64(p[1]),
                       Float64(R), Float64(GM), Float64(cent))
 end
 
@@ -184,8 +174,10 @@ function gas_background(gp::GasProfile, x::Real)
     r = gas_radius(gp, x)
     a = (gp.GM + G * gas_mass(gp, x)) / r^2 - gp.cent * r
     p0 = gp.p_s * exp(-x)
-    ∇RT = -(pchip_slope(gp.T, x) / T + pchip_slope(gp.Rs, x) / Rs)
-    return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = gp.∇(x), ∇RT = ∇RT, a = a, δ = -3gp.cent, p0 = p0,
+    lT = pchip_slope(gp.T, x) / T
+    ∇RT = -(lT + pchip_slope(gp.Rs, x) / Rs)
+    ∇ = gp.∇ === nothing ? -lT : gp.∇(x)
+    return (x = x, r = r, T = T, Rs = Rs, Γ1 = gp.Γ1(x), ∇ = ∇, ∇RT = ∇RT, a = a, δ = -3gp.cent, p0 = p0,
             ρ = p0 / (Rs * T), H = Rs * T / a)
 end
 

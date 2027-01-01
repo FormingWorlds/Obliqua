@@ -113,6 +113,34 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         end
     end
 
+    @testset "default ∇: the profile's own temperature gradient" begin
+        # T = 200 + 100 exp(-x/2) K on 31 levels: the default ∇ is dlnT/dlnp of the T interpolant at every x, so
+        # ∇RT = ∇ and, as the temperature relaxes (σ / σ_C = 1e-7), Q_b keeps only its part of order σ / σ_C (at most
+        # 2.9e-8 ρ/H here). Second-order differences of the levels left ∇RT - ∇ up to 1.3e-2 and Q_b -> (ρ/H)(∇RT - ∇).
+        x = collect(range(0, 20, length = 31)); T = 200 .+ 100 .* exp.(-x ./ 2); ts = range(0.0, 15.0, length = 3001)
+        gd = GF.gas_profile(1e5 .* exp.(-x), T; Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        bs = [GF.gas_background(gd, t) for t in ts]
+        @test maximum(b -> abs(b.∇RT - b.∇), bs) < 1e-15
+        @test maximum(b -> abs(GF.gas_buoyancy(b, 1e-12, 1e-5)) / (b.ρ / b.H), bs) < 4e-8
+        # a composition gradient stays a buoyancy: Rs = 287 (1 + 0.1 tanh((x - 5)/2)) on 301 levels, ∇RT - ∇ against
+        # the exact dlnRs/dlnp (measured 1.9e-5, the old default 1.8e-3; 5e-2 at x = 5, which ∇ = ∇RT would remove)
+        x = collect(range(0, 20, length = 301)); T = 200 .+ 100 .* exp.(-x ./ 2)
+        Rx(t) = 287 * (1 + 0.1tanh((t - 5) / 2))
+        gc = GF.gas_profile(1e5 .* exp.(-x), T; Rs = Rx.(x), Γ1 = 1.4, R = R_G, GM = GM_G)
+        dlnR(t) = -0.05sech((t - 5) / 2)^2 / (1 + 0.1tanh((t - 5) / 2))
+        @test maximum(t -> (b = GF.gas_background(gc, t); abs(b.∇RT - b.∇ - dlnR(t))), ts) < 1e-4
+        @test abs(dlnR(5.0)) > 100 * 1e-4
+        # k_J at 1e-11 rad/s under the heating J(x) of the 31-level profile against 8001 levels over x in [0, 40], both
+        # with the default ∇ (measured 6.2e-4); the old default moved it by 1.0, and the analytic ∇ of
+        # gas_case(:smooth), 3.5e-7 off its interpolant slope, by 0.26
+        σL = sqrt(1.4 * 287.0 * 300.0 * 6) / R_G
+        J(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        kJ(g) = GF.face_solve(gas_column(g, 1e-11, σL), 2; degrees = [2], forced = Int[], heating = (J = J,)).ks[1]
+        xf = collect(range(0, 40, length = 8001))
+        gf = GF.gas_profile(1e5 .* exp.(-xf), 200 .+ 100 .* exp.(-xf ./ 2); Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        @test reldiff(kJ(gd), kJ(gf)) < 1.5e-3
+    end
+
     @testset "gas law and node matrix" begin
         gp, σL = gas_case(:smooth)
         b = GF.gas_background(gp, 1.0); σ = σL
