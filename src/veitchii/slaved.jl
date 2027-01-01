@@ -523,7 +523,8 @@ holds the slaving data per node, with `diag.slow[i]` the slow slots of node i's 
 Inviscid cells use the cell variables with the density slope of their own quadratic. The zeros of N² inside
 knot intervals are bridged (turning.jl): a zero is treated when the anchor cells of its bridge converge, and the nodes
 near it are slaved with their stretch without a node test, their cells evaluated pointwise. Gas nodes are inviscid
-nodes whose matrices carry the profile's slope (gas.jl); under a heating source `heat` (`gas_heating`) they stay full.
+nodes whose matrices carry the profile's slope (gas.jl); under a heating source `heat` (`gas_heating`) their cells
+are `HeatedCell`s and their embeddings affine (gasheat.jl), on the stretches of the unheated run.
 End cells take the layer rows of order `layer_order` (`decoupled_cell`), gas end cells always the first-order ones:
 the frozen layer subspace put Im k of an uncooled gas 3.2e-3 and 1.0e-3 off at 1e-8 and 1e-9 rad/s (1 / (2 |λ| H)
 with |λ| H = 157 and 500), the first-order one 1.7e-5 and 5.5e-6 with end cells of H / 4.
@@ -571,11 +572,9 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     # ---- 0. slaving data at every node of a slaved class: the point and its leading map H0
     pts = Vector{Any}(nothing, N); Hn = Vector{Any}(nothing, N)
     nspec = Vector{Any}(nothing, N); nscr = Vector{Any}(nothing, N)      # spec and scratch of each node's run
-    # gas nodes stay full under a heating source (the slaved rows take none)
-    skip(i) = heat !== nothing && gas_node(fs, i)
-    isinv(i) = t[i] === :inviscid && haskey(specs, :inviscid) && !skip(i)
+    isinv(i) = t[i] === :inviscid && haskey(specs, :inviscid)
     for i in 1:N
-        (haskey(specs, t[i]) && !skip(i)) || continue
+        haskey(specs, t[i]) || continue
         nspec[i] = specs[t[i]]; nscr[i] = scr[t[i]]
         pts[i] = isinv(i) ? GPoint(inviscid_node_matrix(fs, A, i, ch), specs[:inviscid]) :
                  GPoint(A[i], specs[t[i]]; work = work)
@@ -713,7 +712,7 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
     end
     # each run takes the first set whose stretches need no split, else the set that slaves the most nodes, the first on
     # a tie
-    for c in slave_classes, run in class_runs(fs, c; gas = heat === nothing)
+    for c in slave_classes, run in class_runs(fs, c)
         length(run) > 2 || continue
         lo, hi = first(run), last(run)
         function reset!()
@@ -804,6 +803,11 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
         H, B, change = stretch_maps(identity.(G), W, Matrix{ComplexF64}.(H), fixed, ss, opt)
         change <= opt.tol || (nkept += 1; return Dict{Int,Any}(i => scell(i) for i in cells))
         mchange = max(mchange, change)
+        # a heated gas range: its particular fast states at the same points (gasheat.jl)
+        heated = heat !== nothing && gas_node(fs, lo)
+        check_arg(!heated || !any(i -> icell(i).pointwise, cells),
+                  "slaved_gap_rows: a heated gas range next to a bridged zero of N² is not supported")
+        gs = heated ? range_source(fs, heat, identity.(G), W, H, X, ss, ch) : nothing
         out = Dict{Int,Any}()
         for (q, i) in enumerate(cells)
             a, mi, b = ia[q], im[q], ib[q]
@@ -813,7 +817,8 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
                 ci = icell(i); rd(p, H) = greduced!(wmat(work, Mr, Mr), p, ss, H)
                 out[i] = (Ha = H[a], Ba = rd(ci.pa, H[a]), Hm = H[mi], Bm = rd(ci.pm, H[mi]), Hb = H[b],
                           Bb = rd(ci.pb, H[b]), h = x[i+1] - x[i], pa = ci.pa, pm = ci.pm, pb = ci.pb, ss = ss,
-                          conv = change, vars = ci.vars, bridged = 0, pointwise = false)
+                          conv = change, vars = ci.vars, bridged = 0, pointwise = false,
+                          g = gs === nothing ? nothing : (gs[a], gs[mi], gs[b]))
             else
                 out[i] = (Ha = H[a], Ba = B[a], Hm = H[mi], Bm = B[mi], Hb = H[b], Bb = B[b], h = x[i+1] - x[i],
                           pa = G[a], pm = G[mi], pb = G[b], ss = ss, conv = change, vars = (NOVARS, NOVARS, NOVARS))
@@ -932,11 +937,17 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
                 cellinfo[i] = PlainCell()
             end
         end
+        # a slaved or end cell of a heated gas: its particular states and sources (gasheat.jl)
+        (heat !== nothing && gas_node(fs, i + 1) && cellinfo[i] isa Union{SlavedCell,EndCell}) &&
+            (cellinfo[i] = heated_cell(fs, heat, cellinfo[i], rcell(i), i, ch))
     end
     for i in 1:N
-        (slaved[i] && isinv(i)) &&
-            (emb[i] = stored_embedding!(point_vars(:inviscid, fs.mat[i], ch, sc),
-                                        embedding(embH[i], specs[:inviscid].slow, specs[:inviscid].fast)))
+        (slaved[i] && isinv(i)) || continue
+        E = stored_embedding!(point_vars(:inviscid, fs.mat[i], ch, sc),
+                              embedding(embH[i], specs[:inviscid].slow, specs[:inviscid].fast))
+        # a heated gas node: plus its particular state, from the cell above it
+        c = cellinfo[i]
+        emb[i] = c isa HeatedCell ? AffineEmbedding(E, tostored(c.cell.vars[1], c.ys[1])) : E
     end
     qsh = [isshear(t[first(r)]) for r in qruns]
     tick!(timer, :cells, t0)

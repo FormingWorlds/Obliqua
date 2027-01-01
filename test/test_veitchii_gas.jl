@@ -379,9 +379,10 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         @test abs(GF.gas_budget(c, col).closure) < 1e-12
         gc = findall(>=(R_G - 1.0), col.heating.r_cells[1:end-1])               # the gas cells
         @test maximum(abs, col.heating.bulk[gc]) < 3e-3 * maximum(abs, col.heating.drag[gc])
-        # under heating the gas stays full (the slaved rows take no source yet)
+        # under heating the gas is slaved on the stretches of the unheated run, its cells with the source (gasheat.jl)
         sh = GF.face_solve(c, 2; heating = (J = x -> 1e-2 * exp(-0.3x),))
-        @test all(x -> x isa GF.GasCell, sh.cellinfo[ig:N-1])
+        @test sh.slaving.slaved == s.slaving.slaved
+        @test all(x -> x isa GF.HeatedCell, sh.cellinfo[ig:N-1])
         # the test cooling (0.1 σ_L) makes the pair slow, |λ| H = 6.5 at every σ << σ_C: no gas node is slaved, even
         # on cells of one scale height, and the rules build the same rows
         c1 = cq(1e-10, 1; σ_C = 0.1σL); s1 = GF.face_solve(c1, 2)
@@ -411,6 +412,40 @@ gas_phys(c, r, z, ch) = GF.physical(GF.point_vars(:inviscid, GF.gas_at(c.gas, r,
         lhs = [(y[5, i+1] - y[5, i-1]) / (r[i+1] - r[i-1]) + 3y[5, i] / r[i] for i in ig+1:N-1]
         rhs = [y[6, i] + 4π * G * c.mat[i].ρ * y[1, i] for i in ig+1:N-1]
         @test maximum(abs, lhs .- rhs) < 0.1 * maximum(abs, lhs)
+    end
+
+    @testset "heated slaved gas" begin
+        # the particular part: g' = L g + q for q = q0 exp(x) is g = (I - L) \ q, measured 2.1e-8 off on 41 points;
+        # with the sign of g' turned 9.5e-2
+        X = collect(range(0, 1, length = 41)); L = ComplexF64[-50 10; 0.5im -80]; q0 = ComplexF64[1, 2im]
+        g = GF.source_maps(fill(L, 41), [q0 .* exp(x) for x in X], GF.stencil_weights(X))
+        gx(x) = (I - L) \ (q0 .* exp(x))
+        @test maximum(p -> maximum(abs, g[p] .- gx(X[p])), 1:41) < 1e-7 * maximum(abs, gx(0.0))
+        # weak cooling (σ_C = 1e-3 σ_L, drag 5e-3 σ_L, |λ| H about 200): under heating the inner gas nodes on 4 per H
+        # are slaved with a particular part. Against the full rule on 1280 per H k_J measured 1.3e-5 (Re) and 6.0e-6 off
+        # (Im) at 1e-9 rad/s, 1.5e-5 and 8.9e-6 at 1e-13; without the source f of the slow states 8.2e-3 and 4.0e-3,
+        # without the particular state at the full node of an end cell 1.0
+        _, σL = gas_case(:earth)
+        xl = collect(range(0, 60, length = 31))
+        gq = GF.gas_profile(1e5 .* exp.(-xl), fill(250.0, 31); Rs = 287.0, Γ1 = 1.4, R = R_G, GM = GM_G)
+        Jq(x) = 1e-2 * exp(-0.3x) * (1 + 0.5exp(-x))
+        cw(σ, per_H) = GF.with_gas(stiff_interior(σ), gq; σ_C = 1e-3σL, σ_R = 5e-3σL, σ_Rr = 5e-3σL, per_H = per_H)
+        hw(c, rule) = GF.face_solve(c, 2; degrees = [2], forced = Int[], heating = (J = Jq,), cell_rule = rule)
+        for σ in (1e-9, 1e-13)
+            c = cw(σ, 4); N = length(c.grid.r); ig = findfirst(i -> GF.gas_node(c, i), 1:N)
+            s = hw(c, :slaved); k = s.ks[1]; kf = hw(cw(σ, 1280), :simpson).ks[1]
+            @test count(s.slaving.slaved[ig:N]) == N - ig - 1
+            @test all(x -> x isa GF.HeatedCell, s.cellinfo[ig:N-1])
+            @test abs(real(k - kf)) / abs(real(kf)) < 5e-5
+            @test abs(imag(k - kf)) / abs(imag(kf)) < 3e-5
+        end
+        # the heating work on 8 per H, the layer of the ground end cell in closed form: measured 4.5e-5 off, closure
+        # 1e-16; with Simpson's rule on the layer's node value 3.3e-2 off, without the particular states in the
+        # embeddings of the slaved nodes 0.26
+        c = cw(1e-9, 8); cf = cw(1e-9, 1280)
+        b = GF.gas_budget(c, GF.face_solve_column(c; n = 2, degrees = [2], forced = Int[], heating = (J = Jq,)))
+        @test abs(b.closure) < 1e-12
+        @test abs(b.W_heat / GF.gas_heating_work(cf, hw(cf, :simpson)) - 1) < 2e-4
     end
 
     @testset "gas column against the prototype" begin

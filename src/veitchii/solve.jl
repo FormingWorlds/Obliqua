@@ -427,7 +427,7 @@ function face_solve(fs, n::Int = 2; cell_rule::Symbol = :slaved, core_route::Sym
     end
     t0 = time_ns()
     B1, _, Bt, bt = face_boundary_rows(fs, ch; core_route = core_route, heat = heat)
-    su, sl = heat === nothing ? (nothing, nothing) : gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl)
+    su, sl = heat === nothing ? (nothing, nothing) : gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl; cells = cellinfo)
     has_gas(fs) && ((B1, Cu, Du, Cl, Dl, Bt, bt, su, sl) = equilibrate_rows(B1, Cu, Du, Cl, Dl, Bt, bt, su, sl))
     tick!(timer, :boundary, t0); t0 = time_ns()
     Mmax = max(maximum(size(c, 2) for c in Cu), size(Bt, 2))

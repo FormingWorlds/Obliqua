@@ -8,9 +8,9 @@
 # of type :inviscid in a piece of class :gas and store (U, Phi, D, Psi~) per degree, Psi~ = Psi + 4πGρU in place of
 # the Psi of the inviscid class (`point_vars`); their matrix (`gas_dparts`) carries the density slope of the profile
 # and its buoyancy without cancellation. The cells are Hermite-Simpson cells in (U, Phi, D, Psi~); the slaved rule
-# slaves the gas as an inviscid run (invslaved.jl), except under a heating source. The rows on physical states (the
-# ground link, the top) take Psi = Psi~ - 4πGρU (`gas_psi_rows!`), and the column's rows are equilibrated before the
-# sweep (`equilibrate_rows`).
+# slaves the gas as an inviscid run (invslaved.jl), under a heating source with a particular part (gasheat.jl). The
+# rows on physical states (the ground link, the top) take Psi = Psi~ - 4πGρU (`gas_psi_rows!`), and the column's rows
+# are equilibrated before the sweep (`equilibrate_rows`).
 # The background is the gas's own hydrostatic profile in x = ln(p_s / p) (`GasProfile`), under the net gravity
 # a(r) = G (M + m(r)) / r^2 - c r of the mass M below the gas, the gas mass m(r) below r and a mean centrifugal term
 # (AGNI's net acceleration with its self-gravity), so that a' = 4πGρ - 2a/r + δ, δ = -3c, as the equations of motion
@@ -498,6 +498,10 @@ end
 "Gas cell: Hermite-Simpson in the cell variables (U, Phi, D, Psi~) of the gas (gas.jl)."
 struct GasCell <: GapCell end
 
+# whether a gap cell is an end cell (a heated one: `HeatedCell`)
+is_end(::GapCell) = false
+is_end(::EndCell) = true
+
 cell_heating(::GasCell, fs, sol, i::Int, ch, ω::Real; layer_tol::Real = 1e-12, T = nothing) =
     gas_cell_heating(fs, sol, i, ch, ω)
 
@@ -516,11 +520,11 @@ function gas_cell_heating(fs, sol, i::Int, n, ω::Real; cell::GapCell = GasCell(
     total = gas_flux(fs, i + 1, sol.z[i+1], ch) - gas_flux(fs, i, sol.z[i], ch)
     heat = get(sol, :heating, nothing)
     drag_on = fs.gas.σ_R > 0 || fs.gas.σ_Rr > 0
-    zm = (heat !== nothing || (drag_on && !(cell isa EndCell))) ? cell_stage(cell, fs, sol, i, ch) : nothing
-    heat === nothing || (total += gas_cell_work(fs, heat, sol, i, zm))
+    zm = (heat !== nothing || (drag_on && !is_end(cell))) ? cell_stage(cell, fs, sol, i, ch) : nothing
+    heat === nothing || (total += cell_work(fs, heat, sol, i, cell, zm))
     drag_on || return [0.0, total, 0.0, 0.0]
     dens(mt, r, z) = real(dot(z, gas_drag_form(fs, mt, r, ch, ω) * z))
-    drag = cell isa EndCell ? gas_end_drag(fs, sol, i, cell, ch, ω) :
+    drag = is_end(cell) ? gas_end_drag(fs, sol, i, cell, ch, ω) :
            (rb - ra) / 6 * (dens(fs.mat[i], ra, sol.z[i]) + 4dens(gas_at(fs.gas, rm, fs.σ), rm, zm) +
                             dens(fs.mat[i+1], rb, sol.z[i+1]))
     return [0.0, total - drag, 0.0, drag]
@@ -548,37 +552,58 @@ function gas_drag_form(fs, mt, r::Real, ch::Chain, ω::Real)
 end
 
 """
-    gas_end_drag(fs, sol, i, c, ch, ω) -> Float64
+    gas_end_drag(fs, sol, i, c, ch, ω; ys=nothing, f=nothing) -> Float64
 
 Drag of gas end cell i (`EndCell`, W per |U_T|^2): Simpson's rule on the slow part (x^ embedded on the slow manifold at
 the nodes and the midpoint) plus the layer of each full node in closed form, as `decoupled_cell_heating`: with the layer
 V exp(Λ s) c (s the distance from the node into the cell) and the slow state u at the node, 2 Re(u' W V I1 c) + c' X c.
-Simpson's rule on the node value would spread a layer of thickness 1 / |λ| over the cell.
+Simpson's rule on the node value would spread a layer of thickness 1 / |λ| over the cell. Under heating the particular
+states `ys` and the slow sources `f` at a, m, b (`HeatedCell`).
 """
-function gas_end_drag(fs, sol, i::Int, c::EndCell, ch::Chain, ω::Real)
-    slow, fast = c.slow, c.fast; h = c.h
-    ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb); hp = rb - ra
-    xa, zta = decoupled_node(tocell(c.vars[1], sol.z[i]), c.ea, slow, fast)
-    xb, ztb = decoupled_node(tocell(c.vars[3], sol.z[i+1]), c.eb, slow, fast)
-    xm = 0.5 .* (xa .+ xb) .+ (h / 8) .* (c.Ba * xa .- c.Bb * xb)
+function gas_end_drag(fs, sol, i::Int, c::EndCell, ch::Chain, ω::Real; ys = nothing, f = nothing)
+    ra, rb = fs.grid.r[i], fs.grid.r[i+1]; rm = 0.5 * (ra + rb)
+    us, lays = end_cell_parts(fs, sol, i, c; ys = ys, f = f)
     Ws = (gas_drag_form(fs, fs.mat[i], ra, ch, ω), gas_drag_form(fs, gas_at(fs.gas, rm, fs.σ), rm, ch, ω),
           gas_drag_form(fs, fs.mat[i+1], rb, ch, ω))
-    us = [tostored(c.vars[q], embed_state(Hq, xq, slow, fast)) for (q, Hq, xq) in ((1, c.Ha, xa), (2, c.Hm, xm),
-                                                                                   (3, c.Hb, xb))]
-    drag = hp / 6 * real(dot(us[1], Ws[1] * us[1]) + 4dot(us[2], Ws[2] * us[2]) + dot(us[3], Ws[3] * us[3]))
-    for (e, zt, q, sg) in ((c.ea, zta, 1, 1), (c.eb, ztb, 3, -1))
-        e === nothing && continue
-        # stored states of the layer modes (x = x^ + M z~, z = H x + z~), Λ in 1/m and I1 = int exp(Λ s) over the cell
-        F = zeros(ComplexF64, length(slow) + length(fast), length(fast))
-        F[slow, :] .= e.M; F[fast, :] .= I + e.H * e.M
-        FQ = F * (e.D .* e.Q1)
-        V = reduce(hcat, [tostored(c.vars[q], FQ[:, j]) for j in axes(FQ, 2)])
-        Λ = (sg / fs.scales.R0) .* e.T11; Eh = exp(Λ .* hp); I1 = Λ \ (Eh - I)
-        cc = e.Q1' * (zt ./ e.D); Wv = V' * Ws[q] * V
+    drag = (rb - ra) / 6 * real(dot(us[1], Ws[1] * us[1]) + 4dot(us[2], Ws[2] * us[2]) + dot(us[3], Ws[3] * us[3]))
+    for (q, V, Λ, Eh, I1, cc) in lays
+        Wv = V' * Ws[q] * V
         X = sylvester(Matrix(Λ'), Λ, -(Eh' * Wv * Eh - Wv))
         drag += real(2 * dot(us[q], Ws[q] * (V * (I1 * cc))) + dot(cc, X * cc))
     end
     return drag
+end
+
+"""
+    end_cell_parts(fs, sol, i, c; ys=nothing, f=nothing) -> (us, lays)
+
+Parts of the solution in the end cell i (`EndCell`): the stored states `us` at a, m, b on the slow manifold (x^ of the
+nodes, Hermite-Simpson at the midpoint, embedded with the maps), and per full node the layer z~(s) = V exp(Λ s) c
+(s [m] the distance from the node into the cell) as (q, V, Λ, exp(Λ h), I1 = int exp(Λ s) over the cell, c), q = 1 at
+a and 3 at b. Under heating with the particular states `ys` and the slow sources `f` at a, m, b (`HeatedCell`).
+"""
+function end_cell_parts(fs, sol, i::Int, c::EndCell; ys = nothing, f = nothing)
+    slow, fast = c.slow, c.fast; h = c.h; hp = fs.grid.r[i+1] - fs.grid.r[i]
+    wa, wb = tocell(c.vars[1], sol.z[i]), tocell(c.vars[3], sol.z[i+1])
+    ys === nothing || (wa = wa .- ys[1]; wb = wb .- ys[3])
+    xa, zta = decoupled_node(wa, c.ea, slow, fast)
+    xb, ztb = decoupled_node(wb, c.eb, slow, fast)
+    xm = 0.5 .* (xa .+ xb) .+ (h / 8) .* (c.Ba * xa .- c.Bb * xb)
+    f === nothing || (xm .+= (h / 8) .* (f[1] .- f[3]))
+    us = [tostored(c.vars[q], embed_state(Hq, xq, slow, fast) .+ (ys === nothing ? 0 : ys[q]))
+          for (q, Hq, xq) in ((1, c.Ha, xa), (2, c.Hm, xm), (3, c.Hb, xb))]
+    lays = []
+    for (e, zt, q, sg) in ((c.ea, zta, 1, 1), (c.eb, ztb, 3, -1))
+        e === nothing && continue
+        # stored states of the layer modes (x = x^ + M z~, z = H x + z~), Λ in 1/m
+        F = zeros(ComplexF64, length(slow) + length(fast), length(fast))
+        F[slow, :] .= e.M; F[fast, :] .= I + e.H * e.M
+        FQ = F * (e.D .* e.Q1)
+        V = reduce(hcat, [tostored(c.vars[q], FQ[:, j]) for j in axes(FQ, 2)])
+        Λ = (sg / fs.scales.R0) .* e.T11; Eh = exp(Λ .* hp)
+        push!(lays, (q, V, Λ, Eh, Λ \ (Eh - I), e.Q1' * (zt ./ e.D)))
+    end
+    return us, lays
 end
 
 # Hermite-Simpson stage value of gas cell i, formed in the cell variables, as a stored state (U, Phi, D, Psi,
@@ -640,13 +665,14 @@ function gas_cell_source(fs, heat, r::Real, ch::Chain, M::Int)
 end
 
 """
-    gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl) -> (su, sl)
+    gas_rhs(fs, ch, heat, Cu, Du, Cl, Dl; cells=nothing) -> (su, sl)
 
 Gap right-hand sides of the sweep under thermal forcing `heat` (`gas_heating`), zero outside the gas: in a gas cell
 the Hermite-Simpson sum of the heating source, -(h/6 (s_a + s_b) + 2h/3 s_m + h^2/12 A_m (s_a - s_b)) in the cell
-variables (rows C w_a + D w_b = -s); on the ground link the lift of the gas [U] by the absorbed flux Q_s.
+variables (rows C w_a + D w_b = -s); in a slaved or end cell of the kinds `cells` (`HeatedCell`) `heated_rhs`; on
+the ground link the lift of the gas [U] by the absorbed flux Q_s.
 """
-function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl)
+function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl; cells = nothing)
     fg = fs.grid; N = length(fg.r)
     su = [zeros(ComplexF64, size(Cu[i], 1)) for i in 1:N-1]; sl = [zeros(ComplexF64, size(Cl[i], 1)) for i in 1:N-1]
     up = block_layout(:inviscid, ch).upper
@@ -654,6 +680,10 @@ function gas_rhs(fs, ch::Chain, heat, Cu, Du, Cl, Dl)
         fs.pieces[fg.piece[i+1]].cls === :gas || continue
         if fg.link[i]
             gas_jump_rhs!(su[i], sl[i], fs, ch, heat, i, Cu[i], Du[i], Cl[i], Dl[i])
+            continue
+        end
+        if cells !== nothing && cells[i] isa HeatedCell
+            su[i], sl[i] = heated_rhs(cells[i], Cu[i], Du[i], Cl[i], Dl[i], SlaveSpec(:inviscid, ch).up)
             continue
         end
         _, Am, h = gas_cell_mid(fs, i, ch)
@@ -689,8 +719,8 @@ function gas_jump_rhs!(su, sl, fs, ch::Chain, heat, i::Int, Cu, Du, Cl, Dl)
 end
 
 # work of the heating on the motion per unit radius at gas radius r, stored state z (X = a U - ρ Phi - D):
-# (σ/2) r^2 Σ Im[S_J J conj(∇·u)]
-function gas_work_density(fs, heat, r::Real, z)
+# (σ/2) r^2 Σ Im[S_J J conj(∇·u)]; with `forced = false` without the heating's own term of ∇·u (linear in z)
+function gas_work_density(fs, heat, r::Real, z; forced::Bool = true)
     gc = fs.gas; Sd = fs.scales.Sd
     x = gas_x(gc.profile, r); mt = gas_at_x(gc, x, fs.σ)
     ρ, a, _ = inviscid_coeffs(mt, fs.scales)
@@ -698,7 +728,7 @@ function gas_work_density(fs, heat, r::Real, z)
     for (b, h) in enumerate(heat)
         (h === nothing || h.J === nothing) && continue
         o = 4(b - 1); sj = mt.SJ * h.J(x)
-        χ = (Sd[3] * (a * z[o+1] - ρ * z[o+2] - z[o+3]) + mt.SU * Sd[1] * z[o+1] + sj) / mt.Ks
+        χ = (Sd[3] * (a * z[o+1] - ρ * z[o+2] - z[o+3]) + mt.SU * Sd[1] * z[o+1] + (forced ? sj : 0)) / mt.Ks
         w += imag(sj * conj(χ))
     end
     return 0.5 * fs.σ * r^2 * w
@@ -709,13 +739,16 @@ gas_cell_work(fs, heat, sol, i::Int, zm) =
     (fs.grid.r[i+1] - fs.grid.r[i]) / 6 * (gas_work_density(fs, heat, fs.grid.r[i], sol.z[i]) +
                                            4gas_work_density(fs, heat, 0.5 * (fs.grid.r[i] + fs.grid.r[i+1]), zm) +
                                            gas_work_density(fs, heat, fs.grid.r[i+1], sol.z[i+1]))
+# the same by the rule of the cell's kind (a heated end cell: `heated_end_work`)
+cell_work(fs, heat, sol, i::Int, ::GapCell, zm) = gas_cell_work(fs, heat, sol, i, zm)
 
 """
     gas_heating_work(fs, sol) -> Float64
 
-Work [W] of the thermal forcing of the solution `sol` on the motion: the heating in the gas cells (`gas_cell_work`)
-and the lift of the gas by the ground flux, -(σ/2) R^2 Im[X conj([U])]. The tidal work plus this equals the
-dissipation plus the energy leaving through the top (`gas_surface`).
+Work [W] of the thermal forcing of the solution `sol` on the motion: the heating in the gas cells (`gas_cell_work`,
+the midpoint from each cell's own stage value, `cell_stage`) and the lift of the gas by the ground flux,
+-(σ/2) R^2 Im[X conj([U])]. The tidal work plus this equals the dissipation plus the energy leaving through the top
+(`gas_surface`).
 """
 function gas_heating_work(fs, sol)
     heat = get(sol, :heating, nothing)
@@ -728,7 +761,8 @@ function gas_heating_work(fs, sol)
                 W -= 0.5 * fs.σ * fg.r[i]^2 * imag(y[3, i+1] * conj(y[1, i+1] - y[1, i]))
             end
         else
-            W += gas_cell_work(fs, heat, sol, i, cell_stage(GasCell(), fs, sol, i, ch))
+            c = sol.cellinfo[i]
+            W += cell_work(fs, heat, sol, i, c, cell_stage(c, fs, sol, i, ch))
         end
     end
     return W

@@ -26,6 +26,7 @@
 #   forced.jl     response to a unit forcing at one frequency, adapted grid per output folder
 #   degrees.jl    chain length per forcing frequency: classes, band rungs and their state per output folder
 #   gas.jl        gas class: hydrostatic ideal-gas piece above the ground, gas law, top conditions
+#   gasheat.jl    slaved gas cells under a heating source: the particular part of the fast states
 
 if (abspath(PROGRAM_FILE) == @__FILE__)
     thisfile = @__FILE__
@@ -68,5 +69,6 @@ module Veitchii
     include("formchoice.jl")
     include("degrees.jl")
     include("gas.jl")
+    include("gasheat.jl")
 
 end
