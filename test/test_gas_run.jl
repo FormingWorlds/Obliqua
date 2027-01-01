@@ -136,7 +136,10 @@ using Obliqua.constants
                                                        config(; s = 2, keys = tkeys); atmosphere = atm)))
         cf = config(; keys = tkeys); of = cf["orbit"]["obliqua"]
         of["spectrum"] = "full"; of["N_sigma"] = 3; of["p_min"] = -6; of["p_max"] = -5
-        @test occursin("lines of an orbit", message(() -> Obliqua.read_config(cf)))
+        @test occursin("signed lines", message(() -> Obliqua.read_config(cf)))
+        # the legacy modes evaluate (2, 0, 1) and (2, 2, 3) at +Ω, where σ < 0: Im k_J would take the wrong sign
+        cl = config(; keys = tkeys); cl["orbit"]["obliqua"]["spectrum"] = "legacy"
+        @test occursin("signed lines", message(() -> Obliqua.read_config(cl)))
         auto = Dict{String,Any}("coriolis" => "full", "n_max" => "auto")
         @test occursin("integer", message(() -> thermal(0.9σL; veitchii = auto)))
     end

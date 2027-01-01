@@ -150,6 +150,10 @@ Journal of Fluid Mechanics, 341, 77-99.
 
 ### Atmospheric tides
 
+Auclair-Desrotour, P., Laskar, J., Farhat, M. and Boué, G. (2026).
+[*An analytical framework for atmospheric tides on rocky planets. II. Semidiurnal thermotidal torque*](https://arxiv.org/abs/2611.07060).
+Astronomy & Astrophysics, accepted (arXiv:2611.07060).
+
 Chapman, S. and Lindzen, R. S. (1970).
 *Atmospheric Tides: Thermal and Gravitational*.
 D. Reidel, Dordrecht.

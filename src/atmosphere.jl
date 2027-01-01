@@ -29,7 +29,9 @@ the ground up:
 - "cooling" [s^-1], the Newtonian cooling rate, only with `cooling = "input"` (it then replaces the constant rate);
 - "heating" [W kg^-1], with `thermal`: the absorbed stellar heating for the star overhead at the semi-major axis, and
   optionally "ground_flux" [W m^-2] (one value), the flux absorbed at the ground then. At another zenith angle both
-  scale with μ0 = cos(zenith): J_a(x, μ0) = J(x) μ0, as for absorbers in the optically thin limit.
+  scale with μ0 = cos(zenith), J_a(x, μ0) = J(x) μ0: the separable law of Auclair-Desrotour et al. (2026), a fixed
+  vertical profile with the column total of a fully absorbing column (not the thin limit, where J does not vary
+  with μ0).
 
 An atmosphere with the gas off, or the gas on without an atmosphere, is an error.
 """

@@ -408,8 +408,8 @@ end
 Settings of the gas piece (`$SEC_GA`), `nothing` when it is off. The gas needs Veitchii on every phase (the whole
 column, with the gas on its top) and the inertial terms (`inertial`, `$SEC_SO.inertial_terms`): without them the gas
 is a static load and has no Lamb wave. The rates are in s^-1, the cooling a rate or `:input` (the profile
-`atmosphere["cooling"]` of `run_tides`). `thermal` solves the thermal tide as well (the lines of an orbit, not the
-plotting spectrum "full").
+`atmosphere["cooling"]` of `run_tides`). `thermal` solves the thermal tide as well, on the signed lines of the
+"adaptive" spectrum (the "legacy" modes drop the sign of σ, which sets the sign of Im k_J; "full" has no lines).
 """
 function gas_config(ga, ctx, inertial::Bool)
     ctx.gas || return nothing
@@ -427,8 +427,8 @@ function gas_config(ga, ctx, inertial::Bool)
         throw(ArgumentError("Config: `$SEC_GA.x_top` = $(repr(x_top)) must be > 0 or \"profile\""))
     per_H isa Real && per_H > 0 || throw(ArgumentError("Config: `$SEC_GA.per_H` = $(repr(per_H)) must be > 0"))
     thermal = true_if_true(ga("thermal"))
-    thermal && ctx.spectrum == "full" &&
-        throw(ArgumentError("Config: `$SEC_GA.thermal` needs the lines of an orbit (spectrum \"adaptive\" or \"legacy\")"))
+    thermal && ctx.spectrum != "adaptive" &&
+        throw(ArgumentError("Config: `$SEC_GA.thermal` needs the signed lines of the spectrum \"adaptive\""))
     return (cooling = cooling, drag = rate("drag"), drag_radial = rate("drag_radial"),
             x_top = x_top == "profile" ? :profile : Float64(x_top), per_H = Float64(per_H), law = Symbol(ga("law")),
             thermal = thermal)

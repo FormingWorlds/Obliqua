@@ -155,7 +155,10 @@ k_J = \frac{\Phi_J}{U},
 the potential of the thermal tide at the ground over the tidal potential of the same mode. The torque on the spin and
 the orbital power of a mode are those of ``k + k_J`` in the formulas of the Love number; ``\mathrm{Im}\,k_J`` can
 have either sign, and a positive value spins the planet up. The heating profile stays that of ``k`` alone. The
-heating at another zenith angle is taken to scale with its cosine ``\mu_0``, as for thin absorbers.
+heating at another zenith angle is taken to scale with its cosine ``\mu_0``, with a fixed vertical profile: the
+separable law of [Auclair-Desrotour et al. (2026)](bibliography.md#Atmospheric-tides). It gives the column total of a
+column that absorbs all the light; it is not the thin limit, where the heating per unit mass does not change with
+``\mu_0``, and whether it holds for a given atmosphere is still open.
 
 Through the Julia interface of the `Veitchii` module the gas piece is added by hand, and the thermal tide solved:
 
