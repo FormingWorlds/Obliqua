@@ -26,7 +26,7 @@ free, unloaded surface supplies those at the last. The Love number is k = Φ(R) 
 
 This is a boundary value problem: the conditions sit at both ends. A shooting method integrates independent solutions
 from the centre outward and combines them at the surface. In a layer with a fast mode, one of those solutions grows
-as exp(|λ| Δr), and over a thick layer it overflows: Kamata (2023) reports this for the compaction mode of a porous
+as exp(|λ| Δr), and over a thick layer it overflows: [Kamata (2023)](../bibliography.md#Porous-tides) reports this for the compaction mode of a porous
 layer. Veitchii instead **relaxes**: it writes the equations of every cell at once and solves the whole column as one
 block system, so no solution is ever carried across a layer.
 
@@ -175,7 +175,7 @@ row with the estimate below a tenth of the tolerance. A rung that has to climb b
 for ten calls. A solve that fails at a longer chain ends the climb (or the final solve) at the rung below, with a
 warning.
 
-On three snapshots of the Earth-Moon run of [van Dijk et al. (2026)](@ref Bibliography) (fluid, mush and thin-ocean
+On three snapshots of the Earth-Moon run of [van Dijk et al. (2026)](../bibliography.md#Porous-tides) (fluid, mush and thin-ocean
 states, drag 1e-5 s^-1, real spin and a 5 h day), chain length 12 is within 8.3e-5 of the longest converged chain in
 Im k at σ ≤ σ\_R / 10 and within 5.7e-6 at σ ≥ 1.2 × 2Ω. On the inviscid fluid shell of the unit tests (spin 0.2 Ωd,
 drag 0.04 Ω) the fast class holds too (1.4e-7), but at σ\_R / 30 chain length 12 is 20 % off: there the slow class climbs.
@@ -195,7 +195,7 @@ refined grid), and the estimate, taken against the rung below, warns only at 430
 
 At σ = 0 a relaxing rheology (Maxwell, Andrade, Burgers, Sundberg-Cooper) keeps no shear modulus, and a column over a
 liquid core is a fluid in hydrostatic equilibrium. Its Love number is then the equilibrium tide of the density profile
-(`equilibrium_k`): the static fluid system of Saito (1974) in (y5, y6), with y1 = y5 / g, integrated by RK4 on the knots
+(`equilibrium_k`): the static fluid system of [Saito (1974)](../bibliography.md#Viscoelastic-tides) in (y5, y6), with y1 = y5 / g, integrated by RK4 on the knots
 of the profile in about 0.4 ms. It depends on the density alone, at any compressibility, and the face solve tends to it
 as σ → 0. On a seed sphere the integration starts at the first layer centre, with the regular solution of the uniform
 sphere below it, whatever the class of the first node. A column that keeps a shear modulus at σ = 0 (`elastic`,

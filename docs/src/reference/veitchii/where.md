@@ -171,7 +171,7 @@ Each step costs one cell test, cached per cell, so the search is cheap. What it 
     - The two grids agree in Im k to 1.6e-6 (10⁻⁹ rad/s) and 4.3e-6 (10⁻¹² rad/s), and their energy closures to 1e-5.
 
 !!! details "Evidence: Kamata's porous layer and the end cell"
-    Kamata (2023) meets the same problem for the compaction pair: shooting through a thick porous layer overflows. The
+    [Kamata (2023)](../bibliography.md#Porous-tides) meets the same problem for the compaction pair: shooting through a thick porous layer overflows. The
     remedy there is to replace the deep porous region by an undrained solid and keep a porous layer of thickness
     ln(3.7e7) / |Im k\_e| ≈ 17 / |Im k\_e| at the drained boundary, k\_e the compaction wavenumber. A thicker layer is
     unstable, a thinner one inaccurate. In Veitchii the undrained region is the leading term H0 of the slave map, the

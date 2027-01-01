@@ -122,7 +122,7 @@ for this matrix, not a derivation). Every solution is a **forced part**, which f
 w ≈ −f x / λ², plus **free parts**, solutions of the homogeneous equation whose amplitudes come from the conditions at
 the edges of a cell. Which closed form the free parts take depends only on how λ² behaves across the cell. This is
 standard asymptotic analysis of linear equations (WKB solutions, turning points, Langer's uniform approximation, see
-for example Bender and Orszag's textbook on asymptotic methods):
+for example [Bender and Orszag (1978)](../bibliography.md#Asymptotic-methods)):
 
 | λ² across the cell | Free parts | Cell in Veitchii |
 | :--- | :--- | :--- |

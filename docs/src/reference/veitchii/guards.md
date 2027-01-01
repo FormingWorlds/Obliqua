@@ -73,7 +73,7 @@ every layer face to the nearest face of its grid. Its error is therefore first o
 With the layer faces moved to the same grid faces, Veitchii `layers` and fluid1d-relax agree to 1e-7. The two profiles
 differ by 1e-3 to 6e-2 on these interiors, more than either discretisation.
 
-On four snapshots of the Earth-Moon run of van Dijk et al. (2026) (fluid, thin ocean, mush and solid states), Veitchii
+On four snapshots of the Earth-Moon run of [van Dijk et al. (2026)](../bibliography.md#Porous-tides) (fluid, thin ocean, mush and solid states), Veitchii
 `layers` and fluid1d-relax with `n_sub = 1` agree to 1.1e-4 in Im k2 and in the tidal power, at 0.08 to 1.1 s against
 3.8 to 4.0 s per call. The run itself used `n_sub = 10`, a staircase interpolated between the layers, which changes Im
 k2 by up to 1.7e-2 against `n_sub = 1`.

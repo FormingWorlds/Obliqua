@@ -31,7 +31,7 @@ the Love number of each degree is Φ at the surface minus its unit forcing.
     **Scenario.** Rotating chains at low frequency, and a viscous fluid buried under a solid.
 
     **Difficulty.** Two simpler sweeps failed. Forming Rᵢ = −Uᵢ⁻¹ Yᵢ loses digits as Rᵢ grows (entries up to about
-    5e18 at 1e-9 rad/s). It broke the energy closure of rotating chains in the van Dijk et al. (2026) states from
+    5e18 at 1e-9 rad/s). It broke the energy closure of rotating chains in the [van Dijk et al. (2026)](../bibliography.md#Porous-tides) states from
     1e-7 rad/s down for m = 1, and below about 3e-9 rad/s for m = 2. Pivoting within each block row only is not stable
     in a stiff piece: in a buried viscous fluid at 1e-10 rad/s (η = 0.01 Pa s, drag 1e-5 s⁻¹) the node states grew
     past 1e300 towards the centre and overflowed.

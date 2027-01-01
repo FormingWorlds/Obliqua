@@ -82,6 +82,8 @@ makedocs(
         "Tutorials" => [
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
+            "3 - Whole-planet Test" => "tutorials/veitchii_earth.md",
+            "4 - Inertial Waves" => "tutorials/veitchii_magma.md",
         ],
         "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
