@@ -121,3 +121,29 @@ Monthly Notices of the Royal Astronomical Society, 429(1), 613-632.
 Rovira-Navarro, M., Rieutord, M., Gerkema, T., Maas, L. R. M., van der Wal, W. and Vermeersen, B. (2019).
 [*Do tidally-generated inertial waves heat the subsurface oceans of Europa and Enceladus?*](https://doi.org/10.1016/j.icarus.2018.11.010).
 Icarus, 321, 126-140.
+
+### Earth structure and free oscillations
+
+Dziewonski, A. M. and Anderson, D. L. (1981).
+[*Preliminary reference Earth model*](https://doi.org/10.1016/0031-9201(81)90046-7).
+Physics of the Earth and Planetary Interiors, 25, 297-356.
+
+Masters, T. G. and Widmer, R. (1995).
+[*Free oscillations: frequencies and attenuations*](https://doi.org/10.1029/RF001p0104).
+In T. J. Ahrens (Ed.), Global Earth Physics: A Handbook of Physical Constants, AGU Reference Shelf 1, 104-125.
+
+### Asymptotic methods
+
+Bender, C. M. and Orszag, S. A. (1978).
+[*Advanced Mathematical Methods for Scientists and Engineers*](https://doi.org/10.1007/978-1-4757-3069-2).
+McGraw-Hill. Reprinted by Springer, New York, 1999.
+
+### Rotating fluid tides
+
+Ogilvie, G. I. and Lin, D. N. C. (2004).
+[*Tidal dissipation in rotating giant planets*](https://doi.org/10.1086/421454).
+The Astrophysical Journal, 610, 477-509.
+
+Rieutord, M. and Valdettaro, L. (1997).
+[*Inertial waves in a rotating spherical shell*](https://doi.org/10.1017/s0022112097005491).
+Journal of Fluid Mechanics, 341, 77-99.

@@ -38,6 +38,7 @@ format = Documenter.HTML(
         "assets/results.js",
         "assets/theory_tree.css",
         "assets/theory_tree.js",
+        "assets/veitchii.css",
     ]
 )
 
@@ -81,7 +82,9 @@ makedocs(
         "Tutorials" => [
             "1 - 0D Test" => "tutorials/0d_test.md",
             "2 - 1D Test" => "tutorials/1d_test.md",
-            "3 - Atmospheric tides" => "tutorials/atm_tides.md",
+            "3 - Whole-planet Test" => "tutorials/veitchii_earth.md",
+            "4 - Inertial Waves" => "tutorials/veitchii_magma.md",
+            "5 - Atmospheric tides" => "tutorials/atm_tides.md",
         ],
         "Validation" => ["Melt flow" => "validation/porous.md"],
         "Reference" => [
@@ -104,7 +107,16 @@ makedocs(
             "5 - Liquid-phase" => "reference/liquid-phase.md",
             "6 - Surface Loading" => "reference/surface-loading.md",
             "7 - Tidal potential" => "reference/tidal-potentials.md",
-            "8 - Veitchii" => "reference/veitchii.md",
+            "8 - Veitchii" => [
+                "Overview" => "reference/veitchii.md",
+                "L0 - Formulation" => "reference/veitchii/formulation.md",
+                "L1 - Reduction" => "reference/veitchii/reduction.md",
+                "L2 - Where a reduction is used" => "reference/veitchii/where.md",
+                "L3 - Discretisation and error control" => "reference/veitchii/discretisation.md",
+                "L4 - Elimination" => "reference/veitchii/elimination.md",
+                "L5 - Guards" => "reference/veitchii/guards.md",
+                "A column step by step" => "reference/veitchii/walkthrough.md",
+            ],
             "9 - Atmospheric tides" => "reference/atmospheric-tides.md",
         ],
         "Explanation" => [

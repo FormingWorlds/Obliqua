@@ -1147,7 +1147,7 @@ module common
             # overflow; 1/j_n and j_{n+1}/j_n come from exponentially scaled Bessel
             # functions (sbessel_inv_ratio), so no separate small-x/low-frequency
             # branch is required.
-            @info("Using full inertial solution for core boundary conditions.")
+            @info "Using full inertial solution for core boundary conditions." maxlog = 1
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
             ϕl_scaled = dfact_pow(n, x)
@@ -1237,7 +1237,7 @@ module common
             # 4. Second Elementary Solution (Korenaga B.5, fluid mu=0)
             # Scaled Analytical Solution: divided by j_n(x) to prevent numerical
             # overflow (1/j_n and j_{n+1}/j_n from sbessel_inv_ratio).
-            @info("Using full inertial-liquid solution for core boundary conditions.")
+            @info "Using full inertial-liquid solution for core boundary conditions." maxlog = 1
             inv_jn, rat_n = sbessel_inv_ratio(n, x)       # 1/j_n(x), j_{n+1}(x)/j_n(x) (scaled: no overflow)
 
             ϕl_scaled = dfact_pow(n, x)

@@ -132,13 +132,17 @@ Drag [W per |U_T|^2] of the inviscid end layer at the end node `ie` of an auto p
 its upper end) that the shear stress of material `mt` would take: per spheroidal degree of `ch`, the jump of V across
 the end cell (J[1], weights `Ls` = l(l+1)) on the layer of that degree, whose decay κ is the faster of the two
 eigenvalues that decay into the piece of its diagonal block of the inviscid matrix at the node (with the Coriolis
-terms of the degree itself), 0.5 ρ σ_R ω² Ls |J|² r² / (2 Re κ), times q / (1 + q), q = |μ| κ² / |c_t|. The jump of
-W (J[2], weights `Lt`) takes the slowest of these decays. A chain's highest degree has the fastest layer; its decay
+terms of the degree itself and the density slope of the end cell, as the cells of the piece take it),
+0.5 ρ σ_R ω² Ls |J|² r² / (2 Re κ), times q / (1 + q), q = |μ| κ² / |c_t|. The jump of W (J[2], weights `Lt`) takes
+the slowest of these decays. A chain's highest degree has the fastest layer; its decay
 applied to the jump of the forced degree gave a fraction of that degree's drag (0.15 in a mush column at 1e-4 rad/s).
 """
 function end_layer_drag(fs, ie::Int, sgn::Int, J, mt::MaterialAt, ch::Chain, Ls::Vector{Int}, Lt::Vector{Int})
     sc = fs.scales; ω = fs.σ; r = fs.grid.r[ie]
     A = inviscid_parts(fs.mat[ie], r, ω / sc.ω0, ch, sc; inertial_terms = fs.inertial_terms).A
+    j = sgn < 0 ? ie : ie - 1                                 # the end cell j -> j + 1, inside the piece
+    ρp = (fs.mat[j+1].ρ - fs.mat[j].ρ) / sc.ρ0 / ((fs.grid.r[j+1] - fs.grid.r[j]) / sc.R0)
+    add_density_slope!(A, ρp, fs.mat[ie], ch, sc)
     ct = abs(tangential_resistance(mt, ω, fs.inertial_terms))
     function layer(κ, e2)
         Dl = 0.5 * mt.ρ * mt.σR * ω^2 * e2 / (2real(κ)) * r^2

@@ -87,9 +87,9 @@ end
 """
     face_core_rows(fs, ωs, n, t1; core_route=:auto) -> (B, core)
 
-Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's I_C (with the free pore pressure
+Core rows on the state of node 1 (at the CMB): the left null space of Obliqua's `I_C` (with the free pore pressure
 column for a mush on the core), and the core solution `core` they come from. A liquid core is solved as
-"inertial-liquid" wherever that solution is finite and of full rank, as in fluid1d_relax (`core_route = :static`
+"inertial-liquid" wherever that solution is finite and of full rank, as in `fluid1d_relax` (`core_route = :static`
 skips it); otherwise the static "liquid" core is used, whose slip column leaves V free and whose Y is zero: where
 the Bessel functions raise an `AmosException`, their argument beyond the Float64 range (below about 1e-11 rad/s at
 degree 20 and 1e-12 rad/s at degree 2 in the test stack), or where the columns of the inertial solution have lost
@@ -373,7 +373,7 @@ end
 """
     face_solve(fs, n=2; cell_rule=:slaved, core_route=:auto, kwargs...)
 
-Response of the face-node column `fs` (face_spec) to a unit degree-n tidal potential, in five stages: node matrices
+Response of the face-node column `fs` (`face_spec`) to a unit degree-n tidal potential, in five stages: node matrices
 (`face_node_matrices`), gap rows (`face_gap_rows`), boundary rows (`face_boundary_rows`), block elimination
 (`henyey_pivot!`; in a column with a gas piece on rows equilibrated first, `equilibrate_rows`), physical states
 (`face_states`). `cell_rule`:

@@ -65,8 +65,8 @@ end
     seed_toroidal_row(fs, l) -> 1 x 2 row on the toroidal state (W, T) of node 1
 
 Toroidal seed of degree l. A liquid seed takes no traction (T = 0, free slip). A solid seed is the regular solution of
-the node's toroidal equations (`toroidal_matrix`: inertia and drag) in the uniform sphere, W = j_l(k r), so
-T / W = μ (l - 1 - x j_{l+1}(x) / j_l(x)) / r0 with x^2 = ρ σ (σ - i σ_R) r0^2 / μ (static limit μ (l - 1) / r0).
+the node's toroidal equations (`toroidal_matrix`: inertia and drag) in the uniform sphere, `W = j_l(k r)`, so
+`T / W = μ (l - 1 - x j_{l+1}(x) / j_l(x)) / r0` with `x^2 = ρ σ (σ - i σ_R) r0^2 / μ` (static limit `μ (l - 1) / r0`).
 """
 function seed_toroidal_row(fs, l::Int)
     fs.core == "liquid" && return ComplexF64[0 1]

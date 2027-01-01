@@ -133,13 +133,13 @@ end
     inviscid_end_heating(fs, sol, i, c, ch, ω) -> 4-vector
 
 Heating channels of an inviscid end cell: the total from the energy flux through its faces (`inviscid_flux`, which
-includes the layer at its full node; none below the first node, as `inviscid_cell_heating`), the bulk channel by the
+includes the layer at its full node; below the first node as `inviscid_cell_heating`), the bulk channel by the
 trapezoidal rule, the drag channel the rest.
 """
 function inviscid_end_heating(fs, sol, i::Int, c::EndCell, ch::Chain, ω::Real)
     za, zb = inviscid_end_nodes(sol, i, c)
     sa, sb = tostored(c.vars[1], za), tostored(c.vars[3], zb)
-    Fa = i == 1 ? 0.0 : inviscid_flux(fs, i, sa, ch)
+    Fa = i == 1 && !lossy_sphere(fs) ? 0.0 : inviscid_flux(fs, i, sa, ch)
     total = inviscid_flux(fs, i + 1, sb, ch) - Fa
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]
     bulk = 0.5 * (inviscid_densities(fs, sa, fs.mat[i], ra, ch, ω)[2] +

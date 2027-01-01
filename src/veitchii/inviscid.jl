@@ -191,15 +191,15 @@ end
 
 Heating channels of a cell of an inviscid piece. The total is the energy flux through its faces (`inviscid_flux`),
 which needs only the node states: Simpson's rule on the rebuilt tangential motion fails at low frequency, where that
-rebuild multiplies the solve error by about 1/(σ σ_R). Nothing flows into a liquid seed or core below the first node
-(it is lossless; at high degree the flux there carries the solve error of its rows); a solid one heats by
-`sphere_heating`. The Coriolis force does no work. The bulk channel is the trapezoidal rule on the volume change
-X / K; the drag channel is the rest.
+rebuild multiplies the solve error by about 1/(σ σ_R). Nothing flows into a lossless seed or core below the first
+node (at high degree the flux there carries the solve error of its rows); a lossy one (`lossy_sphere`) takes the flux
+through the first node, counted by `sphere_heating`, not by the first cell. The Coriolis force does no work. The
+bulk channel is the trapezoidal rule on the volume change X / K; the drag channel is the rest.
 """
 function inviscid_cell_heating(fs, sol, i::Int, n, ω::Real)
     ch = as_chain(n); K = nblocks(ch); Sd = fs.scales.Sd
     ra, rb = fs.grid.r[i], fs.grid.r[i+1]
-    Fa = i == 1 ? 0.0 : inviscid_flux(fs, sol, i, ch)
+    Fa = i == 1 && !lossy_sphere(fs) ? 0.0 : inviscid_flux(fs, sol, i, ch)
     total = inviscid_flux(fs, sol, i + 1, ch) - Fa
     bulk = 0.0
     for (j, mt, r) in ((i, fs.mat[i], ra), (i + 1, fs.mat[i+1], rb))

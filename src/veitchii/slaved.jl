@@ -697,15 +697,15 @@ function slaved_gap_rows(fs, A::Vector, ch::Chain; slave_classes = (:mush, :invi
             a <= b || continue
             foreach(setp, a:b)
             j = findfirst(i -> !nodeok(i), a:b)
-            gap = j === nothing ? nothing : (a + j - 1):(a + j - 1)
-            if gap === nothing
+            cut = j === nothing ? nothing : (a + j - 1):(a + j - 1)
+            if cut === nothing
                 j = findfirst(i -> !cellok(i), a:b-1)
-                gap = j === nothing ? nothing : (a + j - 1):(a + j)
+                cut = j === nothing ? nothing : (a + j - 1):(a + j)
             end
-            if gap === nothing
+            if cut === nothing
                 push!(out, a:b)
             else
-                push!(segs, (a, first(gap) - 1), (last(gap) + 1, b)); nsplit += 1
+                push!(segs, (a, first(cut) - 1), (last(cut) + 1, b)); nsplit += 1
             end
         end
         return sort!(out, by = first), nsplit
